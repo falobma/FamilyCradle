@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   compareTarget,
   growthChartData,
+  growthChartDomain,
   growthSeries,
   measurementAge,
   targetRanges,
@@ -9,6 +10,19 @@ import {
 import { indonesianReference } from "./indonesian-growth-reference";
 
 describe("growthSeries", () => {
+  it("starts at the first user measurement and extends 60 days after the latest", () => {
+    const domain = growthChartDomain([
+      { id: "birth", date: "2026-01-01", time: Date.UTC(2026, 0, 1), value: 49 },
+      { id: "first", date: "2026-08-11", time: Date.UTC(2026, 7, 11), value: 68 },
+      { id: "latest", date: "2026-10-11", time: Date.UTC(2026, 9, 11), value: 72 },
+    ]);
+    expect(domain).not.toBeNull();
+    expect(domain!.minTime).toBe(Date.UTC(2026, 7, 11));
+    expect(domain!.maxTime).toBe(
+      Date.UTC(2026, 9, 11) + 60 * 86_400_000,
+    );
+  });
+
   it("calculates chronological age at each date, including month ends and leap days", () => {
     const time = (date: string) => Date.parse(`${date}T00:00:00Z`);
     expect(measurementAge("2024-01-31", time("2024-01-31"))).toEqual({
@@ -100,25 +114,22 @@ describe("growthSeries", () => {
         { id: "separate", date: "2026-02-02", time: 1.5, min: 3, max: 5 },
       ];
       expect(growthChartData(points, targets, reference)).toEqual([
-        { time: 0, value: 3, p50: 3.4, photoIds: ["same-day"] },
-        { time: 0, value: 3.1, p50: null, photoIds: ["same-day"] },
-        { time: 1, value: 4, p50: null, photoIds: ["later"] },
-        { time: 1.5, value: null, p50: null, photoIds: [] },
-        { time: 2, value: null, p50: 6, photoIds: [] },
+        { time: 0, value: 3, pMinus2: 2, p50: 3.4, pPlus2: 4, photoIds: ["same-day"] },
+        { time: 0, value: 3.1, pMinus2: null, p50: null, pPlus2: null, photoIds: ["same-day"] },
+        { time: 1, value: 4, pMinus2: null, p50: null, pPlus2: null, photoIds: ["later"] },
+        { time: 1.5, value: null, pMinus2: null, p50: null, pPlus2: null, photoIds: [] },
+        { time: 2, value: null, pMinus2: 5, p50: 6, pPlus2: 7, photoIds: [] },
       ]);
     });
 
     it("uses the child's sex and the requested metric without inventing intermediate ages", () => {
       const boys = indonesianReference("male", "2024-02-29", "weight");
       const girls = indonesianReference("female", "2024-02-29", "height");
-      expect(boys.map((row) => row.ageYears)).toEqual([
-        0, 0.25, 0.5, 0.75, 1, 1.5, 2,
-      ]);
-      expect(boys[0]?.values).toEqual([2.61, 3.46, 4.35]);
-      expect(girls[1]?.values).toEqual([53.67, 58.07, 62.47]);
+      expect(boys[0]?.values).toEqual([2.5, 3.3, 4.4]);
+      expect(girls[1]?.values).toEqual([46.6, 50.3, 54.1]);
       expect(boys[0]?.time).toBe(Date.UTC(2024, 1, 29));
-      expect(boys[1]!.time - boys[0]!.time).toBe(0.25 * 365.25 * 86_400_000);
-      expect(boys.at(-1)!.time - boys[0]!.time).toBe(2 * 365.25 * 86_400_000);
+      expect(boys[1]!.time - boys[0]!.time).toBe(7 * 86_400_000);
+      expect(boys.at(-1)!.ageYears).toBeCloseTo(5, 3);
     });
   });
 

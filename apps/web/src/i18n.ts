@@ -55,6 +55,28 @@ const resources = {
       name: "Nama",
       email: "Email",
       password: "Kata sandi",
+      deleteAccount: "Hapus akun",
+      deleteAccountExplanation:
+        "Akun dan data identitas Anda akan dihapus. Catatan keluarga tetap ada dengan atribusi Mantan anggota. Jika Anda orang tua terakhir dalam keluarga, undang orang tua lain atau hapus keluarga terlebih dahulu.",
+      confirmDeleteAccount: "Saya paham dan ingin menghapus akun saya.",
+      recentMedicineConfirm:
+        "Obat dengan nama ini sudah dicatat untuk anak yang dipilih dalam 2 jam terakhir. Periksa riwayat agar tidak mencatat dosis yang sama dua kali. Lanjutkan hanya jika ini pemberian yang berbeda.",
+      handoverTitle: "Ringkasan serah terima",
+      handoverHelp: "Catatan terbaru untuk anak yang dipilih, siapa yang mencatat, dan waktunya.",
+      doctorSummary: "Ringkasan untuk dokter",
+      reportFrom: "Dari tanggal",
+      reportTo: "Sampai tanggal",
+      reportSections: "Bagian yang disertakan",
+      reportSection_feeding: "Makan dan menyusu",
+      reportSection_sleep: "Tidur",
+      reportSection_diaper: "Popok",
+      reportSection_medicine: "Riwayat obat",
+      reportSection_growth: "Pengukuran pertumbuhan",
+      reportSection_vaccines: "Imunisasi",
+      noteForDoctor: "Catatan untuk dokter (opsional)",
+      reportNotePrivacy: "Catatan ini hanya dimasukkan ke PDF dan tidak disimpan di FamilyCradle.",
+      downloadPdf: "Unduh PDF",
+      reportReady: "Ringkasan PDF berhasil dibuat.",
       termsConsent:
         "Saya menyetujui ketentuan penggunaan dan kebijakan privasi.",
       adultConsent: "Saya menyatakan bahwa saya sudah dewasa.",
@@ -201,19 +223,45 @@ const resources = {
       aiRejectUnsupportedNumber:
         "Respons mengandung angka {{number}} yang tidak ditemukan dalam data jurnal.",
       journalSections: "Bagian jurnal",
-      newRecord: "Catat baru",
+      newRecord: "Halaman utama",
       insights: "Wawasan",
       insightsUnavailable:
         "Rentang target dimasukkan oleh keluarga berdasarkan arahan tenaga kesehatan, bukan standar pertumbuhan. Konsultasikan pertumbuhan anak dengan dokter atau bidan.",
       insightsNoChild:
         "Tambahkan profil anak di pengaturan keluarga untuk mencatat pengukuran.",
       noGrowthMeasurements: "Belum ada pengukuran yang dicatat.",
-      growthTrends: "Tren pertumbuhan",
-      growthTrendsExplanation:
-        "Grafik menampilkan pengukuran keluarga; area berarsir menunjukkan rentang dari tenaga kesehatan pada tanggal target saja. Rentang tidak berlaku untuk tanggal lain. Ini bukan penilaian medis.",
-      growthReferenceExplanation:
-        "Titik biru kosong menunjukkan persentil 3 dan 97 dari referensi penduduk Indonesia untuk {{sex}}, usia 0–2 tahun. Garis hijau putus-putus menghubungkan titik persentil 50 (P50) sebagai panduan visual saja; nilai di antara titik tidak berasal dari data sumber. Ini bukan target atau diagnosis dan belum ditinjau secara klinis. Tanggal diperkirakan dari usia kronologis (365,25 hari per tahun), bukan usia koreksi. Metode pengukuran panjang pada data sumber belum dipastikan. Diskusikan hasil dengan tenaga kesehatan.",
+      growthTrends: "Pertumbuhan terbaru",
+      growthRecentSummaryTitle: "Ringkasan pengukuran terbaru",
+      growthRecentSummaryWindow:
+        "Perubahan dari pengukuran yang dicatat dalam 90 hari terakhir.",
+      growthRecentNoMeasurements:
+        "Belum ada pengukuran dalam 90 hari terakhir.",
+      growthRecentNeedMore:
+        "Perlu pengukuran pada dua tanggal berbeda untuk melihat perubahan.",
+      growthRecentWeight:
+        "Berat tercatat berubah {{value}} g dari {{from}} hingga {{to}}.",
+      growthRecentLength:
+        "Panjang tercatat berubah {{value}} cm dari {{from}} hingga {{to}}.",
+      growthRecentNote:
+        "Ringkasan ini membandingkan catatan keluarga. Garis referensi adalah panduan visual yang belum ditinjau secara klinis, bukan penilaian medis.",
       growthReferenceP50: "Referensi P50",
+      growthZMinus2: "Z −2",
+      growthZPlus2: "Z +2",
+      growthMedian: "Median",
+      growthZScore: "Z-score",
+      growthBelowMinus2: "Di bawah −2 Z",
+      growthAbovePlus2: "Di atas +2 Z",
+      growthWithinReferenceBand: "Di rentang −2 sampai +2 Z",
+      growthActualReading: "Pengukuran anak",
+      growthAtAge: "Pada usia",
+      growthMedianGuidance: "Median panduan",
+      growthReferenceBand: "Rentang panduan Z −2 hingga Z +2",
+      growthMeasuredOn: "Diukur pada",
+      growthGuidance: "Panduan",
+      growthInfantWeightDefault: "Default bayi: data berat menurut usia 0–24 bulan",
+      growthInfantLengthDefault: "Default bayi: panjang berbaring 0–24 bulan",
+      growthActualVsGuidance:
+        "Anak {{actual}} {{unit}} · panduan {{minus2}}–{{plus2}} {{unit}}, median {{median}} {{unit}}",
       growthPhotoChoose: "Ambil atau pilih foto (opsional)",
       growthPhotoHint:
         "Foto dibagikan dengan keluarga, diperkecil sebelum disimpan, dan maksimal 20 MB sebelum diperkecil.",
@@ -226,7 +274,8 @@ const resources = {
       growthPhotoViewDate: "Lihat foto untuk {{date}}",
       growthPhotoViewNumber: "Lihat foto {{number}} untuk {{date}}",
       growthPhotoLoadError: "Foto tidak dapat dimuat.",
-      growthReferenceSource: "Sumber referensi:",
+      growthReferenceLengthSource:
+        "Pulungan et al. (2018), Indonesian National Synthetic Growth Charts · Creative Commons Attribution",
       growthReferenceTable: "Lihat tabel titik referensi",
       growthReferenceTableCaption: "Nilai referensi {{metric}} ({{unit}})",
       growthReferenceAge: "Usia (tahun)",
@@ -365,6 +414,7 @@ const resources = {
       timerRunning: "Sedang berjalan",
       stopTimer: "Hentikan",
       entryDeleted: "Catatan dihapus. Pulihkan dari Linimasa jika diperlukan.",
+      recordSaved: "Catatan tersimpan dengan baik.",
       undo: "Urungkan",
       logForChildren: "Catat untuk",
       allChildren: "Semua anak",
@@ -590,6 +640,7 @@ const resources = {
       delete: "Hapus",
       reschedule: "Ubah jadwal",
       milestoneTitle: "Daftar milestone",
+      milestoneSaved: "Milestone berhasil dicatat.",
       checkpointMonths: "{{age}} bulan",
       milestoneDomain_social_emotional: "Sosial dan emosional",
       milestoneDomain_language_communication: "Bahasa dan komunikasi",
@@ -651,6 +702,28 @@ const resources = {
       name: "Name",
       email: "Email",
       password: "Password",
+      deleteAccount: "Delete account",
+      deleteAccountExplanation:
+        "Your account and identifying details will be deleted. Family records remain attributed to Former member. If you are the last parent in a family, invite another parent or delete that family first.",
+      confirmDeleteAccount: "I understand and want to delete my account.",
+      recentMedicineConfirm:
+        "A medicine with this name was logged for a selected child in the last 2 hours. Check the history to avoid recording the same dose twice. Continue only if this is a separate administration.",
+      handoverTitle: "Care handover",
+      handoverHelp: "Latest records for the selected child, who logged them, and when.",
+      doctorSummary: "Doctor visit summary",
+      reportFrom: "From date",
+      reportTo: "To date",
+      reportSections: "Sections to include",
+      reportSection_feeding: "Feeding",
+      reportSection_sleep: "Sleep",
+      reportSection_diaper: "Diapers",
+      reportSection_medicine: "Medicine history",
+      reportSection_growth: "Growth measurements",
+      reportSection_vaccines: "Vaccines",
+      noteForDoctor: "Note for clinician (optional)",
+      reportNotePrivacy: "This note is included in the PDF only and is not saved in FamilyCradle.",
+      downloadPdf: "Download PDF",
+      reportReady: "The PDF summary is ready.",
       termsConsent: "I agree to the terms of service and privacy policy.",
       adultConsent: "I confirm that I am an adult.",
       caregiverConsent: "I am a parent or authorized caregiver for this child.",
@@ -796,19 +869,45 @@ const resources = {
       aiRejectUnsupportedNumber:
         "The response contained the number {{number}}, which was not found in the journal data.",
       journalSections: "Journal sections",
-      newRecord: "New record",
+      newRecord: "Main page",
       insights: "Insights",
       insightsUnavailable:
         "Target ranges are entered by the family from a clinician's guidance, not a growth standard. Discuss your child's growth with a doctor or midwife.",
       insightsNoChild:
         "Add a child profile in family settings to record measurements.",
       noGrowthMeasurements: "No measurements recorded yet.",
-      growthTrends: "Growth trends",
-      growthTrendsExplanation:
-        "Charts show family-recorded measurements; shaded marks show clinician-provided ranges on their target dates only. Ranges do not apply to other dates. This is not a medical assessment.",
-      growthReferenceExplanation:
-        "Hollow blue dots show the 3rd and 97th percentiles from an Indonesian population reference for {{sex}}, ages 0–2 years. The dashed green line connects the 50th percentile (P50) points as a visual guide only; values between points are not from the source data. These are not targets or diagnoses and have not been clinically reviewed. Dates are approximate, based on chronological age (365.25 days per year), not corrected age. The source's length measurement method has not been verified. Discuss results with a clinician.",
+      growthTrends: "Recent growth",
+      growthRecentSummaryTitle: "Recent measurement summary",
+      growthRecentSummaryWindow:
+        "Changes between measurements recorded in the last 90 days.",
+      growthRecentNoMeasurements:
+        "No measurements were recorded in the last 90 days.",
+      growthRecentNeedMore:
+        "Measurements on two different dates are needed to show a change.",
+      growthRecentWeight:
+        "Recorded weight changed by {{value}} g from {{from}} to {{to}}.",
+      growthRecentLength:
+        "Recorded length changed by {{value}} cm from {{from}} to {{to}}.",
+      growthRecentNote:
+        "This summary compares family records. Reference lines are unreviewed visual guides, not a medical assessment.",
       growthReferenceP50: "P50 reference",
+      growthZMinus2: "Z −2",
+      growthZPlus2: "Z +2",
+      growthMedian: "Median",
+      growthZScore: "Z-score",
+      growthBelowMinus2: "Below −2 Z",
+      growthAbovePlus2: "Above +2 Z",
+      growthWithinReferenceBand: "Within the −2 to +2 Z band",
+      growthActualReading: "Child measurement",
+      growthAtAge: "At age",
+      growthMedianGuidance: "Median guidance",
+      growthReferenceBand: "Guidance band Z −2 to Z +2",
+      growthMeasuredOn: "Measured on",
+      growthGuidance: "Guidance",
+      growthInfantWeightDefault: "Infant default: weight-for-age data for 0–24 months",
+      growthInfantLengthDefault: "Infant default: recumbent length for 0–24 months",
+      growthActualVsGuidance:
+        "Child {{actual}} {{unit}} · guidance {{minus2}}–{{plus2}} {{unit}}, median {{median}} {{unit}}",
       growthPhotoChoose: "Take or choose a photo (optional)",
       growthPhotoHint:
         "Photos are shared with your family, resized before saving, and limited to 20 MB before resizing.",
@@ -821,7 +920,8 @@ const resources = {
       growthPhotoViewDate: "View photo for {{date}}",
       growthPhotoViewNumber: "View photo {{number}} for {{date}}",
       growthPhotoLoadError: "Could not load the photo.",
-      growthReferenceSource: "Reference source:",
+      growthReferenceLengthSource:
+        "Pulungan et al. (2018), Indonesian National Synthetic Growth Charts · Creative Commons Attribution",
       growthReferenceTable: "View reference points table",
       growthReferenceTableCaption: "{{metric}} reference values ({{unit}})",
       growthReferenceAge: "Age (years)",
@@ -963,6 +1063,7 @@ const resources = {
       timerRunning: "Running",
       stopTimer: "Stop",
       entryDeleted: "Entry deleted. Restore it from the timeline if needed.",
+      recordSaved: "Your note is saved.",
       undo: "Undo",
       logForChildren: "Log for",
       allChildren: "All children",
@@ -1167,6 +1268,7 @@ const resources = {
       delete: "Delete",
       reschedule: "Reschedule",
       milestoneTitle: "Milestone checklist",
+      milestoneSaved: "Milestone saved.",
       checkpointMonths: "{{age}} months",
       milestoneDomain_social_emotional: "Social and emotional",
       milestoneDomain_language_communication: "Language and communication",
@@ -1393,19 +1495,35 @@ const resources = {
       aiRejectUnsupportedNumber:
         "The response contained the number {{number}}, which was not found in the journal data.",
       journalSections: "Journal sections",
-      newRecord: "New record",
+      newRecord: "Halaman utama · Main page",
       insights: "Insights",
       insightsUnavailable:
         "Target ranges are entered by the family from a clinician's guidance, not a growth standard. Discuss your child's growth with a doctor or midwife.",
       insightsNoChild:
         "Add a child profile in family settings to record measurements.",
       noGrowthMeasurements: "No measurements recorded yet.",
-      growthTrends: "Growth trends",
-      growthTrendsExplanation:
-        "Charts show family-recorded measurements; shaded marks show clinician-provided ranges on their target dates only. Ranges do not apply to other dates. This is not a medical assessment.",
-      growthReferenceExplanation:
-        "Hollow blue dots show the 3rd and 97th percentiles from an Indonesian population reference for {{sex}}, ages 0–2 years. The dashed green line connects the 50th percentile (P50) points as a visual guide only; values between points are not from the source data. These are not targets or diagnoses and have not been clinically reviewed. Dates are approximate, based on chronological age (365.25 days per year), not corrected age. The source's length measurement method has not been verified. Discuss results with a clinician.",
+      growthTrends: "Pertumbuhan terbaru · Recent growth",
+      growthRecentSummaryTitle: "Ringkasan pengukuran terbaru · Recent measurements",
+      growthRecentSummaryWindow:
+        "Changes in the family records over the last 90 days · Perubahan catatan keluarga dalam 90 hari terakhir.",
+      growthRecentNoMeasurements:
+        "No measurements in the last 90 days · Belum ada pengukuran dalam 90 hari terakhir.",
+      growthRecentNeedMore:
+        "Measurements on two different dates are needed to show a change · Perlu pengukuran pada dua tanggal berbeda untuk melihat perubahan.",
+      growthRecentWeight:
+        "Recorded weight changed by {{value}} g from {{from}} to {{to}} · Berat tercatat berubah {{value}} g.",
+      growthRecentLength:
+        "Recorded length changed by {{value}} cm from {{from}} to {{to}} · Panjang tercatat berubah {{value}} cm.",
+      growthRecentNote:
+        "Family records only; reference lines are unreviewed visual guides, not a medical assessment · Hanya catatan keluarga; garis referensi adalah panduan visual yang belum ditinjau secara klinis.",
       growthReferenceP50: "P50 reference",
+      growthZMinus2: "Z −2",
+      growthZPlus2: "Z +2",
+      growthMedian: "Median",
+      growthZScore: "Z-score",
+      growthBelowMinus2: "Below −2 Z",
+      growthAbovePlus2: "Above +2 Z",
+      growthWithinReferenceBand: "Within the −2 to +2 Z band",
       growthPhotoChoose: "Take or choose a photo (optional)",
       growthPhotoHint:
         "Photos are shared with your family, resized before saving, and limited to 20 MB before resizing.",
@@ -1418,7 +1536,8 @@ const resources = {
       growthPhotoViewDate: "View photo for {{date}}",
       growthPhotoViewNumber: "View photo {{number}} for {{date}}",
       growthPhotoLoadError: "Could not load the photo.",
-      growthReferenceSource: "Reference source:",
+      growthReferenceLengthSource:
+        "Pulungan et al. (2018), Indonesian National Synthetic Growth Charts · Creative Commons Attribution",
       growthReferenceTable: "View reference points table",
       growthReferenceTableCaption: "{{metric}} reference values ({{unit}})",
       growthReferenceAge: "Age (years)",
@@ -1560,6 +1679,7 @@ const resources = {
       timerRunning: "Running",
       stopTimer: "Stop",
       entryDeleted: "Entry deleted. Restore it from the timeline if needed.",
+      recordSaved: "Catatan tersimpan · Note saved.",
       undo: "Undo",
       logForChildren: "Log for",
       allChildren: "All children",

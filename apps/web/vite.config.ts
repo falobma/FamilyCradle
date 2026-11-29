@@ -27,6 +27,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{css,html,js,svg,woff2}"],
+        importScripts: ["/push-sw.js"],
       },
     }),
   ],

@@ -1,5 +1,19 @@
 import { z } from "zod";
 
+export {
+  wfaReferenceAtAge,
+  wfaReferenceFemale,
+  wfaReferenceMale,
+  wfaReferenceMetadata,
+} from "./wfa-reference.js";
+export type { WfaReferenceRow } from "./wfa-reference.js";
+export {
+  lhfaReferenceFemale,
+  lhfaReferenceMale,
+  lhfaReferenceMetadata,
+} from "./lhfa-reference.js";
+export type { LhfaReferenceRow } from "./lhfa-reference.js";
+
 export const LanguageSchema = z.enum(["id", "en", "mixed"]);
 export type Language = z.infer<typeof LanguageSchema>;
 

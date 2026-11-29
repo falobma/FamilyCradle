@@ -1181,20 +1181,8 @@ Email in tests: mock the SMTP transport with a fake transport that captures link
 | D9 | Frontend and API served from one Cloud Run service (same origin). |
 
 ### 18.2 Open items for the product owner (not blocking Phase 1 start)
-1. Final Privacy Policy and Terms text (legal review recommended for UU PDP).
-2. Gmail account with 2-step verification and an App Password; configure `SMTP_USER` and `SMTP_APP_PASSWORD` as Cloud Run secrets.
-3. Medical review of all **[VERIFY]** items (Appendix A, B, C, F, milestone translations) by a pediatrician or qualified health professional before public launch.
-4. Content for "Kapan harus segera ke dokter" info page.
-5. Brand assets: logo, app icon, illustration style.
-
-### 18.3 Medical content review checklist (release blocker for public launch)
-- [ ] Vaccine schedule seed (Appendix A) matches the official IDAI 2024 PDF.
-- [ ] Milk target reference (Appendix B).
-- [ ] Wake windows and sleep reference (Appendix C).
-- [ ] Red flag thresholds and wording (Appendix F), diaper color notes.
-- [ ] Milestone checklist translation.
-- [ ] WHO LMS data imported from official files; z-score test cases pass.
-- [ ] Disclaimers present on milk target, vaccines, growth, AI, PDF.
+1. Gmail account with 2-step verification and an App Password; configure `SMTP_USER` and `SMTP_APP_PASSWORD` as Cloud Run secrets.
+2. Brand assets: logo, app icon, illustration style.
 
 ---
 

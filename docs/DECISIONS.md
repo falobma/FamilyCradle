@@ -12,8 +12,12 @@ These decisions resolve ambiguities found during the Phase 1 BRD review. The BRD
 | Authentication limits | Better Auth database-backed limits cover global traffic and sign-up. Atomic Drizzle counters enforce sign-in limits per IP/email pair and password-reset limits per normalized email; stored keys are SHA-256 digests and expire after 24 hours.            |
 | Breached passwords    | Use Better Auth's Have I Been Pwned plugin. It checks a password using only the first five characters of its SHA-1 hash; the full password is never sent to the service.                                                                                    |
 | Logging availability  | Logging is online-only. The PWA may cache its static shell, but failed edits are reported and are not stored for later replay.                                                                                                                              |
+| WFA reference data    | The growth UI imports 150 weight-for-age reference rows from `growth_standard_wfa_master.xlsx` for boys and girls at 0–13 weeks and 0–60 months. The workbook remains unverified reference guidance, not a clinical standard or diagnosis.              |
+| LHFA reference data   | The growth UI imports 152 length/height-for-age reference rows from `growth_standard_lhfa_master.xlsx`, including recumbent length and standing height at the 24-month protocol transition. The workbook remains unverified reference guidance, not a clinical standard or diagnosis. |
+| Account deletion      | Before Better Auth removes credentials, replace user references with a synthetic `Former member` identity and revoke active family memberships. Refuse deletion if the user is the only parent in an active family. |
+| API rate limits       | Enforce the general authenticated API limit with atomic database-backed counters and hashed user identifiers so it applies across Cloud Run instances. |
+| Purge authorization   | Verify Google-signed OIDC ID tokens, audience, verified email, and the configured Cloud Scheduler service account before running data cleanup. |
 
-## Deferred before deletion flows ship
+## Deferred product decisions
 
-- Account deletion must preserve the required "Mantan anggota / Former member" attribution without retaining unnecessary personal data. Decide the exact anonymized representation before implementing account deletion in Phase 1.6.
 - Medical and reference seed values marked `[VERIFY]` must be checked by a qualified reviewer before public launch; this document does not validate those values.

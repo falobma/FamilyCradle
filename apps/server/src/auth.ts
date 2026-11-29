@@ -9,6 +9,7 @@ import type { Environment } from "./config.js";
 import type { createDatabase } from "./db/client.js";
 import { authEmailRateLimit, familyAuthSchema } from "./db/schema.js";
 import { createUserProfile } from "./db/user-profile.js";
+import { anonymizeAccountReferences } from "./account-deletion.js";
 
 type Database = ReturnType<typeof createDatabase>["db"];
 type EmailTransport = {
@@ -223,6 +224,12 @@ export function createAuth(
       },
     },
     user: {
+      deleteUser: {
+        enabled: true,
+        beforeDelete: async (user) => {
+          await anonymizeAccountReferences(database, user.id);
+        },
+      },
       additionalFields: {
         termsAccepted: {
           type: "boolean",

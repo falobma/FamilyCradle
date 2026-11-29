@@ -353,6 +353,7 @@ function App() {
 
             <div className="feature-grid">
               <article className="feature-card">
+                <span className="feature-card-friend" aria-hidden="true">🐻</span>
                 <span
                   className="feature-icon feature-icon-milk"
                   aria-hidden="true"
@@ -366,6 +367,7 @@ function App() {
                 <p>{t("featureMilkBody")}</p>
               </article>
               <article className="feature-card">
+                <span className="feature-card-friend" aria-hidden="true">🐰</span>
                 <span
                   className="feature-icon feature-icon-sleep"
                   aria-hidden="true"
@@ -379,6 +381,7 @@ function App() {
                 <p>{t("featureSleepBody")}</p>
               </article>
               <article className="feature-card">
+                <span className="feature-card-friend" aria-hidden="true">🐣</span>
                 <span
                   className="feature-icon feature-icon-family"
                   aria-hidden="true"

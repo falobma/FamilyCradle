@@ -94,7 +94,7 @@ function ChildGrowthMeasurements({
   showTrends: boolean;
   historyOnly: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [data, setData] = useState<GrowthData | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -112,6 +112,8 @@ function ChildGrowthMeasurements({
   const photoDialogRef = useRef<HTMLDialogElement>(null);
   const photoDialogTitleId = useId();
   const [measurementOpen, setMeasurementOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportBusy, setReportBusy] = useState(false);
   const measurementDialogRef = useRef<HTMLDialogElement>(null);
   const measurementDialogTitleId = useId();
   const path = `/api/children/${child.id}/growth`;
@@ -481,6 +483,56 @@ function ChildGrowthMeasurements({
     }
   }
 
+  async function downloadReport(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const sections = form.getAll("sections").map(String);
+    setReportBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/children/${child.id}/report.pdf`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          from: String(form.get("from") ?? ""),
+          to: String(form.get("to") ?? ""),
+          language: i18n.resolvedLanguage === "id" ? "id" : "en",
+          note: String(form.get("note") ?? "").trim() || undefined,
+          sections,
+        }),
+      });
+      if (!response.ok) {
+        const payload: unknown = await response.json().catch(() => null);
+        const message =
+          typeof payload === "object" &&
+          payload !== null &&
+          "error" in payload &&
+          typeof payload.error === "object" &&
+          payload.error !== null &&
+          "message" in payload.error &&
+          typeof payload.error.message === "string"
+            ? payload.error.message
+            : t("requestError");
+        throw new Error(message);
+      }
+      const file = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = file;
+      link.download = "FamilyCradle-doctor-summary.pdf";
+      link.click();
+      URL.revokeObjectURL(file);
+      setReportOpen(false);
+      setNotice(t("reportReady"));
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error ? requestError.message : t("requestError"),
+      );
+    } finally {
+      setReportBusy(false);
+    }
+  }
+
   const measurementForm = (
     <form className="health-form" onSubmit={(event) => void save(event)}>
       {showTrends && (
@@ -593,16 +645,69 @@ function ChildGrowthMeasurements({
     <div className="health-card">
       <h3>{t("growthTitle")}</h3>
       {showTrends && !historyOnly && data && (
-        <button
-          className="portal-primary growth-add-measurement"
-          type="button"
-          onClick={() => {
-            setError("");
-            setMeasurementOpen(true);
-          }}
-        >
-          {t("addMeasurement")}
-        </button>
+        <div className="growth-measurement-actions">
+          <button
+            className="portal-primary growth-add-measurement"
+            type="button"
+            onClick={() => {
+              setError("");
+              setMeasurementOpen(true);
+            }}
+          >
+            {t("addMeasurement")}
+          </button>
+          <button
+            className="portal-secondary"
+            type="button"
+            onClick={() => setReportOpen((open) => !open)}
+          >
+            {t("doctorSummary")}
+          </button>
+        </div>
+      )}
+      {showTrends && reportOpen && (
+        <form className="health-form report-form" onSubmit={(event) => void downloadReport(event)}>
+          <h4>{t("doctorSummary")}</h4>
+          <div className="portal-form-row">
+            <label>
+              {t("reportFrom")}
+              <input
+                name="from"
+                type="date"
+                defaultValue={new Date(Date.now() - 30 * 86_400_000)
+                  .toISOString()
+                  .slice(0, 10)}
+                required
+              />
+            </label>
+            <label>
+              {t("reportTo")}
+              <input name="to" type="date" defaultValue={localDate()} required />
+            </label>
+          </div>
+          <fieldset className="report-sections">
+            <legend>{t("reportSections")}</legend>
+            {(["feeding", "sleep", "diaper", "medicine", "growth", "vaccines"] as const).map((section) => (
+              <label key={section}>
+                <input defaultChecked name="sections" type="checkbox" value={section} />
+                {t(`reportSection_${section}`)}
+              </label>
+            ))}
+          </fieldset>
+          <label>
+            {t("noteForDoctor")}
+            <textarea maxLength={1000} name="note" />
+          </label>
+          <small>{t("reportNotePrivacy")}</small>
+          <div className="health-actions">
+            <button className="portal-primary" disabled={reportBusy} type="submit">
+              {reportBusy ? t("loading") : t("downloadPdf")}
+            </button>
+            <button className="portal-secondary" disabled={reportBusy} onClick={() => setReportOpen(false)} type="button">
+              {t("cancel")}
+            </button>
+          </div>
+        </form>
       )}
       {error && !editing && !measurementOpen && (
         <p className="portal-message portal-error" role="alert">

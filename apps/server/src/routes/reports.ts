@@ -1,0 +1,295 @@
+import PDFDocument from "pdfkit";
+import { and, eq, gte, isNull, lt, lte } from "drizzle-orm";
+import { Router } from "express";
+import type { Request, Response } from "express";
+import { z } from "zod";
+import type { createDatabase } from "../db/client.js";
+import {
+  child,
+  childVaccine,
+  family,
+  familyMember,
+  growthMeasurement,
+  logEntry,
+  userProfile,
+} from "../db/schema.js";
+
+type Database = ReturnType<typeof createDatabase>["db"];
+const ReportSchema = z.strictObject({
+  from: z.iso.date(),
+  to: z.iso.date(),
+  language: z.enum(["id", "en"]).default("id"),
+  note: z.string().trim().max(1000).optional(),
+  sections: z
+    .array(z.enum(["feeding", "sleep", "diaper", "medicine", "growth", "vaccines"]))
+    .max(6)
+    .default(["feeding", "sleep", "diaper", "medicine", "growth", "vaccines"]),
+});
+
+function userId(response: Response) {
+  const session = response.locals.session as
+    | { user?: { id?: unknown } }
+    | undefined;
+  return typeof session?.user?.id === "string" ? session.user.id : null;
+}
+
+function sendError(response: Response, status: number, message: string) {
+  response.status(status).json({
+    error: { code: status === 404 ? "NOT_FOUND" : "VALIDATION_ERROR", message },
+  });
+}
+
+function localMidnightUtc(date: string, timezone: string) {
+  const desired = Date.parse(`${date}T00:00:00.000Z`);
+  let instant = desired;
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+  for (let iteration = 0; iteration < 3; iteration += 1) {
+    const parts = Object.fromEntries(
+      formatter
+        .formatToParts(new Date(instant))
+        .map(({ type, value }) => [type, value]),
+    );
+    const represented = Date.parse(
+      `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}.000Z`,
+    );
+    instant += desired - represented;
+  }
+  return new Date(instant).toISOString();
+}
+
+function valueLabel(language: "id" | "en", id: string, en: string) {
+  return language === "id" ? id : en;
+}
+
+function entryDescription(entry: typeof logEntry.$inferSelect, language: "id" | "en") {
+  let details: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(entry.details);
+    if (typeof parsed === "object" && parsed !== null) {
+      details = parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Invalid historical details are skipped in the printed summary.
+  }
+  if (entry.type === "bottle")
+    return `${entry.amountMl ?? 0} ml ${String(details.milkType ?? "")}`;
+  if (entry.type === "breastfeed") return valueLabel(language, "Menyusui langsung", "Breastfeeding");
+  if (entry.type === "sleep") return `${valueLabel(language, "Tidur", "Sleep")} ${String(details.category ?? "")}`;
+  if (entry.type === "diaper") return `${valueLabel(language, "Popok", "Diaper")} ${String(details.kind ?? "")}`;
+  if (entry.type === "medicine")
+    return `${valueLabel(language, "Obat", "Medicine")}: ${String(details.name ?? "")} · ${String(details.dose ?? "")} ${String(details.unit ?? "")}`;
+  if (entry.type === "mpasi") return `${valueLabel(language, "MPASI", "Food")} ${String(details.mealType ?? "")}`;
+  if (entry.type === "pumping") return `${valueLabel(language, "Pumping", "Pumping")}: ${entry.amountMl ?? 0} ml`;
+  return entry.type;
+}
+
+export function createReportRouter(db: Database) {
+  const router = Router();
+
+  router.post(
+    "/children/:cid/report.pdf",
+    async (request: Request, response: Response, next) => {
+      try {
+        const currentUserId = userId(response);
+        if (!currentUserId) {
+          sendError(response, 401, "Authentication required.");
+          return;
+        }
+        const childId = request.params.cid ?? "";
+        const parsed = ReportSchema.safeParse(request.body);
+        if (!parsed.success) {
+          sendError(response, 400, "Invalid report options.");
+          return;
+        }
+        const { from, to, language, note, sections } = parsed.data;
+        if (from > to || Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 90 * 86_400_000) {
+          sendError(response, 400, "Choose a period of up to 90 days.");
+          return;
+        }
+
+        const access = await db
+          .select({ child, family })
+          .from(child)
+          .innerJoin(family, eq(family.id, child.familyId))
+          .innerJoin(
+            familyMember,
+            and(
+              eq(familyMember.familyId, child.familyId),
+              eq(familyMember.userId, currentUserId),
+              isNull(familyMember.removedAt),
+            ),
+          )
+          .where(
+            and(
+              eq(child.id, childId),
+              isNull(child.deletedAt),
+              isNull(family.deletedAt),
+            ),
+          )
+          .get();
+        if (!access) {
+          sendError(response, 404, "Child not found.");
+          return;
+        }
+
+        const start = localMidnightUtc(from, access.family.timezone);
+        const dayAfterTo = new Date(`${to}T00:00:00.000Z`);
+        dayAfterTo.setUTCDate(dayAfterTo.getUTCDate() + 1);
+        const end = localMidnightUtc(
+          dayAfterTo.toISOString().slice(0, 10),
+          access.family.timezone,
+        );
+        const [creator, entries, measurements, vaccines] = await Promise.all([
+          db
+            .select({ displayName: userProfile.displayName })
+            .from(userProfile)
+            .where(eq(userProfile.userId, currentUserId))
+            .get(),
+          db
+            .select()
+            .from(logEntry)
+            .where(
+              and(
+                eq(logEntry.familyId, access.family.id),
+                eq(logEntry.childId, childId),
+                isNull(logEntry.deletedAt),
+                gte(logEntry.startedAt, start),
+                lt(logEntry.startedAt, end),
+              ),
+            )
+            .orderBy(logEntry.startedAt)
+            .limit(2500),
+          db
+            .select()
+            .from(growthMeasurement)
+            .where(
+              and(
+                eq(growthMeasurement.familyId, access.family.id),
+                eq(growthMeasurement.childId, childId),
+                isNull(growthMeasurement.deletedAt),
+                gte(growthMeasurement.measuredAt, from),
+                lte(growthMeasurement.measuredAt, to),
+              ),
+            )
+            .orderBy(growthMeasurement.measuredAt)
+            .limit(500),
+          db
+            .select()
+            .from(childVaccine)
+            .where(
+              and(
+                eq(childVaccine.familyId, access.family.id),
+                eq(childVaccine.childId, childId),
+                isNull(childVaccine.deletedAt),
+                gte(childVaccine.dueDate, from),
+                lte(childVaccine.dueDate, to),
+              ),
+            )
+            .orderBy(childVaccine.dueDate)
+            .limit(200),
+        ]);
+
+        response.status(200);
+        response.setHeader("Content-Type", "application/pdf");
+        response.setHeader(
+          "Content-Disposition",
+          'attachment; filename="FamilyCradle-doctor-summary.pdf"',
+        );
+        response.setHeader("Cache-Control", "private, no-store");
+        const document = new PDFDocument({ size: "A4", margin: 48, bufferPages: true });
+        document.pipe(response);
+        const title = valueLabel(language, "Ringkasan untuk dokter", "Doctor visit summary");
+        const label = (id: string, en: string) => valueLabel(language, id, en);
+        document.fontSize(20).fillColor("#6e4c34").text("FamilyCradle");
+        document.moveDown(0.3).fontSize(16).fillColor("#33241a").text(title);
+        document.moveDown(0.4).fontSize(11);
+        document.text(`${label("Anak", "Child")}: ${access.child.name}`);
+        document.text(`${label("Periode", "Period")}: ${from} – ${to}`);
+        document.text(`${label("Dibuat", "Prepared")}: ${new Date().toLocaleString(language === "id" ? "id-ID" : "en-US", { timeZone: access.family.timezone })}`);
+        document.text(`${label("Dibuat oleh", "Prepared by")}: ${creator?.displayName ?? "Former member"}`);
+        if (note) {
+          document.moveDown(0.5).fontSize(11).fillColor("#33241a");
+          document.text(`${label("Catatan untuk dokter", "Note for clinician")}: ${note}`);
+        }
+        document.moveDown(0.8);
+
+        const writeSection = (heading: string, rows: string[]) => {
+          document.fontSize(13).fillColor("#6e4c34").text(heading);
+          document.moveDown(0.2).fontSize(9).fillColor("#33241a");
+          if (rows.length === 0) document.text(label("Tidak ada catatan pada periode ini.", "No records for this period."));
+          for (const row of rows) document.text(row, { lineGap: 3 });
+          document.moveDown(0.65);
+        };
+
+        if (sections.includes("feeding")) {
+          const rows = entries
+            .filter((entry) => ["bottle", "breastfeed", "pumping", "mpasi"].includes(entry.type))
+            .map((entry) => `${new Date(entry.startedAt).toLocaleString(language === "id" ? "id-ID" : "en-US", { timeZone: access.family.timezone })} · ${entryDescription(entry, language)}`);
+          writeSection(label("Makan dan menyusu", "Feeding"), rows);
+        }
+        if (sections.includes("sleep")) {
+          const rows = entries
+            .filter((entry) => entry.type === "sleep")
+            .map((entry) => `${new Date(entry.startedAt).toLocaleString(language === "id" ? "id-ID" : "en-US", { timeZone: access.family.timezone })} · ${entryDescription(entry, language)}${entry.endedAt ? ` · ${label("Selesai", "Ended")}: ${new Date(entry.endedAt).toLocaleTimeString(language === "id" ? "id-ID" : "en-US", { timeZone: access.family.timezone })}` : ` · ${label("Masih berlangsung", "Ongoing")}`}`);
+          writeSection(label("Tidur", "Sleep"), rows);
+        }
+        if (sections.includes("diaper")) {
+          const rows = entries
+            .filter((entry) => entry.type === "diaper")
+            .map((entry) => `${new Date(entry.startedAt).toLocaleString(language === "id" ? "id-ID" : "en-US", { timeZone: access.family.timezone })} · ${entryDescription(entry, language)}`);
+          writeSection(label("Popok", "Diapers"), rows);
+        }
+        if (sections.includes("medicine")) {
+          const rows = entries
+            .filter((entry) => entry.type === "medicine")
+            .map((entry) => `${new Date(entry.startedAt).toLocaleString(language === "id" ? "id-ID" : "en-US", { timeZone: access.family.timezone })} · ${entryDescription(entry, language)}`);
+          writeSection(label("Riwayat obat yang dicatat", "Recorded medicine history"), rows);
+        }
+        if (sections.includes("growth")) {
+          const rows = measurements.map((measurement) =>
+            `${measurement.measuredAt} · ${[
+              measurement.weightG !== null ? `${label("Berat", "Weight")}: ${(measurement.weightG / 1000).toFixed(2)} kg` : "",
+              measurement.lengthMm !== null ? `${label("Panjang/tinggi", "Length/height")}: ${(measurement.lengthMm / 10).toFixed(1)} cm` : "",
+              measurement.headCircMm !== null ? `${label("Lingkar kepala", "Head circumference")}: ${(measurement.headCircMm / 10).toFixed(1)} cm` : "",
+            ].filter(Boolean).join(" · ")}`,
+          );
+          writeSection(label("Pengukuran pertumbuhan", "Growth measurements"), rows);
+        }
+        if (sections.includes("vaccines")) {
+          const rows = vaccines.map((vaccine) =>
+            `${vaccine.dueDate} · ${language === "id" ? vaccine.doseLabelId : vaccine.doseLabelEn} · ${vaccine.givenDate ? `${label("diberikan", "given")}: ${vaccine.givenDate}` : label("belum dicatat diberikan", "not recorded as given")}`,
+          );
+          writeSection(label("Imunisasi", "Vaccines"), rows);
+        }
+        document.fontSize(8).fillColor("#6e4c34").text(
+          label("Ringkasan catatan keluarga. Bukan diagnosis atau pengganti nasihat klinis.", "Family record summary. Not a diagnosis or a substitute for clinical advice."),
+          { align: "left" },
+        );
+        const pages = document.bufferedPageRange();
+        for (let index = 0; index < pages.count; index += 1) {
+          document.switchToPage(index);
+          document.fontSize(8).fillColor("#806b5b").text(
+            `${label("Halaman", "Page")} ${index + 1}`,
+            48,
+            800,
+            { lineBreak: false },
+          );
+        }
+        document.end();
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  return router;
+}

@@ -379,6 +379,7 @@ export function HealthRecords({ children, role, onChildUpdated }: Props) {
         },
       );
       await loadHealth(selectedChildId);
+      setNotice(t("milestoneSaved"));
     });
   }
 
@@ -641,7 +642,8 @@ export function HealthRecords({ children, role, onChildUpdated }: Props) {
         </p>
       )}
       {notice && (
-        <p className="portal-message portal-notice" role="status">
+        <p className="portal-message portal-notice journal-success-message" role="status">
+          <span className="journal-success-mark" aria-hidden="true">✓</span>
           {notice}
         </p>
       )}

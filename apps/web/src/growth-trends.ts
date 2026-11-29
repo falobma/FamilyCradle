@@ -49,29 +49,46 @@ export function growthChartData(
   const rows: Array<{
     time: number;
     value: number | null;
+    pMinus2: number | null;
     p50: number | null;
+    pPlus2: number | null;
     photoIds: string[];
   }> = points.map((point) => ({
     time: point.time,
     value: point.value,
+    pMinus2: null,
     p50: null,
+    pPlus2: null,
     photoIds: photosByTime.get(point.time) ?? [],
   }));
 
   for (const row of reference) {
     const existing = rows.find((point) => point.time === row.time);
-    if (existing) existing.p50 = row.values[1];
+    if (existing) {
+      existing.pMinus2 = row.values[0];
+      existing.p50 = row.values[1];
+      existing.pPlus2 = row.values[2];
+    }
     else
       rows.push({
         time: row.time,
         value: null,
+        pMinus2: row.values[0],
         p50: row.values[1],
+        pPlus2: row.values[2],
         photoIds: [],
       });
   }
   for (const target of targets) {
     if (!rows.some((row) => row.time === target.time)) {
-      rows.push({ time: target.time, value: null, p50: null, photoIds: [] });
+      rows.push({
+        time: target.time,
+        value: null,
+        pMinus2: null,
+        p50: null,
+        pPlus2: null,
+        photoIds: [],
+      });
     }
   }
   return rows.sort((a, b) => a.time - b.time);
@@ -107,6 +124,25 @@ export function targetRanges(
       },
     ];
   });
+}
+
+const CHART_FUTURE_CONTEXT_DAYS = 60;
+const CHART_FUTURE_CONTEXT_MS =
+  CHART_FUTURE_CONTEXT_DAYS * 86_400_000;
+
+export function growthChartDomain(points: GrowthPoint[]): {
+  minTime: number;
+  maxTime: number;
+} | null {
+  const recordedPoints = points.filter((point) => point.id !== "birth");
+  if (recordedPoints.length === 0) return null;
+  const pointTimes = recordedPoints.map((point) => point.time);
+  const minTime = Math.min(...pointTimes);
+  const maxTime = Math.max(...pointTimes);
+  return {
+    minTime,
+    maxTime: maxTime + CHART_FUTURE_CONTEXT_MS,
+  };
 }
 
 export function compareTarget(target: TargetRange, points: GrowthPoint[]) {

@@ -52,6 +52,92 @@ export const authEmailRateLimit = sqliteTable("auth_email_rate_limit", {
   windowStartedAt: integer("window_started_at").notNull(),
 });
 
+export const apiRateLimit = sqliteTable("api_rate_limit", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  windowStartedAt: integer("window_started_at").notNull(),
+});
+
+export const pushSubscription = sqliteTable(
+  "push_subscription",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    failureCount: integer("failure_count").notNull().default(0),
+    disabledAt: text("disabled_at"),
+    createdAt: text("created_at").notNull(),
+    lastUsedAt: text("last_used_at").notNull(),
+  },
+  (table) => [index("push_subscription_user_idx").on(table.userId, table.disabledAt)],
+);
+
+export const reminderSetting = sqliteTable(
+  "reminder_setting",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    familyId: text("family_id")
+      .notNull()
+      .references(() => family.id, { onDelete: "cascade" }),
+    childId: text("child_id")
+      .notNull()
+      .references(() => child.id, { onDelete: "cascade" }),
+    kind: text("kind", {
+      enum: ["feed_interval", "pump_interval", "medicine", "vaccine", "timer"],
+    }).notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(false),
+    intervalHours: integer("interval_hours"),
+    quietStart: text("quiet_start"),
+    quietEnd: text("quiet_end"),
+    ignoreQuietHours: integer("ignore_quiet_hours", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    hideDetails: integer("hide_details", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("reminder_setting_user_child_kind_unique").on(
+      table.userId,
+      table.childId,
+      table.kind,
+    ),
+    index("reminder_setting_family_enabled_idx").on(
+      table.familyId,
+      table.enabled,
+    ),
+  ],
+);
+
+export const notificationLog = sqliteTable(
+  "notification_log",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    refId: text("ref_id").notNull(),
+    sentAt: text("sent_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("notification_log_user_kind_ref_unique").on(
+      table.userId,
+      table.kind,
+      table.refId,
+    ),
+    index("notification_log_sent_idx").on(table.sentAt),
+  ],
+);
+
 export const familyAuthSchema = {
   account,
   rateLimit,
@@ -667,6 +753,10 @@ export const schema = {
   ...familyAuthSchema,
   sessionRelations,
   authEmailRateLimit,
+  apiRateLimit,
+  pushSubscription,
+  reminderSetting,
+  notificationLog,
   aiInsight,
   aiUsage,
   child,

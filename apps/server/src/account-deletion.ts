@@ -1,0 +1,233 @@
+import { and, eq, isNull, sql } from "drizzle-orm";
+import type { createDatabase } from "./db/client.js";
+import {
+  aiInsight,
+  auditLog,
+  child,
+  childMilestone,
+  childVaccine,
+  childVaccineOption,
+  family,
+  familyInvite,
+  familyMember,
+  familyRevCounter,
+  growthMeasurement,
+  growthTarget,
+  logEntry,
+  mpasiFood,
+  user,
+  userProfile,
+} from "./db/schema.js";
+import { createUuidV7 } from "./ids.js";
+
+type Database = ReturnType<typeof createDatabase>["db"];
+
+/** Replace identifying references before Better Auth removes the account. */
+export async function anonymizeAccountReferences(
+  db: Database,
+  userId: string,
+) {
+  const tombstoneId = createUuidV7();
+  const now = new Date();
+  const timestamp = now.toISOString();
+
+  await db.transaction(async (tx) => {
+    const memberships = await tx
+      .select({ member: familyMember, family })
+      .from(familyMember)
+      .innerJoin(family, eq(family.id, familyMember.familyId))
+      .where(
+        and(
+          eq(familyMember.userId, userId),
+          isNull(familyMember.removedAt),
+          isNull(family.deletedAt),
+        ),
+      );
+
+    for (const { member, family: memberFamily } of memberships) {
+      if (member.role === "mom" || member.role === "dad") {
+        const otherParents = await tx
+          .select({ id: familyMember.id })
+          .from(familyMember)
+          .where(
+            and(
+              eq(familyMember.familyId, member.familyId),
+              isNull(familyMember.removedAt),
+              sql`${familyMember.role} IN ('mom', 'dad')`,
+              sql`${familyMember.userId} <> ${userId}`,
+            ),
+          );
+        if (otherParents.length === 0) {
+          throw new Error(
+            `Delete family ${memberFamily.name} before deleting this account; it has no other parent.`,
+          );
+        }
+      }
+    }
+
+    await tx.insert(user).values({
+      id: tombstoneId,
+      name: "Former member",
+      email: `former-member+${tombstoneId}@invalid.familycradle.local`,
+      emailVerified: false,
+      image: null,
+      createdAt: now,
+      updatedAt: now,
+      termsAccepted: false,
+      privacyAccepted: false,
+      adultConfirmed: false,
+      authorizedCaregiver: false,
+      tosAcceptedAt: now,
+      tosVersion: "deleted",
+    });
+    await tx.insert(userProfile).values({
+      userId: tombstoneId,
+      displayName: "Former member",
+      language: "id",
+      timezone: "Asia/Jakarta",
+      nightMode: "auto",
+      nightStart: "19:00",
+      nightEnd: "06:00",
+      lastActiveFamilyId: null,
+      lastActiveChildId: null,
+      tosAcceptedAt: timestamp,
+      tosVersion: "deleted",
+    });
+
+    for (const { member } of memberships) {
+      const [counter] = await tx
+        .update(familyRevCounter)
+        .set({ rev: sql`${familyRevCounter.rev} + 1` })
+        .where(eq(familyRevCounter.familyId, member.familyId))
+        .returning({ rev: familyRevCounter.rev });
+      if (!counter) throw new Error("Missing family revision counter.");
+      await tx
+        .update(familyMember)
+        .set({
+          userId: tombstoneId,
+          removedAt: timestamp,
+          removedBy: tombstoneId,
+          createdBy: tombstoneId,
+          updatedBy: tombstoneId,
+          updatedAt: timestamp,
+          version: sql`${familyMember.version} + 1`,
+          rev: counter.rev,
+        })
+        .where(eq(familyMember.id, member.id));
+      await tx
+        .update(family)
+        .set({ rev: counter.rev, updatedAt: timestamp })
+        .where(eq(family.id, member.familyId));
+    }
+
+    await tx
+      .update(family)
+      .set({
+        createdBy: sql`CASE WHEN ${family.createdBy} = ${userId} THEN ${tombstoneId} ELSE ${family.createdBy} END`,
+        updatedBy: sql`CASE WHEN ${family.updatedBy} = ${userId} THEN ${tombstoneId} ELSE ${family.updatedBy} END`,
+        aiConsentBy: sql`CASE WHEN ${family.aiConsentBy} = ${userId} THEN ${tombstoneId} ELSE ${family.aiConsentBy} END`,
+      })
+      .where(
+        sql`${family.createdBy} = ${userId} OR ${family.updatedBy} = ${userId} OR ${family.aiConsentBy} = ${userId}`,
+      );
+    await tx
+      .update(logEntry)
+      .set({
+        createdBy: sql`CASE WHEN ${logEntry.createdBy} = ${userId} THEN ${tombstoneId} ELSE ${logEntry.createdBy} END`,
+        updatedBy: sql`CASE WHEN ${logEntry.updatedBy} = ${userId} THEN ${tombstoneId} ELSE ${logEntry.updatedBy} END`,
+      })
+      .where(
+        sql`${logEntry.createdBy} = ${userId} OR ${logEntry.updatedBy} = ${userId}`,
+      );
+    await tx
+      .update(auditLog)
+      .set({ actorUserId: tombstoneId })
+      .where(eq(auditLog.actorUserId, userId));
+    await tx
+      .update(mpasiFood)
+      .set({
+        createdBy: sql`CASE WHEN ${mpasiFood.createdBy} = ${userId} THEN ${tombstoneId} ELSE ${mpasiFood.createdBy} END`,
+        updatedBy: sql`CASE WHEN ${mpasiFood.updatedBy} = ${userId} THEN ${tombstoneId} ELSE ${mpasiFood.updatedBy} END`,
+      })
+      .where(
+        sql`${mpasiFood.createdBy} = ${userId} OR ${mpasiFood.updatedBy} = ${userId}`,
+      );
+    await tx
+      .update(familyMember)
+      .set({
+        userId: sql`CASE WHEN ${familyMember.userId} = ${userId} THEN ${tombstoneId} ELSE ${familyMember.userId} END`,
+        removedAt: sql`CASE WHEN ${familyMember.userId} = ${userId} AND ${familyMember.removedAt} IS NULL THEN ${timestamp} ELSE ${familyMember.removedAt} END`,
+        removedBy: sql`CASE WHEN ${familyMember.removedBy} = ${userId} THEN ${tombstoneId} ELSE ${familyMember.removedBy} END`,
+        createdBy: sql`CASE WHEN ${familyMember.createdBy} = ${userId} THEN ${tombstoneId} ELSE ${familyMember.createdBy} END`,
+        updatedBy: sql`CASE WHEN ${familyMember.updatedBy} = ${userId} THEN ${tombstoneId} ELSE ${familyMember.updatedBy} END`,
+      })
+      .where(
+        sql`${familyMember.removedBy} = ${userId} OR ${familyMember.createdBy} = ${userId} OR ${familyMember.updatedBy} = ${userId}`,
+      );
+    await tx
+      .update(familyInvite)
+      .set({
+        createdBy: sql`CASE WHEN ${familyInvite.createdBy} = ${userId} THEN ${tombstoneId} ELSE ${familyInvite.createdBy} END`,
+        usedBy: sql`CASE WHEN ${familyInvite.usedBy} = ${userId} THEN ${tombstoneId} ELSE ${familyInvite.usedBy} END`,
+      })
+      .where(
+        sql`${familyInvite.createdBy} = ${userId} OR ${familyInvite.usedBy} = ${userId}`,
+      );
+    await tx
+      .update(child)
+      .set({
+        createdBy: sql`CASE WHEN ${child.createdBy} = ${userId} THEN ${tombstoneId} ELSE ${child.createdBy} END`,
+        updatedBy: sql`CASE WHEN ${child.updatedBy} = ${userId} THEN ${tombstoneId} ELSE ${child.updatedBy} END`,
+      })
+      .where(sql`${child.createdBy} = ${userId} OR ${child.updatedBy} = ${userId}`);
+    await tx
+      .update(growthMeasurement)
+      .set({
+        createdBy: sql`CASE WHEN ${growthMeasurement.createdBy} = ${userId} THEN ${tombstoneId} ELSE ${growthMeasurement.createdBy} END`,
+        updatedBy: sql`CASE WHEN ${growthMeasurement.updatedBy} = ${userId} THEN ${tombstoneId} ELSE ${growthMeasurement.updatedBy} END`,
+      })
+      .where(
+        sql`${growthMeasurement.createdBy} = ${userId} OR ${growthMeasurement.updatedBy} = ${userId}`,
+      );
+    await tx
+      .update(growthTarget)
+      .set({
+        createdBy: sql`CASE WHEN ${growthTarget.createdBy} = ${userId} THEN ${tombstoneId} ELSE ${growthTarget.createdBy} END`,
+        updatedBy: sql`CASE WHEN ${growthTarget.updatedBy} = ${userId} THEN ${tombstoneId} ELSE ${growthTarget.updatedBy} END`,
+      })
+      .where(
+        sql`${growthTarget.createdBy} = ${userId} OR ${growthTarget.updatedBy} = ${userId}`,
+      );
+    await tx
+      .update(aiInsight)
+      .set({
+        createdBy: sql`CASE WHEN ${aiInsight.createdBy} = ${userId} THEN ${tombstoneId} ELSE ${aiInsight.createdBy} END`,
+        feedbackBy: sql`CASE WHEN ${aiInsight.feedbackBy} = ${userId} THEN ${tombstoneId} ELSE ${aiInsight.feedbackBy} END`,
+      })
+      .where(
+        sql`${aiInsight.createdBy} = ${userId} OR ${aiInsight.feedbackBy} = ${userId}`,
+      );
+    await tx
+      .update(childVaccine)
+      .set({
+        createdBy: sql`CASE WHEN ${childVaccine.createdBy} = ${userId} THEN ${tombstoneId} ELSE ${childVaccine.createdBy} END`,
+        updatedBy: sql`CASE WHEN ${childVaccine.updatedBy} = ${userId} THEN ${tombstoneId} ELSE ${childVaccine.updatedBy} END`,
+      })
+      .where(
+        sql`${childVaccine.createdBy} = ${userId} OR ${childVaccine.updatedBy} = ${userId}`,
+      );
+    await tx
+      .update(childVaccineOption)
+      .set({ updatedBy: tombstoneId })
+      .where(eq(childVaccineOption.updatedBy, userId));
+    await tx
+      .update(childMilestone)
+      .set({
+        createdBy: sql`CASE WHEN ${childMilestone.createdBy} = ${userId} THEN ${tombstoneId} ELSE ${childMilestone.createdBy} END`,
+        updatedBy: sql`CASE WHEN ${childMilestone.updatedBy} = ${userId} THEN ${tombstoneId} ELSE ${childMilestone.updatedBy} END`,
+      })
+      .where(
+        sql`${childMilestone.createdBy} = ${userId} OR ${childMilestone.updatedBy} = ${userId}`,
+      );
+  });
+}

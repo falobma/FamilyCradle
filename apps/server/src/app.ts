@@ -12,8 +12,11 @@ export interface AppDependencies {
   appOrigin: string;
   checkDatabase: () => Promise<void>;
   apiAuthMiddleware?: RequestHandler;
+  apiRateLimitMiddleware?: RequestHandler;
   apiRouter?: Router;
   authHandler?: RequestHandler;
+  internalPurgeHandler?: RequestHandler;
+  internalReminderHandler?: RequestHandler;
   isProduction?: boolean;
   logger?: Logger;
   trustedProxies?: string[];
@@ -23,8 +26,11 @@ export function createApp({
   appOrigin,
   checkDatabase,
   apiAuthMiddleware,
+  apiRateLimitMiddleware,
   apiRouter,
   authHandler,
+  internalPurgeHandler,
+  internalReminderHandler,
   isProduction = false,
   logger,
   trustedProxies = [],
@@ -71,6 +77,12 @@ export function createApp({
   if (authHandler) {
     app.all("/api/auth/*", authHandler);
   }
+  if (internalPurgeHandler) {
+    app.post("/internal/jobs/purge", internalPurgeHandler);
+  }
+  if (internalReminderHandler) {
+    app.post("/internal/jobs/reminders", internalReminderHandler);
+  }
   const photoJson = express.json({ limit: "512kb", strict: true });
   const standardJson = express.json({ limit: "100kb", strict: true });
   app.use((request, response, next) => {
@@ -81,6 +93,9 @@ export function createApp({
   });
   if (apiAuthMiddleware) {
     app.use("/api", apiAuthMiddleware);
+  }
+  if (apiRateLimitMiddleware) {
+    app.use("/api", apiRateLimitMiddleware);
   }
   app.use("/api", (request, response, next) => {
     if (

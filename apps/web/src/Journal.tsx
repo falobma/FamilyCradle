@@ -49,6 +49,15 @@ const types = [
   "pumping",
   "medicine",
 ] as const;
+const actionIcons: Record<string, string> = {
+  bottle: "🍼",
+  breastfeed: "🤱",
+  diaper: "🧷",
+  sleep: "🌙",
+  mpasi: "🥣",
+  pumping: "🫙",
+  medicine: "💊",
+};
 const sleepLocations = [
   ["crib", "sleepLocationCrib"],
   ["cosleep", "sleepLocationCosleep"],
@@ -271,17 +280,24 @@ export function Journal({
   const [activeTab, setActiveTab] = useState<"record" | "history" | "insights">(
     "record",
   );
-  const [insightsChildId, setInsightsChildId] = useState(children[0]?.id ?? "");
+  const [insightsChildId, setInsightsChildId] = useState(
+    defaultChild?.id ?? "",
+  );
   const [historyView, setHistoryView] = useState<"timeline" | "measurements">(
     "timeline",
   );
-  const [historyChildId, setHistoryChildId] = useState(children[0]?.id ?? "");
+  const [historyChildId, setHistoryChildId] = useState(defaultChild?.id ?? "");
   const [growthRevision, setGrowthRevision] = useState(0);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [deletedEntries, setDeletedEntries] = useState<Entry[]>([]);
   const [selectedChildren, setSelectedChildren] = useState<string[]>(() => {
     return defaultChild ? [defaultChild.id] : [];
   });
+  useEffect(() => {
+    if (!defaultChild) return;
+    setInsightsChildId(defaultChild.id);
+    setHistoryChildId(defaultChild.id);
+  }, [defaultChildId, children]);
   const [kind, setKind] = useState<(typeof types)[number] | null>(null);
   const [editingEntry, setEditingEntry] = useState<Entry | null>(null);
   const [breastfeedMode, setBreastfeedMode] = useState<"manual" | "timer">(
@@ -713,6 +729,23 @@ export function Journal({
           ? { nextDoseInHours: Number(data("nextDoseInHours")) }
           : {}),
       };
+    if (kind === "medicine" && !editingEntry) {
+      const medicineName = String(details.name ?? "").trim().toLocaleLowerCase();
+      const medicineChildIds = selectedChildren;
+      const duplicate = entries.some((entry) => {
+        if (
+          entry.type !== "medicine" ||
+          !medicineChildIds.includes(entry.childId ?? "") ||
+          String(entry.details.name ?? "").trim().toLocaleLowerCase() !==
+            medicineName
+        ) {
+          return false;
+        }
+        const ageMs = Date.now() - new Date(entry.startedAt).valueOf();
+        return ageMs >= 0 && ageMs < 2 * 60 * 60 * 1000;
+      });
+      if (duplicate && !window.confirm(t("recentMedicineConfirm"))) return;
+    }
     if (editingEntry && kind === "mpasi") {
       details = {
         ...details,
@@ -760,6 +793,7 @@ export function Journal({
         });
         setKind(null);
         setEditingEntry(null);
+        setMessage(t("recordSaved"));
         await refresh();
         return;
       }
@@ -802,7 +836,7 @@ export function Journal({
           (name) => `${name} · ${t("commonAllergen")}`,
         ),
       ];
-      if (warnings.length) setMessage(warnings.join(" · "));
+      setMessage(warnings.length ? warnings.join(" · ") : t("recordSaved"));
       setKind(null);
       await refresh();
     } catch (error) {
@@ -1161,6 +1195,18 @@ export function Journal({
     );
   const latestOf = (type: string) =>
     dayEntries.find((entry) => entry.type === type);
+  const handoverTypes = ["bottle", "breastfeed", "sleep", "diaper", "medicine"];
+  const handoverEntries = handoverTypes
+    .map((type) =>
+      entries.find(
+        (entry) =>
+          entry.type === type &&
+          (entry.childId === null ||
+            selectedChildren.length === 0 ||
+            selectedChildren.includes(entry.childId)),
+      ),
+    )
+    .filter((entry): entry is Entry => Boolean(entry));
   const wetCount = dayEntries.filter(
     (entry) =>
       entry.type === "diaper" &&
@@ -1304,6 +1350,7 @@ export function Journal({
           onClick={() => setActiveTab("record")}
           type="button"
         >
+          <span aria-hidden="true">🏠 </span>
           {t("newRecord")}
         </button>
         <button
@@ -1315,6 +1362,7 @@ export function Journal({
           }}
           type="button"
         >
+          <span aria-hidden="true">📚 </span>
           {t("history")}
         </button>
         <button
@@ -1323,6 +1371,7 @@ export function Journal({
           onClick={() => setActiveTab("insights")}
           type="button"
         >
+          <span aria-hidden="true">🌱 </span>
           {t("insights")}
         </button>
       </div>
@@ -1541,6 +1590,9 @@ export function Journal({
             type="button"
             onClick={() => openSheet(type, null)}
           >
+            <span className="journal-action-icon" aria-hidden="true">
+              {actionIcons[type] ?? "✨"}
+            </span>
             {labels[type]}
           </button>
         ))}
@@ -1555,6 +1607,7 @@ export function Journal({
             onClick={() => void quickLog("bottle", ml)}
             type="button"
           >
+            <span aria-hidden="true">🍼 </span>
             {t("quickBottleAmount", { amount: ml })}
           </button>
         ))}
@@ -1564,6 +1617,7 @@ export function Journal({
           onClick={() => void quickLog("diaper")}
           type="button"
         >
+          <span aria-hidden="true">💧 </span>
           {t("quickWet")}
         </button>
         <button
@@ -1572,6 +1626,7 @@ export function Journal({
           onClick={() => void quickLog("diaper", 1)}
           type="button"
         >
+          <span aria-hidden="true">🧷 </span>
           {t("quickPup")}
         </button>
       </div>
@@ -1677,6 +1732,36 @@ export function Journal({
           })}
         </div>
       )}
+      <details className="journal-handover" hidden={activeTab !== "record"}>
+        <summary>
+          <strong>{t("handoverTitle")}</strong>
+          <span>{t("handoverHelp")}</span>
+        </summary>
+        {handoverEntries.length > 0 ? (
+          <ul>
+            {handoverEntries.map((entry) => (
+              <li key={entry.id}>
+                <span>
+                  <strong>{labels[entry.type] ?? entry.type}</strong>
+                  {entry.childId && children.length > 1
+                    ? ` · ${children.find((child) => child.id === entry.childId)?.name ?? ""}`
+                    : ""}
+                  {`: ${detailSummary(entry) || t("recordDetails")}`}
+                </span>
+                <small>
+                  {new Date(entry.startedAt).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                  {` · ${t("loggedBy")} ${entry.createdByDisplayName ?? ""}`}
+                </small>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="portal-muted">{t("noEntries")}</p>
+        )}
+      </details>
       <div className="journal-status-grid" hidden={activeTab !== "record"}>
         <article>
           <h3>{t("bottleTotal")}</h3>
@@ -1767,7 +1852,17 @@ export function Journal({
         </p>
       )}
       {message && !kind && activeTab !== "insights" && (
-        <p role="status" className="portal-message">
+        <p
+          role="status"
+          className={`portal-message${
+            message === t("recordSaved") || message === t("quickSaved")
+              ? " journal-success-message"
+              : ""
+          }`}
+        >
+          {(message === t("recordSaved") || message === t("quickSaved")) && (
+            <span className="journal-success-mark" aria-hidden="true">✓</span>
+          )}
           {message}
           {recentAction && (
             <button
@@ -2800,6 +2895,7 @@ export function Journal({
                 )
               }
             >
+              <span aria-hidden="true">{actionIcons[type] ?? "✨"} </span>
               {labels[type]}
             </button>
           ))}
@@ -2844,6 +2940,9 @@ export function Journal({
                     type="button"
                   >
                     <span className="journal-entry-type">
+                      <span aria-hidden="true">
+                        {actionIcons[entry.type] ?? "✨"}
+                      </span>
                       {labels[entry.type] ?? entry.type}
                     </span>
                     <span className="journal-entry-content">
@@ -2886,6 +2985,9 @@ export function Journal({
             {deletedEntries.map((entry) => (
               <li key={entry.id}>
                 <span>
+                  <span aria-hidden="true">
+                    {actionIcons[entry.type] ?? "✨"}{" "}
+                  </span>
                   {labels[entry.type] ?? entry.type} ·{" "}
                   {new Date(entry.startedAt).toLocaleString()}
                 </span>
@@ -2916,6 +3018,9 @@ export function Journal({
             <header className="journal-detail-header">
               <div>
                 <p className="portal-kicker">
+                  <span aria-hidden="true">
+                    {actionIcons[selectedEntry.type] ?? "✨"}{" "}
+                  </span>
                   {labels[selectedEntry.type] ?? selectedEntry.type}
                 </p>
                 <h2 id="journal-entry-detail-title">

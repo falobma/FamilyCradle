@@ -36,6 +36,9 @@ const EnvironmentSchema = z
       .int()
       .positive()
       .default(200),
+    VAPID_PUBLIC_KEY: z.string().min(1).optional(),
+    VAPID_PRIVATE_KEY: z.string().min(1).optional(),
+    VAPID_SUBJECT: z.string().min(1).optional(),
     LOG_LEVEL: z
       .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
       .default("info"),
@@ -45,6 +48,17 @@ const EnvironmentSchema = z
     {
       path: ["BETTER_AUTH_URL"],
       message: "Must match APP_URL for same-origin authentication.",
+    },
+  )
+  .refine(
+    (environment) =>
+      Boolean(environment.VAPID_PUBLIC_KEY) ===
+        Boolean(environment.VAPID_PRIVATE_KEY) &&
+      Boolean(environment.VAPID_PUBLIC_KEY) ===
+        Boolean(environment.VAPID_SUBJECT),
+    {
+      path: ["VAPID_PUBLIC_KEY"],
+      message: "VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, and VAPID_SUBJECT must be configured together.",
     },
   )
   .refine(

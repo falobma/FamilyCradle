@@ -7,11 +7,15 @@ import { createEmailTransport } from "./email.js";
 import { createApp } from "./app.js";
 import { createDatabase } from "./db/client.js";
 import { requireSession } from "./middleware/require-session.js";
+import { apiRateLimitMiddleware } from "./middleware/api-rate-limit.js";
 import { createFamilyRouter } from "./routes/families.js";
 import { createLogRouter } from "./routes/logs.js";
 import { createHealthRouter } from "./routes/health.js";
 import { createInsightsRouter } from "./routes/insights.js";
 import { createSyncRouter } from "./routes/sync.js";
+import { createInternalJobHandlers } from "./routes/internal.js";
+import { createReportRouter } from "./routes/reports.js";
+import { createReminderRouter } from "./routes/reminders.js";
 
 loadEnvironmentFile();
 const environment = readEnvironment();
@@ -24,6 +28,7 @@ const auth = createAuth(
   logger,
 );
 const apiRouter = Router();
+const internalJobs = createInternalJobHandlers(database.db, environment);
 apiRouter.use(createFamilyRouter(database.db));
 apiRouter.use(createLogRouter(database.db));
 apiRouter.use(createHealthRouter(database.db));
@@ -36,11 +41,16 @@ apiRouter.use(
   }),
 );
 apiRouter.use(createSyncRouter(database.db));
+apiRouter.use(createReportRouter(database.db));
+apiRouter.use(createReminderRouter(database.db, environment));
 const app = createApp({
   appOrigin: environment.APP_URL,
   apiAuthMiddleware: requireSession(auth),
+  apiRateLimitMiddleware: apiRateLimitMiddleware(database.db),
   apiRouter,
   authHandler: toNodeHandler(auth),
+  internalPurgeHandler: internalJobs.purge,
+  internalReminderHandler: internalJobs.reminders,
   logger,
   trustedProxies: environment.TRUSTED_PROXIES.split(",")
     .map((proxy) => proxy.trim())

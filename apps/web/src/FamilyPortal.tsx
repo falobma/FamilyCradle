@@ -106,6 +106,72 @@ function isParentRole(role: FamilySummary["role"]) {
   return role === "mom" || role === "dad";
 }
 
+type ReminderSetting = {
+  childId: string; childName: string;
+  kind: "feed_interval" | "pump_interval" | "medicine" | "vaccine" | "timer";
+  enabled: boolean; intervalHours: number | null; quietStart: string | null;
+  quietEnd: string | null; ignoreQuietHours: boolean; hideDetails: boolean;
+};
+
+function ReminderSettings({ familyId }: { familyId: string }) {
+  const { t, i18n } = useTranslation();
+  const [settings, setSettings] = useState<ReminderSetting[]>([]);
+  const [vapidKey, setVapidKey] = useState<string | null>(null);
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const tr = (id: string, en: string) => i18n.language === "id" ? id : i18n.language === "mixed" ? `${id} / ${en}` : en;
+  const load = useCallback(async () => {
+    const result = await apiRequest<{settings: ReminderSetting[]; vapidPublicKey: string | null; pushEnabled: boolean}>(`/api/reminders?familyId=${encodeURIComponent(familyId)}`);
+    setSettings(result.settings); setVapidKey(result.vapidPublicKey); setPushEnabled(result.pushEnabled);
+  }, [familyId]);
+  useEffect(() => { void load().catch(() => setMessage(t("requestError"))); }, [load, t]);
+  async function togglePush() {
+    setBusy(true); setMessage("");
+    try {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !vapidKey) throw new Error(tr("Notifikasi push tidak tersedia di browser ini.", "Push notifications are unavailable in this browser."));
+      const registration = await navigator.serviceWorker.register("/push-sw.js");
+      const existing = await registration.pushManager.getSubscription();
+      if (existing && pushEnabled) {
+        await apiRequest("/api/push/subscriptions", "DELETE", {endpoint: existing.endpoint});
+        await existing.unsubscribe(); setPushEnabled(false);
+      } else {
+        const permission = await Notification.requestPermission();
+        if (permission !== "granted") throw new Error(tr("Izin notifikasi belum diberikan.", "Notification permission was not granted."));
+        const subscription = existing ?? await registration.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(vapidKey.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0))});
+        await apiRequest("/api/push/subscriptions", "POST", subscription.toJSON() as unknown as Record<string, unknown>);
+        setPushEnabled(true);
+      }
+    } catch (error) { setMessage(error instanceof Error ? error.message : t("requestError")); }
+    finally { setBusy(false); }
+  }
+  async function save() {
+    setBusy(true); setMessage("");
+    try { await apiRequest("/api/reminders", "PUT", {familyId, settings}); setMessage(tr("Preferensi disimpan.", "Preferences saved.")); }
+    catch (error) { setMessage(error instanceof Error ? error.message : t("requestError")); }
+    finally { setBusy(false); }
+  }
+  const update = (index: number, patch: Partial<ReminderSetting>) => setSettings(rows => rows.map((row, i) => i === index ? {...row, ...patch} : row));
+  const labels: Record<ReminderSetting["kind"], string> = {feed_interval: tr("Jeda menyusu", "Feeding interval"), pump_interval: tr("Jeda pumping", "Pumping interval"), medicine: tr("Jadwal obat", "Medicine schedule"), vaccine: tr("Jadwal vaksin", "Vaccine schedule"), timer: tr("Timer aktif", "Active timers")};
+  return <section className="portal-section" aria-labelledby="reminders-heading">
+    <h4 id="reminders-heading">{tr("Pengingat", "Reminders")}</h4>
+    <p>{tr("Pengingat membantu keluarga mengingat catatan dan jadwal yang sudah disimpan. Pengingat bukan saran medis. Izin browser diminta hanya setelah Anda memilih Aktifkan.", "Reminders help your family keep track of saved records and schedules. They are not medical advice. Browser permission is requested only when you choose Enable.")}</p>
+    {vapidKey && <button className="portal-secondary" disabled={busy} onClick={() => void togglePush()} type="button">{pushEnabled ? tr("Matikan di perangkat ini", "Disable on this device") : tr("Aktifkan di perangkat ini", "Enable on this device")}</button>}
+    {!vapidKey && <p>{tr("Notifikasi belum dikonfigurasi.", "Push notifications are not configured.")}</p>}
+    {typeof navigator !== "undefined" && /iPhone|iPad|iPod/.test(navigator.userAgent) && !window.matchMedia("(display-mode: standalone)").matches && <p>{tr("Di iOS, tambahkan FamilyCradle ke Layar Utama melalui menu Bagikan untuk menggunakan notifikasi.", "On iOS, add FamilyCradle to your Home Screen from the Share menu to use notifications.")}</p>}
+    {settings.map((item, index) => <div className="portal-reminder-row" key={`${item.childId}:${item.kind}`}>
+      <strong>{item.childName} · {labels[item.kind]}</strong>
+      <label><input type="checkbox" checked={item.enabled} onChange={e => update(index, {enabled: e.target.checked})}/> {tr("Aktif", "Enabled")}</label>
+      {(item.kind === "feed_interval" || item.kind === "pump_interval") && <label>{tr("Interval (jam)", "Interval (hours)")} <input type="number" min={1} max={12} value={item.intervalHours ?? 3} onChange={e => update(index, {intervalHours: Number(e.target.value)})}/></label>}
+      <label>{tr("Jam tenang mulai", "Quiet hours start")} <input type="time" value={item.quietStart ?? ""} onChange={e => update(index, {quietStart: e.target.value || null})}/></label>
+      <label>{tr("Jam tenang selesai", "Quiet hours end")} <input type="time" value={item.quietEnd ?? ""} onChange={e => update(index, {quietEnd: e.target.value || null})}/></label>
+      <label><input type="checkbox" checked={item.hideDetails} onChange={e => update(index, {hideDetails: e.target.checked})}/> {tr("Sembunyikan detail di layar kunci", "Hide details on lock screen")}</label>
+    </div>)}
+    {message && <p role="status">{message}</p>}
+    <button className="portal-primary" disabled={busy || settings.length === 0} onClick={() => void save()} type="button">{t("save")}</button>
+  </section>;
+}
+
 function JoinFamilyPanel({
   onJoined,
 }: {
@@ -712,6 +778,43 @@ export function FamilyPortal({
     }
   }
 
+  async function deleteAccount(password: string) {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/auth/delete-user", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      const payload: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        const message =
+          typeof payload === "object" &&
+          payload !== null &&
+          "message" in payload &&
+          typeof payload.message === "string"
+            ? payload.message
+            : t("requestError");
+        throw new Error(message);
+      }
+      setUser(null);
+      setFamilies([]);
+      setFamilyDetails(null);
+      setPhase("signed-out");
+      onSessionChange?.(false);
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : t("requestError"),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function copyInvite() {
     try {
       await navigator.clipboard.writeText(inviteCode);
@@ -1096,6 +1199,48 @@ export function FamilyPortal({
                 </div>
                 <span className="portal-role">{t(familyDetails.role)}</span>
               </div>
+              {view === "settings" && (
+                <ReminderSettings familyId={familyDetails.id} />
+              )}
+              {view === "settings" && (
+                <section className="portal-section portal-danger-zone">
+                  <h3>{t("deleteAccount")}</h3>
+                  <p className="portal-muted">{t("deleteAccountExplanation")}</p>
+                  <form
+                    className="portal-form"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const form = new FormData(event.currentTarget);
+                      void deleteAccount(String(form.get("password") ?? ""));
+                    }}
+                  >
+                    <label>
+                      {t("password")}
+                      <input
+                        autoComplete="current-password"
+                        name="password"
+                        required
+                        type="password"
+                      />
+                    </label>
+                    <label className="ai-consent-label">
+                      <input
+                        name="confirmDeleteAccount"
+                        required
+                        type="checkbox"
+                      />
+                      {t("confirmDeleteAccount")}
+                    </label>
+                    <button
+                      className="portal-danger-button"
+                      disabled={busy}
+                      type="submit"
+                    >
+                      {t("deleteAccount")}
+                    </button>
+                  </form>
+                </section>
+              )}
               <div className="portal-section">
                 <h3>{t("familyMembers")}</h3>
                 <ul className="portal-member-list">

@@ -249,6 +249,11 @@ export function AiInsights({
     message: string;
   } | null>(null);
   const [notice, setNotice] = useState("");
+  useEffect(() => {
+    const preferredChild =
+      children.find((child) => child.id === defaultChildId) ?? children[0];
+    setSelectedChildId(preferredChild?.id ?? "");
+  }, [children, defaultChildId]);
   const childId = children.some((child) => child.id === selectedChildId)
     ? selectedChildId
     : (defaultChild?.id ?? "");
