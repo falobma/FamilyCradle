@@ -44,9 +44,12 @@
   color: var(--color-cocoa-600);
 }
 
-.brand-mark svg {
-  width: 30px;
-  height: 30px;
+.brand-mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
 }
 
 .brand-name {
@@ -2487,9 +2490,9 @@ h1 {
   border-radius: 11px;
 }
 
-.brand-small .brand-mark svg {
-  width: 25px;
-  height: 25px;
+.brand-small .brand-mark img {
+  width: 100%;
+  height: 100%;
 }
 
 .brand-small .brand-name {

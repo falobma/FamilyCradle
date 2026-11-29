@@ -149,24 +149,7 @@ function App() {
       <header className="topbar">
         <a className="brand" href="#home" aria-label="FamilyCradle home">
           <span className="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 40 40" fill="none">
-              <path
-                d="M8 20.5c0-6.7 5.4-12.1 12-12.1s12 5.4 12 12.1v10H8v-10Z"
-                stroke="currentColor"
-                strokeWidth="2"
-              />
-              <path
-                d="M13 25h14M15 30v-5m10 5v-5"
-                stroke="currentColor"
-                strokeWidth="2"
-              />
-              <path
-                d="M20 3.5v4m13 1.8-2.8 2.8M7.8 9.3l2.8 2.8"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeWidth="2"
-              />
-            </svg>
+            <img src="/icons/familycradle.svg" alt="" />
           </span>
           <span className="brand-name">FamilyCradle</span>
         </a>
@@ -401,18 +384,7 @@ function App() {
           <footer className="footer">
             <a className="brand brand-small" href="#home">
               <span className="brand-mark" aria-hidden="true">
-                <svg viewBox="0 0 40 40" fill="none">
-                  <path
-                    d="M8 20.5c0-6.7 5.4-12.1 12-12.1s12 5.4 12 12.1v10H8v-10Z"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  />
-                  <path
-                    d="M13 25h14M15 30v-5m10 5v-5"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  />
-                </svg>
+                <img src="/icons/familycradle.svg" alt="" />
               </span>
               <span className="brand-name">FamilyCradle</span>
             </a>
