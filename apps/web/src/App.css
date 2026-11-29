@@ -2423,6 +2423,34 @@ h1 {
   border-bottom-color: var(--border-subtle);
 }
 
+:root[data-theme="dark"] .ai-section,
+:root[data-theme="dark"] .ai-metric-card,
+:root[data-theme="dark"] .ai-action-card,
+:root[data-theme="dark"] .ai-insight-card,
+:root[data-theme="dark"] .ai-consent-prompt,
+:root[data-theme="dark"] .ai-doctor-note,
+:root[data-theme="dark"] .ai-population-note {
+  border-color: var(--border-subtle);
+  background-color: var(--surface-raised);
+  color: var(--color-cocoa-900);
+  box-shadow: 0 14px 36px rgb(3 7 18 / 28%);
+}
+
+:root[data-theme="dark"] .ai-metric-card,
+:root[data-theme="dark"] .ai-action-card,
+:root[data-theme="dark"] .ai-consent-prompt,
+:root[data-theme="dark"] .ai-doctor-note,
+:root[data-theme="dark"] .ai-population-note,
+:root[data-theme="dark"] .ai-feedback-button[aria-pressed="true"] {
+  background-color: var(--surface-soft);
+}
+
+:root[data-theme="dark"] .ai-feedback-button {
+  border-color: var(--border-subtle);
+  background: transparent;
+  color: var(--color-cocoa-700);
+}
+
 :root[data-theme="dark"] .topbar-menu summary,
 :root[data-theme="dark"] .topbar-menu-panel,
 :root[data-theme="dark"] .journal-child-options,
