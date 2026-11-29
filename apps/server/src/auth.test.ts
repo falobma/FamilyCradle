@@ -10,7 +10,7 @@ import { migrate } from "drizzle-orm/libsql/migrator";
 import { toNodeHandler } from "better-auth/node";
 import pino from "pino";
 import request from "supertest";
-import { createAuth } from "./auth.js";
+import { buildAuthActionUrl, createAuth } from "./auth.js";
 import { readEnvironment } from "./config.js";
 import { createApp } from "./app.js";
 import { schema, user, userProfile } from "./db/schema.js";
@@ -61,6 +61,28 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await client.close();
+});
+
+it("pins verification and password-reset emails to app routes", () => {
+  const verificationUrl = buildAuthActionUrl(
+    environment,
+    "http://localhost:8080/api/auth/verify-email/token",
+    "/account",
+  );
+  const resetUrl = buildAuthActionUrl(
+    environment,
+    "http://localhost:8080/api/auth/reset-password/token",
+    "/reset-password",
+  );
+
+  expect(new URL(verificationUrl).origin).toBe(environment.APP_URL);
+  expect(new URL(verificationUrl).searchParams.get("callbackURL")).toBe(
+    `${environment.APP_URL}/account?verified=true`,
+  );
+  expect(new URL(resetUrl).origin).toBe(environment.APP_URL);
+  expect(new URL(resetUrl).searchParams.get("callbackURL")).toBe(
+    `${environment.APP_URL}/reset-password`,
+  );
 });
 
 describe("authentication rate limits", () => {

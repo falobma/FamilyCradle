@@ -415,6 +415,7 @@ export function FamilyPortal({
         name: form.get("name"),
         email,
         password: form.get("password"),
+        callbackURL: `${window.location.origin}/account?verified=true`,
         termsAccepted: true,
         privacyAccepted: true,
         adultConfirmed: true,
@@ -432,7 +433,10 @@ export function FamilyPortal({
 
   async function resendVerificationEmail(email: string) {
     try {
-      await apiRequest("/api/auth/send-verification-email", "POST", { email });
+      await apiRequest("/api/auth/send-verification-email", "POST", {
+        email,
+        callbackURL: `${window.location.origin}/account?verified=true`,
+      });
       setNotice(t("verificationRequested"));
     } catch (requestError) {
       if (

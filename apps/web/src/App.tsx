@@ -33,6 +33,8 @@ function App() {
   >(() =>
     window.location.pathname === "/reset-password"
       ? "reset-password"
+      : window.location.pathname === "/account"
+        ? "account"
       : "landing",
   );
   const [signedIn, setSignedIn] = useState(false);

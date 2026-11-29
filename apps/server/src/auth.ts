@@ -39,6 +39,22 @@ function rateLimitKey(scope: string) {
 
 type AuthEmailKind = "verification" | "password-reset";
 
+export function buildAuthActionUrl(
+  environment: Environment,
+  url: string,
+  callbackPath: "/account" | "/reset-password",
+) {
+  const appUrl = new URL(environment.APP_URL);
+  const actionUrl = new URL(url, appUrl);
+  actionUrl.protocol = appUrl.protocol;
+  actionUrl.host = appUrl.host;
+  actionUrl.searchParams.set(
+    "callbackURL",
+    `${appUrl.origin}${callbackPath}${callbackPath === "/account" ? "?verified=true" : ""}`,
+  );
+  return actionUrl.toString();
+}
+
 function localizedEmail(
   kind: AuthEmailKind,
   url: string,
@@ -190,7 +206,7 @@ export function createAuth(
         dispatchAuthEmail(
           user.email,
           "password-reset",
-          url,
+          buildAuthActionUrl(environment, url, "/reset-password"),
           request?.headers.get("accept-language") ?? null,
         );
       },
@@ -201,7 +217,7 @@ export function createAuth(
         dispatchAuthEmail(
           user.email,
           "verification",
-          url,
+          buildAuthActionUrl(environment, url, "/account"),
           request?.headers.get("accept-language") ?? null,
         );
       },
