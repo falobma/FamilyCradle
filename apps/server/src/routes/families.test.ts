@@ -386,4 +386,119 @@ describe("family onboarding API", () => {
       .send({ quickBottleMl: [10, 20, 30, 40, 50, 60, 70] });
     expect(tooMany.status).toBe(400);
   });
+
+  it("lets only parents set an active family child as the default and clears it on deletion", async () => {
+    const [profile] = await database
+      .select({ id: userProfile.lastActiveFamilyId })
+      .from(userProfile)
+      .where(eq(userProfile.userId, parentId));
+    const familyId = profile!.id!;
+    const details = await request(app)
+      .get(`/api/families/${familyId}`)
+      .set(asUser(parentId));
+    const childId = details.body.children[0].id as string;
+    expect(details.body.defaultChildId).toBeNull();
+    expect(
+      (
+        await request(app)
+          .patch(`/api/families/${familyId}`)
+          .set(asUser(secondUserId))
+          .send({ defaultChildId: childId })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await request(app)
+          .patch(`/api/families/${familyId}`)
+          .set(asUser(parentId))
+          .send({ defaultChildId: "019ac600-0000-7000-8000-000000000099" })
+      ).status,
+    ).toBe(400);
+    const otherFamily = await request(app)
+      .post("/api/families")
+      .set(asUser(parentId))
+      .send({ name: "Other family", myRole: "mom" });
+    expect(otherFamily.status).toBe(201);
+    const otherChild = await request(app)
+      .post(`/api/families/${otherFamily.body.id}/children`)
+      .set(asUser(parentId))
+      .send({
+        name: "Other baby",
+        sex: "female",
+        dateOfBirth: "2025-01-01",
+        birthWeightG: 3400,
+      });
+    expect(otherChild.status).toBe(201);
+    expect(
+      (
+        await request(app)
+          .patch(`/api/families/${familyId}`)
+          .set(asUser(parentId))
+          .send({ defaultChildId: otherChild.body.id })
+      ).status,
+    ).toBe(400);
+    const updated = await request(app)
+      .patch(`/api/families/${familyId}`)
+      .set(asUser(parentId))
+      .send({ defaultChildId: childId });
+    expect(updated.status).toBe(200);
+    expect(
+      (
+        await request(app)
+          .get(`/api/families/${familyId}`)
+          .set(asUser(secondUserId))
+      ).body.defaultChildId,
+    ).toBe(childId);
+    expect(
+      (
+        await request(app)
+          .delete(`/api/children/${childId}`)
+          .set(asUser(parentId))
+      ).status,
+    ).toBe(204);
+    const afterDelete = await request(app)
+      .get(`/api/families/${familyId}`)
+      .set(asUser(parentId));
+    expect(afterDelete.body.defaultChildId).toBeNull();
+    expect(afterDelete.body.rev).toBeGreaterThan(updated.body.rev);
+    expect(
+      (
+        await request(app)
+          .patch(`/api/families/${familyId}`)
+          .set(asUser(parentId))
+          .send({ defaultChildId: childId })
+      ).status,
+    ).toBe(400);
+  });
+
+  it("provides supported timezones and preserves a saved timezone alias", async () => {
+    const [profile] = await database
+      .select({ id: userProfile.lastActiveFamilyId })
+      .from(userProfile)
+      .where(eq(userProfile.userId, parentId));
+    const familyId = profile!.id!;
+    const updated = await request(app)
+      .patch(`/api/families/${familyId}`)
+      .set(asUser(parentId))
+      .send({ timezone: "Asia/Calcutta" });
+    expect(updated.status).toBe(200);
+    const details = await request(app)
+      .get(`/api/families/${familyId}`)
+      .set(asUser(parentId));
+    expect(details.body.timezone).toBe("Asia/Calcutta");
+    expect(details.body.timezones).toEqual(
+      expect.arrayContaining(["UTC", "Asia/Jakarta", "Asia/Calcutta"]),
+    );
+    expect(new Set(details.body.timezones).size).toBe(
+      details.body.timezones.length,
+    );
+    expect(
+      (
+        await request(app)
+          .patch(`/api/families/${familyId}`)
+          .set(asUser(parentId))
+          .send({ timezone: "Not/A_Timezone" })
+      ).status,
+    ).toBe(400);
+  });
 });

@@ -1,0 +1,1 @@
+ALTER TABLE `family` ADD `default_child_id` text;

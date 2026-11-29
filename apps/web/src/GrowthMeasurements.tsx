@@ -111,6 +111,9 @@ function ChildGrowthMeasurements({
   const [photoError, setPhotoError] = useState(false);
   const photoDialogRef = useRef<HTMLDialogElement>(null);
   const photoDialogTitleId = useId();
+  const [measurementOpen, setMeasurementOpen] = useState(false);
+  const measurementDialogRef = useRef<HTMLDialogElement>(null);
+  const measurementDialogTitleId = useId();
   const path = `/api/children/${child.id}/growth`;
 
   useEffect(() => {
@@ -119,6 +122,20 @@ function ChildGrowthMeasurements({
     if (openPhotoId && !dialog.open) dialog.showModal();
     else if (!openPhotoId && dialog.open) dialog.close();
   }, [openPhotoId]);
+
+  useEffect(() => {
+    const dialog = measurementDialogRef.current;
+    if (!dialog) return;
+    if (measurementOpen && !dialog.open) dialog.showModal();
+    else if (!measurementOpen && dialog.open) dialog.close();
+  }, [measurementOpen]);
+
+  function closeMeasurement() {
+    if (busy) return;
+    setMeasurementOpen(false);
+    setSelectedPhoto(null);
+    setError("");
+  }
 
   function showPhoto(id: string) {
     setPhotoError(false);
@@ -218,6 +235,7 @@ function ChildGrowthMeasurements({
       }
       formElement.reset();
       setSelectedPhoto(null);
+      setMeasurementOpen(false);
       setNotice(t("growthSaved"));
       setData(await healthApi<GrowthData>(path));
       await onSaved?.();
@@ -463,10 +481,130 @@ function ChildGrowthMeasurements({
     }
   }
 
+  const measurementForm = (
+    <form className="health-form" onSubmit={(event) => void save(event)}>
+      {showTrends && (
+        <>
+          <div className="journal-form-header">
+            <h3 id={measurementDialogTitleId}>{t("addMeasurement")}</h3>
+            <button
+              aria-label={t("close")}
+              className="journal-detail-close"
+              disabled={busy}
+              onClick={closeMeasurement}
+              type="button"
+            >
+              ×
+            </button>
+          </div>
+          {error && (
+            <p className="portal-message portal-error" role="alert">
+              {error}
+            </p>
+          )}
+        </>
+      )}
+      <label>
+        {t("measurementDate")}
+        <input
+          defaultValue={localDate()}
+          max={localDate()}
+          min={child.dateOfBirth}
+          name="measuredAt"
+          required
+          type="date"
+        />
+      </label>
+      <label>
+        {t("weightKg")}
+        <input
+          inputMode="decimal"
+          name="weightKg"
+          placeholder="7,45"
+          type="text"
+        />
+      </label>
+      <label>
+        {t("lengthCm")}
+        <input
+          inputMode="decimal"
+          name="lengthCm"
+          placeholder="65,0"
+          type="text"
+        />
+      </label>
+      <label>
+        {t("headCircumference")}
+        <input
+          inputMode="decimal"
+          name="headCm"
+          placeholder="42,0"
+          type="text"
+        />
+      </label>
+      <label>
+        {t("measurementPlace")}
+        <select defaultValue="home" name="place">
+          <option value="home">{t("home")}</option>
+          <option value="posyandu">Posyandu</option>
+          <option value="clinic_doctor">{t("clinic")}</option>
+          <option value="hospital">{t("hospital")}</option>
+          <option value="other">{t("other")}</option>
+        </select>
+      </label>
+      <label>
+        {t("note")}
+        <textarea maxLength={500} name="note" />
+      </label>
+      <label>
+        {t("growthPhotoChoose")}
+        <input
+          type="file"
+          accept="image/*"
+          disabled={busy}
+          onChange={(event) => {
+            setSelectedPhoto(event.currentTarget.files?.[0] ?? null);
+          }}
+        />
+      </label>
+      <small>{t("growthPhotoHint")}</small>
+      {selectedPhoto && (
+        <small>{t("growthPhotoSelected", { name: selectedPhoto.name })}</small>
+      )}
+      <div className="health-actions">
+        <button className="portal-primary" disabled={busy}>
+          {t("saveMeasurement")}
+        </button>
+        {showTrends && (
+          <button
+            className="portal-secondary"
+            disabled={busy}
+            onClick={closeMeasurement}
+            type="button"
+          >
+            {t("cancel")}
+          </button>
+        )}
+      </div>
+    </form>
+  );
+
   return (
     <div className="health-card">
       <h3>{t("growthTitle")}</h3>
-      {error && !editing && (
+      {showTrends && !historyOnly && data && (
+        <button
+          className="portal-primary growth-add-measurement"
+          type="button"
+          onClick={() => {
+            setError("");
+            setMeasurementOpen(true);
+          }}
+        >
+          {t("addMeasurement")}
+        </button>
+      )}
+      {error && !editing && !measurementOpen && (
         <p className="portal-message portal-error" role="alert">
           {error}
         </p>
@@ -523,85 +661,22 @@ function ChildGrowthMeasurements({
                 ` · ${data.birthPoint.headCircMm / 10} cm`}
             </p>
           )}
-          {!historyOnly && (
-            <form
-              className="health-form"
-              onSubmit={(event) => void save(event)}
-            >
-              <label>
-                {t("measurementDate")}
-                <input
-                  defaultValue={localDate()}
-                  max={localDate()}
-                  min={child.dateOfBirth}
-                  name="measuredAt"
-                  required
-                  type="date"
-                />
-              </label>
-              <label>
-                {t("weightKg")}
-                <input
-                  inputMode="decimal"
-                  name="weightKg"
-                  placeholder="7,45"
-                  type="text"
-                />
-              </label>
-              <label>
-                {t("lengthCm")}
-                <input
-                  inputMode="decimal"
-                  name="lengthCm"
-                  placeholder="65,0"
-                  type="text"
-                />
-              </label>
-              <label>
-                {t("headCircumference")}
-                <input
-                  inputMode="decimal"
-                  name="headCm"
-                  placeholder="42,0"
-                  type="text"
-                />
-              </label>
-              <label>
-                {t("measurementPlace")}
-                <select defaultValue="home" name="place">
-                  <option value="home">{t("home")}</option>
-                  <option value="posyandu">Posyandu</option>
-                  <option value="clinic_doctor">{t("clinic")}</option>
-                  <option value="hospital">{t("hospital")}</option>
-                  <option value="other">{t("other")}</option>
-                </select>
-              </label>
-              <label>
-                {t("note")}
-                <textarea maxLength={500} name="note" />
-              </label>
-              <label>
-                {t("growthPhotoChoose")}
-                <input
-                  type="file"
-                  accept="image/*"
-                  disabled={busy}
-                  onChange={(event) => {
-                    setSelectedPhoto(event.currentTarget.files?.[0] ?? null);
-                  }}
-                />
-              </label>
-              <small>{t("growthPhotoHint")}</small>
-              {selectedPhoto && (
-                <small>
-                  {t("growthPhotoSelected", { name: selectedPhoto.name })}
-                </small>
-              )}
-              <button className="portal-primary" disabled={busy}>
-                {t("saveMeasurement")}
-              </button>
-            </form>
-          )}
+          {!historyOnly &&
+            (showTrends ? (
+              <dialog
+                ref={measurementDialogRef}
+                className="journal-detail-dialog growth-measurement-dialog"
+                aria-labelledby={measurementDialogTitleId}
+                onCancel={(event) => {
+                  event.preventDefault();
+                  closeMeasurement();
+                }}
+              >
+                {measurementOpen && measurementForm}
+              </dialog>
+            ) : (
+              measurementForm
+            ))}
           {data.items.length === 0 && <p>{t("noGrowthMeasurements")}</p>}
           <ul className="health-list">
             {(historyOnly ? [...data.items].reverse() : data.items).map(

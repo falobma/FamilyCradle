@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FamilyPortal } from "./FamilyPortal";
 import "./App.css";
@@ -24,13 +24,19 @@ function App() {
     return themes.find(({ value }) => value === savedTheme)?.value ?? "system";
   });
   const [view, setView] = useState<
-    "landing" | "account" | "today" | "settings" | "reset-password"
+    | "landing"
+    | "account"
+    | "today"
+    | "settings"
+    | "ai-insights"
+    | "reset-password"
   >(() =>
     window.location.pathname === "/reset-password"
       ? "reset-password"
       : "landing",
   );
   const [signedIn, setSignedIn] = useState(false);
+  const menuRef = useRef<HTMLDetailsElement>(null);
   const [resetToken] = useState(() =>
     new URLSearchParams(window.location.search).get("token"),
   );
@@ -44,6 +50,31 @@ function App() {
     const showUpdate = () => setUpdateAvailable(true);
     window.addEventListener("pwa-update-available", showUpdate);
     return () => window.removeEventListener("pwa-update-available", showUpdate);
+  }, []);
+
+  useEffect(() => {
+    function dismissMenu(event: PointerEvent) {
+      const menu = menuRef.current;
+      if (
+        menu?.open &&
+        event.target instanceof Node &&
+        !menu.contains(event.target)
+      )
+        menu.open = false;
+    }
+    function dismissMenuOnEscape(event: KeyboardEvent) {
+      const menu = menuRef.current;
+      if (event.key === "Escape" && menu?.open) {
+        menu.open = false;
+        menu.querySelector("summary")?.focus();
+      }
+    }
+    document.addEventListener("pointerdown", dismissMenu);
+    document.addEventListener("keydown", dismissMenuOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", dismissMenu);
+      document.removeEventListener("keydown", dismissMenuOnEscape);
+    };
   }, []);
 
   useEffect(() => {
@@ -100,7 +131,9 @@ function App() {
     setSignedIn(isSignedIn);
     setView((current) =>
       isSignedIn
-        ? current === "settings" || current === "reset-password"
+        ? current === "settings" ||
+          current === "ai-insights" ||
+          current === "reset-password"
           ? current
           : "today"
         : current === "account" || current === "reset-password"
@@ -147,10 +180,31 @@ function App() {
               {t("today")}
             </button>
           )}
-          <details className="topbar-menu">
-            <summary aria-label={t("language")}>
-              <span>{t("languageName")}</span>
-              <span aria-hidden="true">⌄</span>
+          {signedIn && (
+            <button
+              className="today-nav-button"
+              onClick={() => setView("ai-insights")}
+              type="button"
+              aria-pressed={view === "ai-insights"}
+            >
+              {t("aiInsightsNav")}
+            </button>
+          )}
+          <details className="topbar-menu" ref={menuRef}>
+            <summary aria-label={t("configuration")}>
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                />
+                <path
+                  d="m19.4 13.5 1-1.5-1-1.5-1.6-.4a6.8 6.8 0 0 0-.6-1.4l.8-1.5-1.4-1.4-1.5.8a6.8 6.8 0 0 0-1.4-.6L13.5 4h-3l-.4 1.6a6.8 6.8 0 0 0-1.4.6l-1.5-.8-1.4 1.4.8 1.5a6.8 6.8 0 0 0-.6 1.4l-1.6.4-1 1.5 1 1.5 1.6.4c.1.5.3 1 .6 1.4l-.8 1.5 1.4 1.4 1.5-.8c.4.3.9.5 1.4.6l.4 1.6h3l.4-1.6c.5-.1 1-.3 1.4-.6l1.5.8 1.4-1.4-.8-1.5c.3-.4.5-.9.6-1.4l1.6-.4Z"
+                  stroke="currentColor"
+                  strokeLinejoin="round"
+                  strokeWidth="1.8"
+                />
+              </svg>
             </summary>
             <div className="topbar-menu-panel">
               <div
@@ -193,7 +247,10 @@ function App() {
               {signedIn && (
                 <button
                   className="topbar-settings-button"
-                  onClick={() => setView("settings")}
+                  onClick={() => {
+                    if (menuRef.current) menuRef.current.open = false;
+                    setView("settings");
+                  }}
                   type="button"
                 >
                   {t("familySettings")}
@@ -216,6 +273,7 @@ function App() {
       {view === "account" ||
       view === "today" ||
       view === "settings" ||
+      view === "ai-insights" ||
       view === "reset-password" ? (
         <FamilyPortal
           view={
@@ -223,10 +281,13 @@ function App() {
               ? "reset-password"
               : view === "settings"
                 ? "settings"
-                : view === "today"
-                  ? "today"
-                  : "account"
+                : view === "ai-insights"
+                  ? "ai-insights"
+                  : view === "today"
+                    ? "today"
+                    : "account"
           }
+          onOpenSettings={() => setView("settings")}
           resetToken={resetToken}
           onReturnToSignIn={() => {
             window.history.replaceState(null, "", "/");

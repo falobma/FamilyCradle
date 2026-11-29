@@ -24,6 +24,18 @@ const EnvironmentSchema = z
     SMTP_APP_PASSWORD: z.string().min(1),
     INTERNAL_JOB_AUDIENCE: z.string().min(1),
     INTERNAL_JOB_SA_EMAIL: z.email(),
+    AI_API_KEY: z.string().min(1).optional(),
+    AI_MODEL: z.string().min(1).default("openai/gpt-6-luna"),
+    AI_DAILY_ONDEMAND_LIMIT_PER_FAMILY: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(50),
+    AI_DAILY_GLOBAL_LIMIT_PER_FAMILY: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(200),
     LOG_LEVEL: z
       .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
       .default("info"),

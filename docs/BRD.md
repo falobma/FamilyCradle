@@ -70,7 +70,7 @@ FamilyCradle is a shared daily journal for a baby and the people caring for them
 | X5 | Language | Bahasa Indonesia, English, Mixed | 1 |
 | X6 | Night mode | Auto dim theme at night | 1 |
 | X7 | Analytics | Weekly analytics, WHO growth charts and percentiles | 2 |
-| X8 | AI insights (Gemini) | Weekly summary, pattern insights, growth alerts explained, suggestions | 2 |
+| X8 | AI insights (OpenRouter) | Weekly summary, pattern insights, growth alerts explained, suggestions | 2 |
 | X9 | Web push notifications | Feeding/pumping intervals, med next dose, vaccine reminders, forgotten timer | 2 |
 | X10 | PDF doctor summary | Downloadable PDF for pediatrician visits | 2 |
 
@@ -181,7 +181,7 @@ Rules:
 | Backend | Node.js (LTS) + Express 4, TypeScript, run with `tsx` | `tsx` for dev; production may also run with `tsx` or compiled JS, agent decides and documents |
 | Database | Turso / libSQL (cloud) in **all environments**, including local development | Separate Turso databases per environment: `familycradle-dev`, `familycradle-prod` (optional `-staging`). See 5.5 |
 | Auth | **Better Auth** (email + password) | Replaces hand-rolled JWT. Secure httpOnly cookie sessions, 7-day sliding expiry (Section 6.1) |
-| AI | Google Gemini via official `@google/genai` SDK, server-side only, API key | Phase 2. Model name from env var `GEMINI_MODEL` (do not hard-code) |
+| AI | OpenRouter chat completions, server-side only, API key | Phase 2. Model name from env var `AI_MODEL`; default `openai/gpt-6-luna` |
 | Email | Gmail SMTP via Nodemailer | Only for email verification and password reset; credentials are Cloud Run secrets |
 | PWA | Service worker + Web App Manifest | Recommended `vite-plugin-pwa` (Workbox). Agent must confirm Vite 8 compatibility; fall back to Workbox CLI `injectManifest` if needed |
 | Hosting | Google Cloud Run, region `asia-southeast3` | Single container serving API and built frontend |
@@ -218,7 +218,7 @@ Rules:
                                            |
                                            +--> Turso (libSQL)
                                            +--> Gmail SMTP (account emails)
-                                           +--> Gemini API (Phase 2, server-side only)
+                                           +--> OpenRouter API (Phase 2, server-side only)
                                            +--> Web Push services (Phase 2)
 ```
 - **Same origin is mandatory.** Express serves the built frontend from `apps/web/dist`. This keeps auth cookies first-party (`SameSite=Lax`) and avoids CORS.
@@ -267,9 +267,10 @@ familycradle/
 | `TRUSTED_PROXIES` | production | Comma-separated trusted proxy IPs/CIDRs for safe client-IP rate limiting |
 | `SMTP_USER` | yes | Gmail account used to send account emails |
 | `SMTP_APP_PASSWORD` | yes | Gmail App Password; store as a Cloud Run secret, never commit it |
-| `GEMINI_API_KEY` | Phase 2 | Server only |
-| `GEMINI_MODEL` | Phase 2 | Model ID, configurable |
-| `AI_DAILY_ONDEMAND_LIMIT_PER_FAMILY` | Phase 2 | Default `5` |
+| `AI_API_KEY` | Phase 2 | OpenRouter server-only API key |
+| `AI_MODEL` | Phase 2 | OpenRouter model ID, configurable |
+| `AI_DAILY_ONDEMAND_LIMIT_PER_FAMILY` | Phase 2 | Default `50` |
+| `AI_DAILY_GLOBAL_LIMIT_PER_FAMILY` | Phase 2 | Default `200` |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | Phase 2 | Web push |
 | `INTERNAL_JOB_AUDIENCE` | yes | Expected OIDC audience for Cloud Scheduler calls |
 | `INTERNAL_JOB_SA_EMAIL` | yes | Allowed Cloud Scheduler service account email |
@@ -342,15 +343,15 @@ The app is **public** and stores **children's health data**. Under Indonesia's P
 | SEC-APP-08 | Internal job endpoints (`/internal/jobs/*`) accept only Cloud Scheduler requests with a valid Google OIDC token (verify signature, `aud = INTERNAL_JOB_AUDIENCE`, `email = INTERNAL_JOB_SA_EMAIL`). |
 | SEC-APP-09 | Dependency hygiene: `npm audit` (high/critical = build fails), lockfile committed, Dependabot or Renovate enabled. |
 | SEC-APP-10 | All free-text fields (notes, names) are rendered as text (React escaping). No `dangerouslySetInnerHTML`. Max lengths enforced (name 60, note 500). |
-| SEC-APP-11 | Gemini API key and all secrets exist only on the server. The frontend never calls Gemini directly. |
+| SEC-APP-11 | OpenRouter API key and all secrets exist only on the server. The frontend never calls OpenRouter directly. |
 
 ### 6.5 Privacy (UU PDP alignment)
 | ID | Requirement |
 |---|---|
 | PRV-01 | Sign-up requires accepting Terms of Service and Privacy Policy (checkbox, stored with timestamp and policy version). The user confirms they are 18 or older and a parent/guardian or authorized caregiver. |
-| PRV-02 | Privacy Policy (ID and EN) explains: data collected, purpose, storage location (Turso region, Cloud Run region), processors (Google Cloud, Gmail SMTP, Turso, Google Gemini, Have I Been Pwned password-check API), retention, deletion, and contact. The password-check API receives only the first five characters of a SHA-1 password hash, never the password itself. Product owner provides final legal text; agent creates placeholder pages at `/privacy` and `/terms`. |
-| PRV-03 | **AI consent (Phase 2):** AI features are off until a parent enables "Izinkan analisis AI" for the family. The consent dialog explains what is sent to Gemini. Consent is stored (who, when) and can be withdrawn anytime; withdrawal stops all AI calls immediately. |
-| PRV-04 | **Data minimization for AI:** never send names, emails, notes free-text, or user identities to Gemini. Send only age (days, corrected age), sex, and aggregated/structured measurements (Section 12.4). |
+| PRV-02 | Privacy Policy (ID and EN) explains: data collected, purpose, storage location (Turso region, Cloud Run region), processors (Google Cloud, Gmail SMTP, Turso, OpenRouter, Have I Been Pwned password-check API), retention, deletion, and contact. The password-check API receives only the first five characters of a SHA-1 password hash, never the password itself. Product owner provides final legal text; agent creates placeholder pages at `/privacy` and `/terms`. |
+| PRV-03 | **AI consent (Phase 2):** AI features are off until a parent enables "Izinkan analisis AI" for the family. The consent dialog explains what is sent to OpenRouter. Consent is stored (who, when) and can be withdrawn anytime; withdrawal stops all AI calls immediately. |
+| PRV-04 | **Data minimization for AI:** never send names, emails, notes free-text, or user identities to OpenRouter. Send only age (days, corrected age), sex, and aggregated/structured measurements (Section 12.4). |
 | PRV-05 | **Account deletion:** user can delete their account from Settings (password re-entry required). Their memberships are removed; entries they created remain in the family but `created_by` shows "Mantan anggota / Former member". If they are the last parent of a family, they must delete that family first (UI guides them). |
 | PRV-06 | **Family deletion:** parent only; requires typing the family name. Family is soft-deleted (inaccessible immediately) and hard-deleted with all children and logs after 7 days by the daily purge job. A parent can restore within 7 days. |
 | PRV-07 | **Child deletion:** parent only; same 7-day soft delete and purge as family. |
@@ -965,7 +966,7 @@ Values are a starting palette; the agent may fine-tune but must keep WCAG AA con
 ## 12. Analytics and AI (Phase 2)
 
 ### 12.1 Principles
-1. **Numbers are computed deterministically, never by the AI.** All aggregates, z-scores, percentiles and red-flag checks are calculated in TypeScript services. Gemini only turns these verified numbers into friendly language and suggestions.
+1. **Numbers are computed deterministically, never by the AI.** All aggregates, z-scores, percentiles and red-flag checks are calculated in TypeScript services. OpenRouter's selected model only turns these verified numbers into friendly language and suggestions.
 2. **Red flags are rule-based.** The AI never decides whether something is a red flag; it can only explain flags already raised by the `redFlags` service.
 3. **Not medical advice.** Every AI surface shows: "Insight ini dibuat otomatis oleh AI dan bukan pengganti saran dokter." / "AI-generated, not a substitute for medical advice."
 4. **Consent first** (PRV-03) and **data minimization** (PRV-04).
@@ -1015,15 +1016,15 @@ Week = Monday 00:00 to Sunday 23:59 in family timezone. Also "Minggu ke-N" since
 
 Each metric shows delta vs previous week (▲ +8%). Insight screen: week selector, metric cards, AI weekly summary on top.
 
-### 12.4 AI features (Gemini)
+### 12.4 AI features (OpenRouter)
 | Code | Feature | Trigger | Quota |
 |---|---|---|---|
 | A | **Weekly summary** in natural language for the previous week | Automatic, Monday 06:00 family time (Cloud Scheduler hourly job). Only for families with consent and ≥ 3 logged days that week | Not counted; max 1 per child per week |
-| B | **Pattern insights** (feeding, sleep, diaper, pumping trends over last 14 days) | On demand ("Lihat pola") | Counts toward daily on-demand quota (default 5 / family / day) |
+| B | **Pattern insights** (feeding, sleep, diaper, pumping trends over last 14 days) | On demand ("Lihat pola") | Counts toward daily on-demand quota (default 50 / family / day) |
 | C | **Growth alert explanation** | Automatic when `redFlags` raises a growth flag on a new measurement | Not counted |
 | E | **Suggestions**: (E1) sleep routine and wake windows based on recent pattern + age; (E2) MPASI ideas based on age, texture stage, foods already tried, avoided allergens, Indonesian home foods | On demand | Counts toward quota |
 
-Global safety cap: max 20 Gemini calls per family per day (all kinds). Quota exceeded → friendly message with reset time.
+Global safety cap: max 200 OpenRouter calls per family per day (all kinds). Quota exceeded → friendly message with reset time.
 
 **Pipeline (all kinds):**
 1. Check consent (`family.ai_consent = 1`), quota, and that enough data exists (else show "Butuh data minimal 3 hari").
@@ -1040,7 +1041,7 @@ Global safety cap: max 20 Gemini calls per family per day (all kinds). Quota exc
   "language": "id"
 }
 ```
-3. Call Gemini with: system instruction (Appendix E.1), task prompt (E.2–E.5), `responseMimeType: "application/json"` and `responseSchema` (E.6), temperature 0.3, max output tokens ~800, timeout 20 s, 1 retry on 5xx/timeout.
+3. Call OpenRouter with: system instruction (Appendix E.1), task prompt (E.2–E.5), JSON Schema structured output (E.6), temperature 0.3, max output tokens ~3000, timeout 20 s, 1 retry on 5xx/timeout.
 4. Validate output with Zod. Run **safety post-filter** (E.7). On failure → store nothing, show deterministic fallback text built from metrics ("Rata-rata susu 640 ml/hari, 3 dari 7 hari mencapai target.").
 5. Store in `ai_insight` with `model`, `prompt_version`, `input_hash` (identical input within 24 h returns cached result, not counted in quota).
 6. Display with disclaimer, "Bermanfaat? 👍 👎 ⚠️ Tidak aman" feedback.
@@ -1136,14 +1137,14 @@ See Appendix F. Each flag has `code`, `severity` (`info` / `watch` / `consult`),
 | P2.1 Growth engine | WHO LMS import, z-score/percentile service with test fixtures, growth charts, classification labels, velocity |
 | P2.2 Weekly analytics | Aggregation service, Insight screen, week-by-week trends, comparison vs previous week |
 | P2.3 Red flags | Deterministic `redFlags` service (Appendix F), surfacing on Today/Growth, milestone "perlu perhatian" |
-| P2.4 AI | Consent flow, Gemini client, prompt templates, schemas, safety filter, quota, caching, features A, B, C, E, feedback |
+| P2.4 AI | Consent flow, OpenRouter client, prompt templates, schemas, safety filter, quota, caching, features A, B, C, E, feedback |
 | P2.5 Notifications | VAPID setup, subscriptions, reminder settings, dispatcher job, iOS guidance |
 | P2.6 PDF | Report generation with charts |
 | P2.7 Hardening | Load test sync + AI quotas, prompt regression tests, privacy policy update for AI processing |
 
 **Phase 2 Definition of Done**
 - [ ] Z-scores match WHO reference test cases within ±0.01.
-- [ ] AI never runs without consent; no names/notes in Gemini payload (automated test inspects payload).
+- [ ] AI never runs without consent; no names/notes in AI provider payload (automated test inspects payload).
 - [ ] AI outputs pass schema and safety filter tests on a fixture set of ≥ 30 scenarios (incl. red-flag cases).
 - [ ] Weekly summary generated Monday 06:00 family time; reminders delivered without duplicates.
 - [ ] PDF renders correctly in ID and EN.
@@ -1355,7 +1356,7 @@ E2: Suggest up to 5 MPASI menu ideas suitable for the texture stage and age, usi
     For age < 12 months: no honey, no added salt or sugar.
 ```
 
-### E.6 Output schema (shared Zod → converted to Gemini `responseSchema`)
+### E.6 Output schema (shared Zod → converted to OpenRouter JSON Schema)
 ```ts
 const InsightOutput = z.object({
   headline: z.string().max(120),

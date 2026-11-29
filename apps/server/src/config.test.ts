@@ -25,6 +25,21 @@ describe("server environment", () => {
       "libsql://familycradle-dev-example.turso.io",
     );
     expect(environment.PORT).toBe(8080);
+    expect(environment.AI_MODEL).toBe("openai/gpt-6-luna");
+    expect(environment.AI_API_KEY).toBeUndefined();
+    expect(environment.AI_DAILY_ONDEMAND_LIMIT_PER_FAMILY).toBe(50);
+    expect(environment.AI_DAILY_GLOBAL_LIMIT_PER_FAMILY).toBe(200);
+  });
+
+  it("accepts custom AI family quota limits", () => {
+    const environment = readEnvironment({
+      ...validEnvironment,
+      AI_DAILY_ONDEMAND_LIMIT_PER_FAMILY: "75",
+      AI_DAILY_GLOBAL_LIMIT_PER_FAMILY: "300",
+    });
+
+    expect(environment.AI_DAILY_ONDEMAND_LIMIT_PER_FAMILY).toBe(75);
+    expect(environment.AI_DAILY_GLOBAL_LIMIT_PER_FAMILY).toBe(300);
   });
 
   it("rejects auth URLs that do not match the app origin", () => {

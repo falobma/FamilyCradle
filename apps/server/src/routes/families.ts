@@ -527,6 +527,13 @@ export function createFamilyRouter(database: Database) {
       response.json({
         ...access.family,
         quickBottleMl: parseQuickBottleMl(access.family.quickBottleMl),
+        timezones: [
+          ...new Set([
+            ...Intl.supportedValuesOf("timeZone"),
+            "UTC",
+            access.family.timezone,
+          ]),
+        ].sort(),
         role: access.member.role,
         myRole: access.member.role,
         members: members.map((member) => ({
@@ -611,6 +618,20 @@ export function createFamilyRouter(database: Database) {
 
       const now = new Date().toISOString();
       const updated = await database.transaction(async (transaction) => {
+        if (body.defaultChildId) {
+          const target = await transaction
+            .select({ id: child.id })
+            .from(child)
+            .where(
+              and(
+                eq(child.id, body.defaultChildId),
+                eq(child.familyId, familyId),
+                isNull(child.deletedAt),
+              ),
+            )
+            .get();
+          if (!target) return null;
+        }
         const rev = await bumpFamilyRev(transaction, familyId);
         const { quickBottleMl, ...rest } = body;
         const [row] = await transaction
@@ -629,6 +650,15 @@ export function createFamilyRouter(database: Database) {
           .returning();
         return row;
       });
+      if (!updated) {
+        sendError(
+          response,
+          400,
+          "VALIDATION_ERROR",
+          "Default child must be an active child in this family.",
+        );
+        return;
+      }
       response.json(updated);
     }),
   );
@@ -1621,6 +1651,21 @@ export function createFamilyRouter(database: Database) {
             rev,
           })
           .where(eq(child.id, childId));
+        await transaction
+          .update(family)
+          .set({
+            defaultChildId: null,
+            updatedAt: now.toISOString(),
+            updatedBy: userId,
+            version: sql`${family.version} + 1`,
+            rev,
+          })
+          .where(
+            and(
+              eq(family.id, current.familyId),
+              eq(family.defaultChildId, childId),
+            ),
+          );
       });
       response.status(204).end();
     }),

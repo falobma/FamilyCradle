@@ -10,6 +10,7 @@ import { requireSession } from "./middleware/require-session.js";
 import { createFamilyRouter } from "./routes/families.js";
 import { createLogRouter } from "./routes/logs.js";
 import { createHealthRouter } from "./routes/health.js";
+import { createInsightsRouter } from "./routes/insights.js";
 import { createSyncRouter } from "./routes/sync.js";
 
 loadEnvironmentFile();
@@ -26,6 +27,14 @@ const apiRouter = Router();
 apiRouter.use(createFamilyRouter(database.db));
 apiRouter.use(createLogRouter(database.db));
 apiRouter.use(createHealthRouter(database.db));
+apiRouter.use(
+  createInsightsRouter(database.db, {
+    ...(environment.AI_API_KEY ? { apiKey: environment.AI_API_KEY } : {}),
+    model: environment.AI_MODEL,
+    onDemandLimit: environment.AI_DAILY_ONDEMAND_LIMIT_PER_FAMILY,
+    globalLimit: environment.AI_DAILY_GLOBAL_LIMIT_PER_FAMILY,
+  }),
+);
 apiRouter.use(createSyncRouter(database.db));
 const app = createApp({
   appOrigin: environment.APP_URL,

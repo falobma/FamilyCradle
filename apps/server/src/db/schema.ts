@@ -75,6 +75,7 @@ export const family = sqliteTable("family", {
   aiConsentBy: text("ai_consent_by"),
   aiConsentAt: text("ai_consent_at"),
   quickBottleMl: text("quick_bottle_ml").notNull().default("[60,90,120,150]"),
+  defaultChildId: text("default_child_id"),
   createdBy: text("created_by")
     .notNull()
     .references(() => user.id),
@@ -485,6 +486,68 @@ export const growthTarget = sqliteTable(
   ],
 );
 
+export const aiInsight = sqliteTable(
+  "ai_insight",
+  {
+    id: text("id").primaryKey(),
+    familyId: text("family_id")
+      .notNull()
+      .references(() => family.id, { onDelete: "cascade" }),
+    childId: text("child_id")
+      .notNull()
+      .references(() => child.id, { onDelete: "cascade" }),
+    kind: text("kind", {
+      enum: ["pattern", "sleep_suggestion", "mpasi_suggestion"],
+    }).notNull(),
+    periodStart: text("period_start").notNull(),
+    periodEnd: text("period_end").notNull(),
+    language: text("language", { enum: ["id", "en", "mixed"] }).notNull(),
+    content: text("content").notNull(),
+    model: text("model").notNull(),
+    promptVersion: text("prompt_version").notNull(),
+    inputHash: text("input_hash").notNull(),
+    promptTokens: integer("prompt_tokens"),
+    completionTokens: integer("completion_tokens"),
+    totalTokens: integer("total_tokens"),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: text("created_at").notNull(),
+    feedback: text("feedback", {
+      enum: ["helpful", "not_helpful", "unsafe"],
+    }),
+    feedbackBy: text("feedback_by").references(() => user.id),
+    feedbackAt: text("feedback_at"),
+    rev: integer("rev").notNull().default(1),
+  },
+  (table) => [
+    index("ai_insight_family_child_created_idx").on(
+      table.familyId,
+      table.childId,
+      table.createdAt,
+    ),
+    index("ai_insight_family_rev_idx").on(table.familyId, table.rev),
+  ],
+);
+
+export const aiUsage = sqliteTable(
+  "ai_usage",
+  {
+    familyId: text("family_id")
+      .notNull()
+      .references(() => family.id, { onDelete: "cascade" }),
+    usageDate: text("usage_date").notNull(),
+    onDemandCalls: integer("on_demand_calls").notNull().default(0),
+    totalCalls: integer("total_calls").notNull().default(0),
+  },
+  (table) => [
+    uniqueIndex("ai_usage_family_date_unique").on(
+      table.familyId,
+      table.usageDate,
+    ),
+  ],
+);
+
 export const childVaccine = sqliteTable(
   "child_vaccine",
   {
@@ -604,6 +667,8 @@ export const schema = {
   ...familyAuthSchema,
   sessionRelations,
   authEmailRateLimit,
+  aiInsight,
+  aiUsage,
   child,
   childMilestone,
   childVaccine,

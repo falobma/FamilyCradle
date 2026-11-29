@@ -10,12 +10,12 @@
     "test": "vitest run src"
   },
   "dependencies": {
-    "@familycradle/shared": "*",
     "@better-auth/drizzle-adapter": "^1.7.27",
+    "@familycradle/shared": "*",
     "@libsql/client": "^0.15.15",
     "better-auth": "^1.7.27",
-    "drizzle-orm": "^0.45.4",
     "dotenv": "^17.2.3",
+    "drizzle-orm": "^0.45.4",
     "express": "^4.21.2",
     "helmet": "^8.1.0",
     "nodemailer": "^10.6.1",

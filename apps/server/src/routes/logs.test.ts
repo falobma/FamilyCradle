@@ -775,4 +775,270 @@ describe("log entry routes", () => {
       .set("x-test-user", outsiderId);
     expect(outsider.status).toBe(404);
   });
+
+  it("expires overdue timers at their limits, including paused timers, without touching other families", async () => {
+    const start = iso(-10 * 60 * 60_000);
+    const at = (hours: number) =>
+      new Date(Date.parse(start) + hours * 60 * 60_000).toISOString();
+    const ids = [
+      "019ac600-0000-7000-8000-000000000101",
+      "019ac600-0000-7000-8000-000000000102",
+      "019ac600-0000-7000-8000-000000000103",
+    ];
+    const freshChildId = "019ac600-0000-7000-8000-000000000104";
+    await db.insert(child).values({
+      id: freshChildId,
+      familyId: otherFamilyId,
+      name: "Another baby",
+      sex: "female",
+      dateOfBirth: "2026-01-01",
+      birthWeightG: 3000,
+      createdBy: outsiderId,
+      updatedBy: outsiderId,
+      createdAt: start,
+      updatedAt: start,
+    });
+    await db.insert(logEntry).values([
+      {
+        id: ids[0]!,
+        familyId: otherFamilyId,
+        childId: otherChildId,
+        type: "sleep",
+        status: "paused",
+        startedAt: start,
+        details: JSON.stringify({
+          category: "night",
+          pauses: [{ startedAt: at(2) }],
+        }),
+        createdBy: outsiderId,
+        updatedBy: outsiderId,
+        createdAt: start,
+        updatedAt: start,
+      },
+      {
+        id: ids[1]!,
+        familyId: otherFamilyId,
+        childId: otherChildId,
+        type: "breastfeed",
+        status: "running",
+        startedAt: start,
+        details: JSON.stringify({
+          lastSide: "left",
+          segments: [{ side: "left", startedAt: start }],
+        }),
+        createdBy: outsiderId,
+        updatedBy: outsiderId,
+        createdAt: start,
+        updatedAt: start,
+      },
+      {
+        id: ids[2]!,
+        familyId: otherFamilyId,
+        childId: null,
+        type: "pumping",
+        status: "running",
+        startedAt: start,
+        details: JSON.stringify({
+          sideMode: "combined",
+          pauses: [{ startedAt: at(0.5), endedAt: at(1) }],
+        }),
+        createdBy: outsiderId,
+        updatedBy: outsiderId,
+        createdAt: start,
+        updatedAt: start,
+      },
+      {
+        id: "019ac600-0000-7000-8000-000000000105",
+        familyId: otherFamilyId,
+        childId: freshChildId,
+        type: "sleep",
+        status: "running",
+        startedAt: iso(-7 * 60 * 60_000),
+        details: JSON.stringify({ category: "night" }),
+        createdBy: outsiderId,
+        updatedBy: outsiderId,
+        createdAt: start,
+        updatedAt: start,
+      },
+      {
+        id: "019ac600-0000-7000-8000-000000000106",
+        familyId: otherFamilyId,
+        childId: freshChildId,
+        type: "breastfeed",
+        status: "running",
+        startedAt: iso(-50 * 60_000),
+        details: JSON.stringify({ lastSide: "left", segments: [] }),
+        createdBy: outsiderId,
+        updatedBy: outsiderId,
+        createdAt: start,
+        updatedAt: start,
+      },
+    ]);
+
+    const forbidden = await request(app)
+      .post(`/api/families/${otherFamilyId}/timers/expire`)
+      .set("x-test-user", userId)
+      .send({});
+    expect(forbidden.status).toBe(404);
+    const response = await request(app)
+      .post(`/api/families/${otherFamilyId}/timers/expire`)
+      .set("x-test-user", outsiderId)
+      .send({});
+    expect(response.status).toBe(200);
+    expect(response.body.stopped).toBe(3);
+
+    const rows = await db
+      .select()
+      .from(logEntry)
+      .where(eq(logEntry.familyId, otherFamilyId));
+    const sleep = rows.find((row) => row.id === ids[0])!;
+    const breastfeed = rows.find((row) => row.id === ids[1])!;
+    const pumping = rows.find((row) => row.id === ids[2])!;
+    expect([sleep.status, breastfeed.status, pumping.status]).toEqual([
+      "completed",
+      "completed",
+      "completed",
+    ]);
+    expect([sleep.endedAt, breastfeed.endedAt, pumping.endedAt]).toEqual([
+      at(8),
+      at(1),
+      at(2),
+    ]);
+    expect([
+      sleep.durationSec,
+      breastfeed.durationSec,
+      pumping.durationSec,
+    ]).toEqual([7200, 3600, 5400]);
+    expect(JSON.parse(sleep.details)).toMatchObject({
+      autoStopped: true,
+      pauses: [{ startedAt: at(2), endedAt: at(8) }],
+    });
+    expect(JSON.parse(breastfeed.details).segments[0].endedAt).toBe(at(1));
+    expect(
+      rows
+        .filter((row) => row.childId === freshChildId)
+        .map((row) => row.status),
+    ).toEqual(["running", "running"]);
+    expect(new Set([sleep.rev, breastfeed.rev, pumping.rev]).size).toBe(3);
+    expect(
+      await db
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.familyId, otherFamilyId)),
+    ).toHaveLength(3);
+    await db.insert(logEntry).values({
+      id: "019ac600-0000-7000-8000-000000000107",
+      familyId: otherFamilyId,
+      childId: null,
+      type: "pumping",
+      status: "paused",
+      startedAt: iso(-110 * 60_000),
+      details: JSON.stringify({ sideMode: "combined", pauses: [] }),
+      createdBy: outsiderId,
+      updatedBy: outsiderId,
+      createdAt: start,
+      updatedAt: start,
+    });
+    const repeated = await request(app)
+      .post(`/api/families/${otherFamilyId}/timers/expire`)
+      .set("x-test-user", outsiderId)
+      .send({});
+    expect(repeated.body.stopped).toBe(0);
+  });
+
+  it("creates and atomically undoes multi-child quick logs", async () => {
+    const createQuick = (id: string) =>
+      request(app)
+        .post(`/api/families/${familyId}/logs`)
+        .set("x-test-user", userId)
+        .send({
+          id,
+          batchId: id,
+          childId,
+          childIds: [childId, secondChildId],
+          type: "bottle",
+          startedAt: new Date().toISOString(),
+          amountMl: 90,
+          details: { milkType: "asip" },
+          source: "quick",
+        });
+    const created = await createQuick("019ac600-0000-7000-8000-000000000111");
+    expect(created.status).toBe(201);
+    expect(
+      created.body.items.map((item: { childId: string }) => item.childId),
+    ).toEqual([childId, secondChildId]);
+    const ids = created.body.items.map((item: { id: string }) => item.id);
+    const forbidden = await request(app)
+      .post(`/api/families/${familyId}/logs/quick-undo`)
+      .set("x-test-user", caregiverId)
+      .send({ ids });
+    expect(forbidden.status).toBe(409);
+    const undone = await request(app)
+      .post(`/api/families/${familyId}/logs/quick-undo`)
+      .set("x-test-user", userId)
+      .send({ ids });
+    expect(undone.status).toBe(204);
+    for (const id of ids) {
+      const row = await db
+        .select()
+        .from(logEntry)
+        .where(eq(logEntry.id, id))
+        .get();
+      expect(row?.deletedAt).toBeTruthy();
+      const audit = await db
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.entityId, id));
+      expect(audit.map((item) => item.action)).toEqual(["create", "delete"]);
+    }
+
+    const changed = await createQuick("019ac600-0000-7000-8000-000000000112");
+    const changedIds = changed.body.items.map(
+      (item: { id: string }) => item.id,
+    );
+    const edit = await request(app)
+      .patch(`/api/logs/${changedIds[0]}`)
+      .set("x-test-user", userId)
+      .send({ version: 1, amountMl: 100 });
+    expect(edit.status).toBe(200);
+    const conflict = await request(app)
+      .post(`/api/families/${familyId}/logs/quick-undo`)
+      .set("x-test-user", userId)
+      .send({ ids: changedIds });
+    expect(conflict.status).toBe(409);
+    for (const id of changedIds) {
+      const row = await db
+        .select()
+        .from(logEntry)
+        .where(eq(logEntry.id, id))
+        .get();
+      expect(row?.deletedAt).toBeNull();
+    }
+  });
+
+  it("supports a shared breastfeeding timer for the selected children", async () => {
+    const id = "019ac600-0000-7000-8000-000000000113";
+    const response = await request(app)
+      .post(`/api/families/${familyId}/logs`)
+      .set("x-test-user", userId)
+      .send({
+        id,
+        batchId: id,
+        childId,
+        childIds: [childId, secondChildId],
+        type: "breastfeed",
+        startedAt: new Date().toISOString(),
+        details: { lastSide: "left" },
+      });
+    expect(response.status).toBe(201);
+    expect(
+      response.body.items.map((item: { childId: string; status: string }) => [
+        item.childId,
+        item.status,
+      ]),
+    ).toEqual([
+      [childId, "running"],
+      [secondChildId, "running"],
+    ]);
+  });
 });

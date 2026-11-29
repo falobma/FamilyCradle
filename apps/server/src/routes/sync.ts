@@ -5,6 +5,7 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 import type { createDatabase } from "../db/client.js";
 import {
+  aiInsight,
   child,
   childMilestone,
   childVaccine,
@@ -27,7 +28,8 @@ type SyncTable =
   | "mpasi_food"
   | "child"
   | "family_member"
-  | "family";
+  | "family"
+  | "ai_insight";
 type SyncRow = { id: string; rev: number };
 type SyncItem = {
   table: SyncTable;
@@ -119,6 +121,7 @@ export function createSyncRouter(db: Db) {
         children,
         members,
         families,
+        insights,
       ] = await Promise.all([
         db
           .select()
@@ -181,6 +184,11 @@ export function createSyncRouter(db: Db) {
           .from(family)
           .where(and(eq(family.id, familyId), changed(family.rev)))
           .limit(PageSize + 1),
+        db
+          .select()
+          .from(aiInsight)
+          .where(and(eq(aiInsight.familyId, familyId), changed(aiInsight.rev)))
+          .limit(PageSize + 1),
       ]);
 
       const candidates = [
@@ -193,6 +201,7 @@ export function createSyncRouter(db: Db) {
         ...itemsFor("child", children),
         ...itemsFor("family_member", members),
         ...itemsFor("family", families),
+        ...itemsFor("ai_insight", insights),
       ].sort(
         (left, right) =>
           left.rev - right.rev ||

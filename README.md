@@ -16,7 +16,7 @@ FamilyCradle is a mobile-first shared baby journal PWA for parents and caregiver
 3. Apply the committed database migrations with `npm run db:migrate`.
 4. Start the frontend and API with `npm run dev`.
 
-The frontend is served by Vite at `http://localhost:5173`; `/api`, `/healthz`, and `/readyz` are proxied to Express on port 8080. The backend requires the configured Turso database, Better Auth secret, and email settings; it reports invalid or missing configuration on startup rather than using fake credentials.
+The frontend is served by Vite at `http://localhost:5173`; `/api`, `/healthz`, and `/readyz` are proxied to Express on port 8080. The backend requires the configured Turso database, Better Auth secret, and email settings; it reports invalid or missing configuration on startup rather than using fake credentials. `AI_API_KEY` is optional for startup and must be configured as a server-side secret to enable AI-generated insights. The default OpenRouter model is `openai/gpt-6-luna`; override it with `AI_MODEL` if needed.
 
 Production must set `TRUSTED_PROXIES` to the actual ingress proxy IPs/CIDRs so Better Auth can derive client IPs safely for rate limiting.
 
@@ -44,13 +44,19 @@ The Phase 1.3 logging core is available within the selected family: seven entry 
 
 For sleep, choose **Still sleeping** to start a server-timed session, or **Already awake** to record start and wake-up times. Additional sleep details are optional. A timer's start time can be corrected after it is stopped.
 
+Parents can choose a family-wide default child in family settings. The journal's child selector supports multiple children, and quick actions create a record for each selected child. If no default is set, the first active child is selected.
+
+Family settings provide a timezone dropdown using the server's supported IANA timezones, including UTC and the family's existing timezone.
+
+Forgotten sleep, breastfeeding, and pumping timers (including paused timers) are automatically finalized at 8 hours, 60 minutes, and 2 hours after their start, respectively. Their end times are estimates. This happens when the journal is open or next accessed; no background scheduler is needed, and no timer keeps Cloud Run awake by itself.
+
 For DBF, record the minutes on each side after a feed, or choose **Feeding now** to start a server-timed session. Active sessions show each child's current side and offer switch, pause, resume, and finish controls.
 
-The Phase 2 AI consent API is a server-side foundation only: parents can update family consent through `PUT /api/families/:fid/ai-consent` with `{ "enabled": true | false }`. Changes are audited and included in family sync. AI features and the consent UI are not yet implemented; no AI calls are made.
+The **AI insights** page provides a previous-week summary computed from journal entries (no AI), on-demand 14-day feeding/growth patterns, sleep routine ideas, and MPASI meal suggestions. AI generation only happens when a family member clicks a button and the family has AI consent enabled by a parent in family settings. OpenRouter calls are server-side, limited to 50 on-demand requests and 200 total calls per family per local day by default, cached for 24 hours, and sent only age/sex plus aggregated records and structured food data (never names, emails, identities, or free-text notes). Configure `AI_DAILY_ONDEMAND_LIMIT_PER_FAMILY` or `AI_DAILY_GLOBAL_LIMIT_PER_FAMILY` to change those defaults. Logged growth measurements may be described as trends; they are not compared with clinical standards or used for diagnosis. AI results include a medical-advice disclaimer and can be rated by family members. Configure `AI_API_KEY` before using AI generation; apply migrations with `npm run db:migrate`.
 
 The Phase 2 growth LMS calculation core is not exposed to users. WHO reference data, its reuse terms, reference-case validation, charts, and clinical review are still required before growth analysis can be enabled.
 
-The Wawasan / Insights tab lets family members record and view each child's growth measurements using the existing growth records API. It does not provide WHO growth analysis or AI insights yet.
+The Wawasan / Insights tab lets family members record and view each child's growth measurements using the existing growth records API. It does not provide WHO growth analysis.
 
 Riwayat / History opens on Linimasa / Timeline and also has a Pengukuran / Measurements view, where family members can edit or delete a child's recorded measurements. Editing preserves any attached photo; deleting a measurement permanently deletes its photo.
 

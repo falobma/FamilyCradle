@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { AiInsights } from "./AiInsights";
 import { Journal } from "./Journal";
 
 type User = { id: string; name: string; email: string };
@@ -24,9 +25,12 @@ type Child = {
 };
 type FamilyDetails = FamilySummary & {
   myRole: "mom" | "dad" | "caregiver";
+  aiConsent: boolean;
   timezone: string;
+  timezones: string[];
   pumpingSideMode: "combined" | "separate";
   quickBottleMl: number[];
+  defaultChildId: string | null;
   version: number;
   members: Array<{
     id: string;
@@ -239,11 +243,13 @@ function JoinFamilyPanel({
 export function FamilyPortal({
   view = "account",
   onSessionChange,
+  onOpenSettings,
   resetToken,
   onReturnToSignIn,
 }: {
-  view?: "account" | "today" | "settings" | "reset-password";
+  view?: "account" | "today" | "settings" | "ai-insights" | "reset-password";
   onSessionChange?: (signedIn: boolean) => void;
+  onOpenSettings?: () => void;
   resetToken?: string | null;
   onReturnToSignIn?: () => void;
 }) {
@@ -548,9 +554,23 @@ export function FamilyPortal({
       name: form.get("familyName"),
       timezone: form.get("timezone"),
       pumpingSideMode: form.get("pumpingSideMode"),
+      defaultChildId: form.get("defaultChildId") || null,
     });
     await selectFamily(familyDetails.id);
     setNotice(t("familySaved"));
+  }
+
+  async function updateAiConsent(enabled: boolean) {
+    if (!familyDetails) return;
+    const result = await apiRequest<{ enabled: boolean }>(
+      `/api/families/${familyDetails.id}/ai-consent`,
+      "PUT",
+      { enabled },
+    );
+    setFamilyDetails((current) =>
+      current ? { ...current, aiConsent: result.enabled } : current,
+    );
+    setNotice(t(result.enabled ? "aiConsentEnabled" : "aiConsentDisabled"));
   }
 
   async function updateBottleShortcuts(form: FormData) {
@@ -1041,330 +1061,201 @@ export function FamilyPortal({
             children={familyDetails.children}
             pumpingSideMode={familyDetails.pumpingSideMode}
             quickBottleMl={familyDetails.quickBottleMl}
+            defaultChildId={familyDetails.defaultChildId}
             familyTimezone={familyDetails.timezone}
             members={familyDetails.members}
           />
         </div>
       )}
 
-      {phase === "family" && familyDetails && view !== "today" && (
+      {phase === "family" && familyDetails && view === "ai-insights" && (
         <div className="portal-workspace">
-          <div className="portal-card portal-family-card">
-            <div className="portal-family-title">
-              <div>
-                <p className="portal-kicker">{t("yourFamily")}</p>
-                <h2>{familyDetails.name}</h2>
-              </div>
-              <span className="portal-role">{t(familyDetails.role)}</span>
-            </div>
-            <div className="portal-section">
-              <h3>{t("familyMembers")}</h3>
-              <ul className="portal-member-list">
-                {familyDetails.members.map((member) => (
-                  <li key={member.id}>
-                    <span>{member.displayName}</span>
-                    <span className="portal-role">
-                      {t(member.role)}
-                      {member.isMe ? ` · ${t("you")}` : ""}
-                    </span>
-                    {!member.isMe &&
-                      member.role === "caregiver" &&
-                      isParentRole(familyDetails.role) && (
-                        <button
-                          className="portal-inline-button"
-                          disabled={busy}
-                          onClick={() =>
-                            void runAction(() => removeMember(member.id))
-                          }
-                          type="button"
-                        >
-                          {t("removeMember")}
-                        </button>
-                      )}
-                  </li>
-                ))}
-              </ul>
-              {isParentRole(familyDetails.role) && (
-                <div className="portal-family-management">
-                  <h3>{t("familySettings")}</h3>
-                  <form
-                    className="portal-form portal-nested-form"
-                    onSubmit={(event) =>
-                      void submit(event, () =>
-                        updateFamily(new FormData(event.currentTarget)),
-                      )
-                    }
-                  >
-                    <label>
-                      {t("familyName")}
-                      <input
-                        name="familyName"
-                        defaultValue={familyDetails.name}
-                        required
-                        maxLength={60}
-                      />
-                    </label>
-                    <label>
-                      {t("timezone")}
-                      <input
-                        name="timezone"
-                        defaultValue={familyDetails.timezone}
-                        required
-                        maxLength={80}
-                      />
-                    </label>
-                    <label>
-                      {t("pumpingMode")}
-                      <select
-                        name="pumpingSideMode"
-                        defaultValue={familyDetails.pumpingSideMode}
-                      >
-                        <option value="combined">{t("combined")}</option>
-                        <option value="separate">{t("separate")}</option>
-                      </select>
-                    </label>
-                    <button
-                      className="portal-primary"
-                      disabled={busy}
-                      type="submit"
-                    >
-                      {t("saveFamily")}
-                    </button>
-                  </form>
-                  <label className="portal-role-field">
-                    {t("myRole")}
-                    <select
-                      value={familyDetails.role}
-                      onChange={(event) =>
-                        void runAction(() =>
-                          changeMyRole(event.target.value as "mom" | "dad"),
-                        )
-                      }
-                    >
-                      <option value="mom">{t("mom")}</option>
-                      <option value="dad">{t("dad")}</option>
-                    </select>
-                  </label>
-                  <button
-                    className="portal-inline-button"
-                    disabled={busy}
-                    onClick={() => void runAction(deleteFamily)}
-                    type="button"
-                  >
-                    {t("deleteFamily")}
-                  </button>
-                </div>
-              )}
-              <form
-                className="portal-form portal-nested-form"
-                onSubmit={(event) =>
-                  void submit(event, () =>
-                    updateBottleShortcuts(new FormData(event.currentTarget)),
-                  )
-                }
-              >
-                <label>
-                  {t("quickBottleShortcuts")}
-                  <input
-                    name="quickBottleMl"
-                    defaultValue={familyDetails.quickBottleMl.join(",")}
-                    required
-                  />
-                </label>
-                <button
-                  className="portal-primary"
-                  disabled={busy}
-                  type="submit"
-                >
-                  {t("save")}
-                </button>
-              </form>
-            </div>
-            <div className="portal-section">
-              <div className="portal-section-title">
-                <h3>{t("children")}</h3>
-                {isParentRole(familyDetails.role) && (
-                  <button
-                    className="portal-inline-button"
-                    onClick={() => setChildFormOpen(!childFormOpen)}
-                    type="button"
-                  >
-                    {childFormOpen ? t("cancel") : `+ ${t("addChild")}`}
-                  </button>
-                )}
+          <AiInsights
+            children={familyDetails.children}
+            defaultChildId={familyDetails.defaultChildId}
+            consentEnabled={familyDetails.aiConsent}
+            onOpenSettings={() => onOpenSettings?.()}
+          />
+        </div>
+      )}
 
-                {phase === "family" && (
-                  <JoinFamilyPanel onJoined={joinFamily} />
-                )}
+      {phase === "family" &&
+        familyDetails &&
+        view !== "today" &&
+        view !== "ai-insights" && (
+          <div className="portal-workspace">
+            <div className="portal-card portal-family-card">
+              <div className="portal-family-title">
+                <div>
+                  <p className="portal-kicker">{t("yourFamily")}</p>
+                  <h2>{familyDetails.name}</h2>
+                </div>
+                <span className="portal-role">{t(familyDetails.role)}</span>
               </div>
-              {familyDetails.children.length > 0 ? (
-                <ul className="portal-child-list">
-                  {familyDetails.children.map((child) => (
-                    <li key={child.id}>
-                      <div className="portal-child-summary">
-                        <strong>{child.name}</strong>
-                        <span>
-                          {child.dateOfBirth} · {child.birthWeightG} g
-                        </span>
-                      </div>
-                      {isParentRole(familyDetails.role) && (
-                        <div className="portal-child-actions">
-                          <button
-                            className="portal-inline-button"
-                            disabled={
-                              busy || familyDetails.children[0]?.id === child.id
-                            }
-                            onClick={() =>
-                              void runAction(() => reorderChild(child, -1))
-                            }
-                            type="button"
-                            aria-label={t("moveUp")}
-                          >
-                            ↑
-                          </button>
-                          <button
-                            className="portal-inline-button"
-                            disabled={
-                              busy ||
-                              familyDetails.children.at(-1)?.id === child.id
-                            }
-                            onClick={() =>
-                              void runAction(() => reorderChild(child, 1))
-                            }
-                            type="button"
-                            aria-label={t("moveDown")}
-                          >
-                            ↓
-                          </button>
-                          <button
-                            className="portal-inline-button"
-                            onClick={() =>
-                              setEditingChildId(
-                                editingChildId === child.id ? null : child.id,
-                              )
-                            }
-                            type="button"
-                          >
-                            {editingChildId === child.id
-                              ? t("cancel")
-                              : t("editChild")}
-                          </button>
+              <div className="portal-section">
+                <h3>{t("familyMembers")}</h3>
+                <ul className="portal-member-list">
+                  {familyDetails.members.map((member) => (
+                    <li key={member.id}>
+                      <span>{member.displayName}</span>
+                      <span className="portal-role">
+                        {t(member.role)}
+                        {member.isMe ? ` · ${t("you")}` : ""}
+                      </span>
+                      {!member.isMe &&
+                        member.role === "caregiver" &&
+                        isParentRole(familyDetails.role) && (
                           <button
                             className="portal-inline-button"
                             disabled={busy}
                             onClick={() =>
-                              void runAction(() => deleteChild(child))
+                              void runAction(() => removeMember(member.id))
                             }
                             type="button"
                           >
-                            {t("deleteChild")}
+                            {t("removeMember")}
                           </button>
-                        </div>
-                      )}
-                      {editingChildId === child.id && (
-                        <form
-                          className="portal-child-edit"
-                          onSubmit={(event) =>
-                            void submit(event, () =>
-                              updateChildName(event, child),
-                            )
-                          }
-                        >
-                          <label>
-                            {t("childName")}
-                            <input
-                              autoComplete="off"
-                              defaultValue={child.name}
-                              name="name"
-                              required
-                            />
-                          </label>
-                          <div className="portal-form-row">
-                            <label>
-                              {t("sex")}
-                              <select name="sex" defaultValue={child.sex}>
-                                <option value="female">{t("female")}</option>
-                                <option value="male">{t("male")}</option>
-                              </select>
-                            </label>
-                            <label>
-                              {t("dateOfBirth")}
-                              <input
-                                name="dateOfBirth"
-                                type="date"
-                                min={dateBounds.min}
-                                max={dateBounds.max}
-                                defaultValue={child.dateOfBirth}
-                                required
-                              />
-                            </label>
-                          </div>
-                          <label>
-                            {t("birthWeight")}
-                            <input
-                              name="birthWeightG"
-                              type="number"
-                              min={400}
-                              max={7000}
-                              defaultValue={child.birthWeightG}
-                              required
-                            />
-                          </label>
-                          <button
-                            className="portal-primary"
-                            disabled={busy}
-                            type="submit"
-                          >
-                            {t("saveChild")}
-                          </button>
-                        </form>
-                      )}
+                        )}
                     </li>
                   ))}
                 </ul>
-              ) : (
-                <p className="portal-muted">{t("noChildren")}</p>
-              )}
-              {childFormOpen && isParentRole(familyDetails.role) && (
+                {isParentRole(familyDetails.role) && (
+                  <div className="portal-family-management">
+                    <h3>{t("familySettings")}</h3>
+                    <form
+                      className="portal-form portal-nested-form"
+                      onSubmit={(event) =>
+                        void submit(event, () =>
+                          updateFamily(new FormData(event.currentTarget)),
+                        )
+                      }
+                    >
+                      <label>
+                        {t("familyName")}
+                        <input
+                          name="familyName"
+                          defaultValue={familyDetails.name}
+                          required
+                          maxLength={60}
+                        />
+                      </label>
+                      <label>
+                        {t("timezone")}
+                        <select
+                          name="timezone"
+                          defaultValue={familyDetails.timezone}
+                          required
+                        >
+                          {familyDetails.timezones.map((timezone) => (
+                            <option key={timezone} value={timezone}>
+                              {timezone.replaceAll("_", " ")}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        {t("pumpingMode")}
+                        <select
+                          name="pumpingSideMode"
+                          defaultValue={familyDetails.pumpingSideMode}
+                        >
+                          <option value="combined">{t("combined")}</option>
+                          <option value="separate">{t("separate")}</option>
+                        </select>
+                      </label>
+                      <label>
+                        {t("defaultChild")}
+                        <select
+                          name="defaultChildId"
+                          defaultValue={familyDetails.defaultChildId ?? ""}
+                        >
+                          <option value="">{t("defaultChildFirst")}</option>
+                          {familyDetails.children.map((child) => (
+                            <option key={child.id} value={child.id}>
+                              {child.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <button
+                        className="portal-primary"
+                        disabled={busy}
+                        type="submit"
+                      >
+                        {t("saveFamily")}
+                      </button>
+                    </form>
+                    <section
+                      className="portal-section ai-consent-settings"
+                      aria-labelledby="ai-consent-title"
+                    >
+                      <h4 id="ai-consent-title">{t("aiConsentHeading")}</h4>
+                      <p>{t("aiConsentExplanation")}</p>
+                      <form
+                        key={`${familyDetails.id}:${familyDetails.aiConsent}`}
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          const form = new FormData(event.currentTarget);
+                          void runAction(() =>
+                            updateAiConsent(form.get("enabled") === "on"),
+                          );
+                        }}
+                      >
+                        <label className="ai-consent-label">
+                          <input
+                            name="enabled"
+                            type="checkbox"
+                            defaultChecked={familyDetails.aiConsent}
+                          />
+                          {t("aiConsentToggle")}
+                        </label>
+                        <button
+                          className="portal-secondary"
+                          disabled={busy}
+                          type="submit"
+                        >
+                          {t("saveAiConsent")}
+                        </button>
+                      </form>
+                    </section>
+                    <label className="portal-role-field">
+                      {t("myRole")}
+                      <select
+                        value={familyDetails.role}
+                        onChange={(event) =>
+                          void runAction(() =>
+                            changeMyRole(event.target.value as "mom" | "dad"),
+                          )
+                        }
+                      >
+                        <option value="mom">{t("mom")}</option>
+                        <option value="dad">{t("dad")}</option>
+                      </select>
+                    </label>
+                    <button
+                      className="portal-inline-button"
+                      disabled={busy}
+                      onClick={() => void runAction(deleteFamily)}
+                      type="button"
+                    >
+                      {t("deleteFamily")}
+                    </button>
+                  </div>
+                )}
                 <form
                   className="portal-form portal-nested-form"
                   onSubmit={(event) =>
                     void submit(event, () =>
-                      createChild(new FormData(event.currentTarget)),
+                      updateBottleShortcuts(new FormData(event.currentTarget)),
                     )
                   }
                 >
                   <label>
-                    {t("childName")}
-                    <input autoComplete="off" name="childName" required />
-                  </label>
-                  <div className="portal-form-row">
-                    <label>
-                      {t("sex")}
-                      <select defaultValue="female" name="sex">
-                        <option value="female">{t("female")}</option>
-                        <option value="male">{t("male")}</option>
-                      </select>
-                    </label>
-                    <label>
-                      {t("dateOfBirth")}
-                      <input
-                        max={dateBounds.max}
-                        min={dateBounds.min}
-                        name="dateOfBirth"
-                        required
-                        type="date"
-                      />
-                    </label>
-                  </div>
-                  <label>
-                    {t("birthWeight")}
+                    {t("quickBottleShortcuts")}
                     <input
-                      max={7000}
-                      min={400}
-                      name="birthWeightG"
+                      name="quickBottleMl"
+                      defaultValue={familyDetails.quickBottleMl.join(",")}
                       required
-                      type="number"
                     />
                   </label>
                   <button
@@ -1372,145 +1263,342 @@ export function FamilyPortal({
                     disabled={busy}
                     type="submit"
                   >
-                    {t("saveChild")}
+                    {t("save")}
                   </button>
                 </form>
-              )}
-              {familyDetails.deletedChildren.length > 0 &&
-                isParentRole(familyDetails.role) && (
-                  <div className="portal-deleted-children">
-                    <h4>{t("recentlyDeleted")}</h4>
-                    <ul className="portal-child-list">
-                      {familyDetails.deletedChildren.map((child) => (
-                        <li key={child.id}>
-                          <div className="portal-child-summary">
-                            <strong>{child.name}</strong>
-                            <span>{child.dateOfBirth}</span>
-                          </div>
-                          <button
-                            className="portal-inline-button"
-                            disabled={busy}
-                            onClick={() =>
-                              void runAction(() => restoreChild(child))
-                            }
-                            type="button"
-                          >
-                            {t("restoreChild")}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-            </div>
-            {isParentRole(familyDetails.role) && (
+              </div>
               <div className="portal-section">
                 <div className="portal-section-title">
-                  <h3>{t("inviteFamily")}</h3>
-                  <button
-                    className="portal-inline-button"
-                    onClick={() => setInviteFormOpen(!inviteFormOpen)}
-                    type="button"
-                  >
-                    {inviteFormOpen ? t("cancel") : t("createInvite")}
-                  </button>
+                  <h3>{t("children")}</h3>
+                  {isParentRole(familyDetails.role) && (
+                    <button
+                      className="portal-inline-button"
+                      onClick={() => setChildFormOpen(!childFormOpen)}
+                      type="button"
+                    >
+                      {childFormOpen ? t("cancel") : `+ ${t("addChild")}`}
+                    </button>
+                  )}
+
+                  {phase === "family" && (
+                    <JoinFamilyPanel onJoined={joinFamily} />
+                  )}
                 </div>
-                {inviteFormOpen && (
+                {familyDetails.children.length > 0 ? (
+                  <ul className="portal-child-list">
+                    {familyDetails.children.map((child) => (
+                      <li key={child.id}>
+                        <div className="portal-child-summary">
+                          <strong>{child.name}</strong>
+                          <span>
+                            {child.dateOfBirth} · {child.birthWeightG} g
+                          </span>
+                        </div>
+                        {isParentRole(familyDetails.role) && (
+                          <div className="portal-child-actions">
+                            <button
+                              className="portal-inline-button"
+                              disabled={
+                                busy ||
+                                familyDetails.children[0]?.id === child.id
+                              }
+                              onClick={() =>
+                                void runAction(() => reorderChild(child, -1))
+                              }
+                              type="button"
+                              aria-label={t("moveUp")}
+                            >
+                              ↑
+                            </button>
+                            <button
+                              className="portal-inline-button"
+                              disabled={
+                                busy ||
+                                familyDetails.children.at(-1)?.id === child.id
+                              }
+                              onClick={() =>
+                                void runAction(() => reorderChild(child, 1))
+                              }
+                              type="button"
+                              aria-label={t("moveDown")}
+                            >
+                              ↓
+                            </button>
+                            <button
+                              className="portal-inline-button"
+                              onClick={() =>
+                                setEditingChildId(
+                                  editingChildId === child.id ? null : child.id,
+                                )
+                              }
+                              type="button"
+                            >
+                              {editingChildId === child.id
+                                ? t("cancel")
+                                : t("editChild")}
+                            </button>
+                            <button
+                              className="portal-inline-button"
+                              disabled={busy}
+                              onClick={() =>
+                                void runAction(() => deleteChild(child))
+                              }
+                              type="button"
+                            >
+                              {t("deleteChild")}
+                            </button>
+                          </div>
+                        )}
+                        {editingChildId === child.id && (
+                          <form
+                            className="portal-child-edit"
+                            onSubmit={(event) =>
+                              void submit(event, () =>
+                                updateChildName(event, child),
+                              )
+                            }
+                          >
+                            <label>
+                              {t("childName")}
+                              <input
+                                autoComplete="off"
+                                defaultValue={child.name}
+                                name="name"
+                                required
+                              />
+                            </label>
+                            <div className="portal-form-row">
+                              <label>
+                                {t("sex")}
+                                <select name="sex" defaultValue={child.sex}>
+                                  <option value="female">{t("female")}</option>
+                                  <option value="male">{t("male")}</option>
+                                </select>
+                              </label>
+                              <label>
+                                {t("dateOfBirth")}
+                                <input
+                                  name="dateOfBirth"
+                                  type="date"
+                                  min={dateBounds.min}
+                                  max={dateBounds.max}
+                                  defaultValue={child.dateOfBirth}
+                                  required
+                                />
+                              </label>
+                            </div>
+                            <label>
+                              {t("birthWeight")}
+                              <input
+                                name="birthWeightG"
+                                type="number"
+                                min={400}
+                                max={7000}
+                                defaultValue={child.birthWeightG}
+                                required
+                              />
+                            </label>
+                            <button
+                              className="portal-primary"
+                              disabled={busy}
+                              type="submit"
+                            >
+                              {t("saveChild")}
+                            </button>
+                          </form>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="portal-muted">{t("noChildren")}</p>
+                )}
+                {childFormOpen && isParentRole(familyDetails.role) && (
                   <form
                     className="portal-form portal-nested-form"
                     onSubmit={(event) =>
                       void submit(event, () =>
-                        createInvite(new FormData(event.currentTarget)),
+                        createChild(new FormData(event.currentTarget)),
                       )
                     }
                   >
                     <label>
-                      {t("inviteRole")}
-                      <select defaultValue="caregiver" name="targetRole">
-                        <option value="caregiver">{t("caregiver")}</option>
-                        <option value="parent">{t("parent")}</option>
-                      </select>
+                      {t("childName")}
+                      <input autoComplete="off" name="childName" required />
+                    </label>
+                    <div className="portal-form-row">
+                      <label>
+                        {t("sex")}
+                        <select defaultValue="female" name="sex">
+                          <option value="female">{t("female")}</option>
+                          <option value="male">{t("male")}</option>
+                        </select>
+                      </label>
+                      <label>
+                        {t("dateOfBirth")}
+                        <input
+                          max={dateBounds.max}
+                          min={dateBounds.min}
+                          name="dateOfBirth"
+                          required
+                          type="date"
+                        />
+                      </label>
+                    </div>
+                    <label>
+                      {t("birthWeight")}
+                      <input
+                        max={7000}
+                        min={400}
+                        name="birthWeightG"
+                        required
+                        type="number"
+                      />
                     </label>
                     <button
                       className="portal-primary"
                       disabled={busy}
                       type="submit"
                     >
-                      {t("createInvite")}
+                      {t("saveChild")}
                     </button>
                   </form>
                 )}
-                {invites.length > 0 && (
-                  <ul className="portal-invite-list">
-                    {invites.map((invite) => (
-                      <li key={invite.id}>
-                        <div>
-                          <strong>{t(invite.targetRole)}</strong>
-                          <span>
-                            {t("expires")}{" "}
-                            {new Date(invite.expiresAt).toLocaleDateString()}
-                            {invite.createdBy
-                              ? ` · ${t("createdBy")} ${invite.createdBy}`
-                              : ""}
-                          </span>
-                        </div>
-                        <button
-                          className="portal-inline-button"
-                          disabled={busy}
-                          onClick={() => void revokeInvite(invite.id)}
-                          type="button"
-                        >
-                          {t("revoke")}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {inviteCode && (
-                  <div className="portal-invite-code">
-                    <code>{inviteCode}</code>
+                {familyDetails.deletedChildren.length > 0 &&
+                  isParentRole(familyDetails.role) && (
+                    <div className="portal-deleted-children">
+                      <h4>{t("recentlyDeleted")}</h4>
+                      <ul className="portal-child-list">
+                        {familyDetails.deletedChildren.map((child) => (
+                          <li key={child.id}>
+                            <div className="portal-child-summary">
+                              <strong>{child.name}</strong>
+                              <span>{child.dateOfBirth}</span>
+                            </div>
+                            <button
+                              className="portal-inline-button"
+                              disabled={busy}
+                              onClick={() =>
+                                void runAction(() => restoreChild(child))
+                              }
+                              type="button"
+                            >
+                              {t("restoreChild")}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+              </div>
+              {isParentRole(familyDetails.role) && (
+                <div className="portal-section">
+                  <div className="portal-section-title">
+                    <h3>{t("inviteFamily")}</h3>
                     <button
-                      className="portal-secondary"
-                      onClick={() => void copyInvite()}
+                      className="portal-inline-button"
+                      onClick={() => setInviteFormOpen(!inviteFormOpen)}
                       type="button"
                     >
-                      {t("copyCode")}
+                      {inviteFormOpen ? t("cancel") : t("createInvite")}
                     </button>
                   </div>
-                )}
-              </div>
-            )}
-          </div>
-          <div className="portal-actions">
-            {families.length > 1 && (
+                  {inviteFormOpen && (
+                    <form
+                      className="portal-form portal-nested-form"
+                      onSubmit={(event) =>
+                        void submit(event, () =>
+                          createInvite(new FormData(event.currentTarget)),
+                        )
+                      }
+                    >
+                      <label>
+                        {t("inviteRole")}
+                        <select defaultValue="caregiver" name="targetRole">
+                          <option value="caregiver">{t("caregiver")}</option>
+                          <option value="parent">{t("parent")}</option>
+                        </select>
+                      </label>
+                      <button
+                        className="portal-primary"
+                        disabled={busy}
+                        type="submit"
+                      >
+                        {t("createInvite")}
+                      </button>
+                    </form>
+                  )}
+                  {invites.length > 0 && (
+                    <ul className="portal-invite-list">
+                      {invites.map((invite) => (
+                        <li key={invite.id}>
+                          <div>
+                            <strong>{t(invite.targetRole)}</strong>
+                            <span>
+                              {t("expires")}{" "}
+                              {new Date(invite.expiresAt).toLocaleDateString()}
+                              {invite.createdBy
+                                ? ` · ${t("createdBy")} ${invite.createdBy}`
+                                : ""}
+                            </span>
+                          </div>
+                          <button
+                            className="portal-inline-button"
+                            disabled={busy}
+                            onClick={() => void revokeInvite(invite.id)}
+                            type="button"
+                          >
+                            {t("revoke")}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {inviteCode && (
+                    <div className="portal-invite-code">
+                      <code>{inviteCode}</code>
+                      <button
+                        className="portal-secondary"
+                        onClick={() => void copyInvite()}
+                        type="button"
+                      >
+                        {t("copyCode")}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="portal-actions">
+              {families.length > 1 && (
+                <button
+                  className="portal-secondary"
+                  onClick={() => setPhase("families")}
+                  type="button"
+                >
+                  {t("switchFamily")}
+                </button>
+              )}
               <button
                 className="portal-secondary"
-                onClick={() => setPhase("families")}
+                disabled={busy}
+                onClick={() => void signOut()}
                 type="button"
               >
-                {t("switchFamily")}
+                {t("signOut")}
               </button>
-            )}
-            <button
-              className="portal-secondary"
-              disabled={busy}
-              onClick={() => void signOut()}
-              type="button"
-            >
-              {t("signOut")}
-            </button>
-            <button
-              className="portal-secondary"
-              disabled={busy}
-              onClick={() => void runAction(leaveFamily)}
-              type="button"
-            >
-              {t("leaveFamily")}
-            </button>
-            {user && <span className="portal-muted">{user.email}</span>}
+              <button
+                className="portal-secondary"
+                disabled={busy}
+                onClick={() => void runAction(leaveFamily)}
+                type="button"
+              >
+                {t("leaveFamily")}
+              </button>
+              {user && <span className="portal-muted">{user.email}</span>}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
       {phase === "new-family" && user && (
         <>

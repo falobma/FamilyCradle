@@ -5,6 +5,7 @@ import {
   UpdateLogEntrySchema,
   UpdateMpasiFoodSchema,
   UuidSchema,
+  timerLimitsMs,
 } from "@familycradle/shared";
 import {
   and,
@@ -15,6 +16,8 @@ import {
   isNotNull,
   isNull,
   lt,
+  lte,
+  or,
   sql,
 } from "drizzle-orm";
 import { Router } from "express";
@@ -176,6 +179,208 @@ async function resolveMpasiFoods(
 
 export function createLogRouter(db: Db) {
   const router = Router();
+  router.post(
+    "/families/:fid/logs/quick-undo",
+    handler(async (req, res) => {
+      const userId = uid(res);
+      const fid = param(req, "fid");
+      if (!userId)
+        return void err(
+          res,
+          401,
+          "UNAUTHENTICATED",
+          "Authentication required.",
+        );
+      if (
+        !UuidSchema.safeParse(fid).success ||
+        !(await membership(db, fid, userId))
+      )
+        return void err(res, 404, "NOT_FOUND", "Family not found.");
+      const body = z
+        .strictObject({
+          ids: z
+            .array(UuidSchema)
+            .min(1)
+            .max(10)
+            .refine((ids) => new Set(ids).size === ids.length),
+        })
+        .safeParse(req.body);
+      if (!body.success)
+        return void err(res, 400, "VALIDATION_ERROR", "Invalid quick entries.");
+      const now = new Date().toISOString();
+      try {
+        await db.transaction(async (tx) => {
+          const rev = await bump(tx, fid);
+          const rows = await tx
+            .update(logEntry)
+            .set({
+              deletedAt: now,
+              updatedAt: now,
+              updatedBy: userId,
+              version: sql`${logEntry.version} + 1`,
+              rev,
+            })
+            .where(
+              and(
+                eq(logEntry.familyId, fid),
+                eq(logEntry.createdBy, userId),
+                eq(logEntry.source, "quick"),
+                eq(logEntry.version, 1),
+                isNull(logEntry.deletedAt),
+                inArray(logEntry.id, body.data.ids),
+              ),
+            )
+            .returning({ id: logEntry.id });
+          if (rows.length !== body.data.ids.length)
+            throw new HttpError(
+              409,
+              "CONFLICT",
+              "Quick entries changed. Refresh and try again.",
+            );
+          for (const row of rows)
+            await tx.insert(auditLog).values({
+              id: createUuidV7(),
+              familyId: fid,
+              actorUserId: userId,
+              entityType: "log_entry",
+              entityId: row.id,
+              action: "delete",
+              changes: JSON.stringify({ deletedAt: now }),
+              at: now,
+            });
+        });
+      } catch (error) {
+        if (error instanceof HttpError)
+          return void err(res, error.status, error.code, error.message);
+        throw error;
+      }
+      res.status(204).end();
+    }),
+  );
+  router.post(
+    "/families/:fid/timers/expire",
+    handler(async (req, res) => {
+      const userId = uid(res);
+      const fid = param(req, "fid");
+      if (!userId)
+        return void err(
+          res,
+          401,
+          "UNAUTHENTICATED",
+          "Authentication required.",
+        );
+      if (
+        !UuidSchema.safeParse(fid).success ||
+        !(await membership(db, fid, userId))
+      )
+        return void err(res, 404, "NOT_FOUND", "Family not found.");
+
+      const now = new Date();
+      const overdue = await db
+        .select()
+        .from(logEntry)
+        .where(
+          and(
+            eq(logEntry.familyId, fid),
+            isNull(logEntry.deletedAt),
+            inArray(logEntry.status, ["running", "paused"]),
+            or(
+              ...Object.entries(timerLimitsMs).map(([type, limit]) =>
+                and(
+                  eq(logEntry.type, type as keyof typeof timerLimitsMs),
+                  lte(
+                    logEntry.startedAt,
+                    new Date(now.valueOf() - limit).toISOString(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      let stopped = 0;
+      for (const current of overdue) {
+        if (!(current.type in timerLimitsMs)) continue;
+        const limit = timerLimitsMs[current.type as keyof typeof timerLimitsMs];
+        const endedAt = new Date(
+          Date.parse(current.startedAt) + limit,
+        ).toISOString();
+        const details = JSON.parse(current.details) as Record<string, unknown>;
+        const key = current.type === "breastfeed" ? "segments" : "pauses";
+        const intervals = Array.isArray(details[key])
+          ? (details[key] as Array<{ startedAt: string; endedAt?: string }>)
+              .filter((interval) => interval.startedAt < endedAt)
+              .map((interval) => ({
+                ...interval,
+                endedAt:
+                  !interval.endedAt || interval.endedAt > endedAt
+                    ? endedAt
+                    : interval.endedAt,
+              }))
+          : [];
+        details[key] = intervals;
+        details.autoStopped = true;
+        const intervalSeconds = intervals.reduce(
+          (sum, interval) =>
+            sum +
+            Math.max(
+              0,
+              Math.floor(
+                (Date.parse(interval.endedAt) -
+                  Date.parse(interval.startedAt)) /
+                  1000,
+              ),
+            ),
+          0,
+        );
+        const durationSec =
+          current.type === "breastfeed"
+            ? intervalSeconds
+            : Math.max(0, limit / 1000 - intervalSeconds);
+        const updated = await db.transaction(async (tx) => {
+          const rev = await bump(tx, fid);
+          const [row] = await tx
+            .update(logEntry)
+            .set({
+              status: "completed",
+              endedAt,
+              durationSec,
+              details: JSON.stringify(details),
+              updatedAt: now.toISOString(),
+              updatedBy: userId,
+              version: sql`${logEntry.version} + 1`,
+              rev,
+            })
+            .where(
+              and(
+                eq(logEntry.id, current.id),
+                eq(logEntry.version, current.version),
+                isNull(logEntry.deletedAt),
+              ),
+            )
+            .returning();
+          if (!row) return false;
+          await tx.insert(auditLog).values({
+            id: createUuidV7(),
+            familyId: fid,
+            actorUserId: userId,
+            entityType: "log_entry",
+            entityId: current.id,
+            action: "update",
+            changes: JSON.stringify({
+              autoStopped: true,
+              status: "completed",
+              endedAt,
+              durationSec,
+            }),
+            at: now.toISOString(),
+          });
+          return true;
+        });
+        if (updated) stopped += 1;
+      }
+      res.json({ stopped });
+    }),
+  );
   router.get(
     "/children/:cid/foods",
     handler(async (req, res) => {

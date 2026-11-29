@@ -7,6 +7,13 @@ const resources = {
     translation: {
       status: "Penyiapan keluarga tersedia",
       language: "Pilih bahasa",
+      configuration: "Pengaturan",
+      defaultChild: "Anak default untuk catatan",
+      defaultChildFirst: "Anak pertama",
+      timersAutoStopped:
+        "Timer yang melewati batas dihentikan otomatis. Periksa catatannya; waktu berhenti adalah perkiraan.",
+      timerAutoStopped:
+        "Timer dihentikan otomatis pada batas waktu. Waktu berhenti adalah perkiraan.",
       languageName: "Bahasa",
       theme: "Tema",
       themeLight: "Terang",
@@ -91,6 +98,13 @@ const resources = {
       separate: "Per sisi",
       saveFamily: "Simpan pengaturan",
       familySaved: "Pengaturan keluarga disimpan.",
+      aiConsentHeading: "Analisis AI untuk keluarga",
+      aiConsentExplanation:
+        "Jika diizinkan, data terstruktur tentang usia, jenis kelamin, ringkasan catatan, pengukuran pertumbuhan, tekstur MPASI, dan makanan yang dicoba atau dihindari dapat dikirim ke OpenRouter untuk diproses oleh model AI yang dipilih. Nama, email, catatan bebas, dan identitas anggota tidak dikirim. Izin dapat dicabut kapan saja.",
+      aiConsentToggle: "Izinkan analisis AI untuk keluarga ini",
+      saveAiConsent: "Simpan pilihan AI",
+      aiConsentEnabled: "Analisis AI keluarga diizinkan.",
+      aiConsentDisabled: "Analisis AI keluarga dinonaktifkan.",
       myRole: "Label peran saya",
       removeMember: "Hapus pengasuh",
       confirmRemoveMember: "Hapus pengasuh ini dari keluarga?",
@@ -101,11 +115,96 @@ const resources = {
       moveUp: "Pindah ke atas",
       moveDown: "Pindah ke bawah",
       today: "Hari ini",
+      aiInsightsNav: "Wawasan AI",
+      aiPageKicker: "Ringkasan keluarga",
+      aiPageTitle: "Wawasan dan saran",
+      aiPageIntro:
+        "Lihat ringkasan jurnal mingguan dan minta pola atau saran AI kapan pun diperlukan.",
+      aiWeeklySummary: "Ringkasan mingguan",
+      aiWeeklySummaryDescription:
+        "Dihitung langsung dari catatan jurnal minggu sebelumnya; tidak menggunakan AI.",
+      aiLoggedDaysLabel: "Hari dengan catatan",
+      aiLoggedDays_one: "{{count}} hari tercatat",
+      aiLoggedDays_other: "{{count}} hari tercatat",
+      aiBottleFeeds: "Botol · total volume",
+      aiBreastfeeds: "Sesi menyusui langsung",
+      aiPumping: "Sesi pumping · volume",
+      aiSleepLogged: "Catatan tidur · durasi",
+      aiMpasiMeals: "Makan MPASI",
+      aiGrowthRecords: "Pengukuran pertumbuhan",
+      aiGrowthChangeObserved: "Perubahan terukur, bukan penilaian medis",
+      aiWeightChangeObserved: "Perubahan berat: {{value}} g",
+      aiLengthChangeObserved: "Perubahan panjang: {{value}} cm",
+      aiMinutes: "{{count}} menit",
+      aiNoWeeklyData: "Belum ada catatan untuk minggu sebelumnya.",
+      aiToolsTitle: "Pola 14 hari dan saran",
+      aiToolsDescription:
+        "Pembuatan hanya berjalan setelah Anda menekan tombol. Konten dibuat oleh model OpenRouter dari data terstruktur yang diringkas.",
+      aiConsentRequired:
+        "Orang tua perlu mengaktifkan izin analisis AI di pengaturan keluarga sebelum membuat wawasan.",
+      aiOpenSettings: "Buka pengaturan keluarga",
+      aiKind_pattern: "Pola 14 hari",
+      aiKind_sleep_suggestion: "Saran rutinitas tidur",
+      aiKind_mpasi_suggestion: "Ide menu MPASI",
+      aiDescription_pattern:
+        "Temukan pola catatan menyusu dan perubahan pengukuran pertumbuhan yang tercatat, tanpa diagnosis.",
+      aiDescription_sleep_suggestion:
+        "Dapatkan ide rutinitas yang mempertimbangkan usia dan catatan tidur terbaru.",
+      aiDescription_mpasi_suggestion:
+        "Dapatkan ide menu berdasarkan usia, tekstur terakhir, serta makanan yang dicoba atau dihindari.",
+      aiGenerate: "Buat wawasan",
+      aiGenerating: "Membuat...",
+      aiDisclaimer:
+        "Wawasan dibuat otomatis oleh AI dan bukan pengganti saran dokter. Angka pertumbuhan adalah pengukuran keluarga dan bukan penilaian berdasarkan standar klinis.",
+      aiPreviousInsights: "Wawasan sebelumnya",
+      aiGeneratedInsight: "Wawasan yang baru dibuat",
+      aiSuggestions: "Ide praktis",
+      aiDoctorDiscussion: "Diskusikan dengan dokter atau bidan",
+      aiMissingData: "Data yang belum tersedia",
+      aiPopulationComparison: "Perbandingan referensi populasi (observasional)",
+      aiPopulationWeight:
+        "Berat tercatat {{observed}} kg; P50 referensi {{p50}} kg.",
+      aiPopulationHeight:
+        "Tinggi/panjang tercatat {{observed}} cm; P50 referensi {{p50}} cm.",
+      aiPopulationStatus_below_p3: "Di bawah P3.",
+      aiPopulationStatus_within_p3_p97: "Di antara P3 dan P97.",
+      aiPopulationStatus_above_p97: "Di atas P97.",
+      aiPopulationDisclaimer:
+        "Referensi sintetis tidak diverifikasi secara klinis, bukan diagnosis atau target.",
+      aiTokenUsage:
+        "Token: {{prompt}} prompt · {{completion}} jawaban · {{total}} total",
+      aiFeedback: "Beri masukan",
+      aiFeedback_helpful: "Bermanfaat",
+      aiFeedback_not_helpful: "Kurang membantu",
+      aiFeedback_unsafe: "Tidak aman",
+      aiSafetyFallback:
+        "Respons AI tidak dapat diverifikasi. Tidak ada wawasan yang disimpan.",
+      aiReject_invalid_json: "Respons model bukan JSON yang valid.",
+      aiReject_invalid_schema:
+        "Respons model tidak sesuai format jawaban yang diperlukan.",
+      aiReject_empty_response: "Model tidak mengembalikan respons.",
+      aiReject_truncated_response: "Respons model terputus karena batas token.",
+      aiReject_provider_incomplete:
+        "Respons model dianggap tidak lengkap oleh penyedia AI.",
+      aiReject_restricted_term:
+        "Respons mengandung istilah medis atau klinis yang dibatasi.",
+      aiReject_dosage_or_amount:
+        "Respons mengandung dosis atau satuan obat yang tidak boleh diberikan.",
+      aiReject_unsupported_number:
+        "Respons mengandung angka yang tidak berasal dari catatan yang didukung.",
+      aiReject_restricted_food:
+        "Respons menyarankan makanan yang dibatasi untuk usia anak.",
+      aiReject_avoided_food:
+        "Respons menyebutkan makanan yang sudah ditandai untuk dihindari.",
+      aiReject_allergen_guidance:
+        "Respons tidak mencantumkan cara perkenalan alergen yang cukup aman.",
+      aiRejectUnsupportedNumber:
+        "Respons mengandung angka {{number}} yang tidak ditemukan dalam data jurnal.",
       journalSections: "Bagian jurnal",
       newRecord: "Catat baru",
       insights: "Wawasan",
       insightsUnavailable:
-        "Rentang target dimasukkan oleh keluarga berdasarkan arahan tenaga kesehatan, bukan standar pertumbuhan. Wawasan AI belum tersedia. Konsultasikan pertumbuhan anak dengan dokter atau bidan.",
+        "Rentang target dimasukkan oleh keluarga berdasarkan arahan tenaga kesehatan, bukan standar pertumbuhan. Konsultasikan pertumbuhan anak dengan dokter atau bidan.",
       insightsNoChild:
         "Tambahkan profil anak di pengaturan keluarga untuk mencatat pengukuran.",
       noGrowthMeasurements: "Belum ada pengukuran yang dicatat.",
@@ -451,6 +550,7 @@ const resources = {
       hospital: "Rumah sakit",
       other: "Lainnya",
       saveMeasurement: "Simpan pengukuran",
+      addMeasurement: "Tambah pengukuran",
       growthSaved: "Pengukuran disimpan.",
       growthConfirm:
         "Berat berubah {{percent}}% dalam {{days}} hari. Yakin menyimpan?",
@@ -503,6 +603,13 @@ const resources = {
     translation: {
       status: "Family setup is available",
       language: "Choose language",
+      configuration: "Settings",
+      defaultChild: "Default child for logging",
+      defaultChildFirst: "First child",
+      timersAutoStopped:
+        "Overdue timers were stopped automatically. Review the entries; their end times are estimates.",
+      timerAutoStopped:
+        "This timer was stopped automatically at its limit. The end time is an estimate.",
       languageName: "Language",
       theme: "Theme",
       themeLight: "Light",
@@ -586,6 +693,13 @@ const resources = {
       separate: "Per side",
       saveFamily: "Save settings",
       familySaved: "Family settings saved.",
+      aiConsentHeading: "AI analysis for this family",
+      aiConsentExplanation:
+        "If enabled, structured data about age, sex, journal summaries, growth measurements, MPASI texture, and foods tried or avoided may be sent to OpenRouter for processing by the selected AI model. Names, email addresses, free-text notes, and member identities are not sent. You can withdraw consent at any time.",
+      aiConsentToggle: "Allow AI analysis for this family",
+      saveAiConsent: "Save AI consent",
+      aiConsentEnabled: "Family AI analysis is enabled.",
+      aiConsentDisabled: "Family AI analysis is disabled.",
       myRole: "My role label",
       removeMember: "Remove caregiver",
       confirmRemoveMember: "Remove this caregiver from the family?",
@@ -596,11 +710,96 @@ const resources = {
       moveUp: "Move up",
       moveDown: "Move down",
       today: "Today",
+      aiInsightsNav: "AI insights",
+      aiPageKicker: "Family summary",
+      aiPageTitle: "Insights and suggestions",
+      aiPageIntro:
+        "Review a weekly journal summary and request AI patterns or suggestions when you choose.",
+      aiWeeklySummary: "Weekly summary",
+      aiWeeklySummaryDescription:
+        "Calculated from the previous week's journal entries; no AI is used.",
+      aiLoggedDaysLabel: "Days with entries",
+      aiLoggedDays_one: "{{count}} logged day",
+      aiLoggedDays_other: "{{count}} logged days",
+      aiBottleFeeds: "Bottles · total volume",
+      aiBreastfeeds: "Breastfeeding sessions",
+      aiPumping: "Pumping sessions · volume",
+      aiSleepLogged: "Sleep records · duration",
+      aiMpasiMeals: "MPASI meals",
+      aiGrowthRecords: "Growth measurements",
+      aiGrowthChangeObserved: "Recorded change, not a medical assessment",
+      aiWeightChangeObserved: "Recorded weight change: {{value}} g",
+      aiLengthChangeObserved: "Recorded length change: {{value}} cm",
+      aiMinutes: "{{count}} minutes",
+      aiNoWeeklyData: "No entries were recorded for the previous week.",
+      aiToolsTitle: "14-day patterns and suggestions",
+      aiToolsDescription:
+        "Generation starts only when you press a button. The OpenRouter model uses summarized structured data.",
+      aiConsentRequired:
+        "A parent must enable AI analysis in family settings before generating insights.",
+      aiOpenSettings: "Open family settings",
+      aiKind_pattern: "14-day patterns",
+      aiKind_sleep_suggestion: "Sleep routine suggestions",
+      aiKind_mpasi_suggestion: "MPASI meal ideas",
+      aiDescription_pattern:
+        "Find patterns in feeding records and recorded growth measurements, without diagnosis.",
+      aiDescription_sleep_suggestion:
+        "Get routine ideas based on age and recent sleep records.",
+      aiDescription_mpasi_suggestion:
+        "Get meal ideas based on age, latest texture, and foods tried or avoided.",
+      aiGenerate: "Generate insight",
+      aiGenerating: "Generating...",
+      aiDisclaimer:
+        "AI-generated insights are not a substitute for medical advice. Growth figures are family-recorded measurements, not clinical growth assessments.",
+      aiPreviousInsights: "Previous insights",
+      aiGeneratedInsight: "Newly generated insight",
+      aiSuggestions: "Practical ideas",
+      aiDoctorDiscussion: "Discuss with a doctor or midwife",
+      aiMissingData: "Missing data",
+      aiPopulationComparison: "Population reference comparison (observational)",
+      aiPopulationWeight:
+        "Recorded weight {{observed}} kg; reference P50 {{p50}} kg.",
+      aiPopulationHeight:
+        "Recorded length {{observed}} cm; reference P50 {{p50}} cm.",
+      aiPopulationStatus_below_p3: "Below P3.",
+      aiPopulationStatus_within_p3_p97: "Between P3 and P97.",
+      aiPopulationStatus_above_p97: "Above P97.",
+      aiPopulationDisclaimer:
+        "Synthetic reference points are not clinically verified and are not a diagnosis or target.",
+      aiTokenUsage:
+        "Tokens: {{prompt}} prompt · {{completion}} completion · {{total}} total",
+      aiFeedback: "Share feedback",
+      aiFeedback_helpful: "Helpful",
+      aiFeedback_not_helpful: "Not helpful",
+      aiFeedback_unsafe: "Unsafe",
+      aiSafetyFallback:
+        "The AI response could not be verified. No insight was saved.",
+      aiReject_invalid_json: "The model response was not valid JSON.",
+      aiReject_invalid_schema:
+        "The model response did not match the required answer format.",
+      aiReject_empty_response: "The model returned no response.",
+      aiReject_truncated_response:
+        "The model response was truncated at the token limit.",
+      aiReject_provider_incomplete:
+        "The AI provider marked the response as incomplete.",
+      aiReject_restricted_term:
+        "The response contained restricted medical or clinical terms.",
+      aiReject_dosage_or_amount:
+        "The response contained a medication dose or prohibited unit.",
+      aiReject_unsupported_number:
+        "The response contained a number not supported by the journal data.",
+      aiReject_restricted_food:
+        "The response suggested food restricted for the child's age.",
+      aiReject_avoided_food: "The response mentioned a food marked as avoid.",
+      aiReject_allergen_guidance:
+        "The response lacked adequate allergen introduction guidance.",
+      aiRejectUnsupportedNumber:
+        "The response contained the number {{number}}, which was not found in the journal data.",
       journalSections: "Journal sections",
       newRecord: "New record",
       insights: "Insights",
       insightsUnavailable:
-        "Target ranges are entered by the family from a clinician's guidance, not a growth standard. AI insights are not available. Discuss your child's growth with a doctor or midwife.",
+        "Target ranges are entered by the family from a clinician's guidance, not a growth standard. Discuss your child's growth with a doctor or midwife.",
       insightsNoChild:
         "Add a child profile in family settings to record measurements.",
       noGrowthMeasurements: "No measurements recorded yet.",
@@ -928,6 +1127,7 @@ const resources = {
       hospital: "Hospital",
       other: "Other",
       saveMeasurement: "Save measurement",
+      addMeasurement: "Add measurement",
       growthSaved: "Measurement saved.",
       growthConfirm:
         "Weight changed {{percent}}% in {{days}} days. Save this change?",
@@ -999,6 +1199,14 @@ const resources = {
     translation: {
       status: "Family setup is available",
       language: "Choose language",
+      configuration: "Settings",
+      defaultChild: "Default child for logging",
+      defaultChildFirst: "First child",
+      addMeasurement: "Add measurement",
+      timersAutoStopped:
+        "Overdue timers were stopped automatically. Review the entries; their end times are estimates.",
+      timerAutoStopped:
+        "This timer was stopped automatically at its limit. The end time is an estimate.",
       languageName: "Language",
       theme: "Theme",
       themeLight: "Light",
@@ -1082,6 +1290,13 @@ const resources = {
       separate: "Per side",
       saveFamily: "Save settings",
       familySaved: "Family settings saved.",
+      aiConsentHeading: "AI analysis for this family",
+      aiConsentExplanation:
+        "If enabled, structured data about age, sex, journal summaries, growth measurements, MPASI texture, and foods tried or avoided may be sent to OpenRouter for processing by the selected AI model. Names, email addresses, free-text notes, and member identities are not sent. You can withdraw consent at any time.",
+      aiConsentToggle: "Allow AI analysis for this family",
+      saveAiConsent: "Save AI consent",
+      aiConsentEnabled: "Family AI analysis is enabled.",
+      aiConsentDisabled: "Family AI analysis is disabled.",
       myRole: "My role label",
       removeMember: "Remove caregiver",
       confirmRemoveMember: "Remove this caregiver from the family?",
@@ -1092,11 +1307,96 @@ const resources = {
       moveUp: "Move up",
       moveDown: "Move down",
       today: "Today",
+      aiInsightsNav: "AI insights",
+      aiPageKicker: "Family summary",
+      aiPageTitle: "Insights and suggestions",
+      aiPageIntro:
+        "Review a weekly journal summary and request AI patterns or suggestions when you choose.",
+      aiWeeklySummary: "Weekly summary",
+      aiWeeklySummaryDescription:
+        "Calculated from the previous week's journal entries; no AI is used.",
+      aiLoggedDaysLabel: "Days with entries",
+      aiLoggedDays_one: "{{count}} logged day",
+      aiLoggedDays_other: "{{count}} logged days",
+      aiBottleFeeds: "Bottles · total volume",
+      aiBreastfeeds: "Breastfeeding sessions",
+      aiPumping: "Pumping sessions · volume",
+      aiSleepLogged: "Sleep records · duration",
+      aiMpasiMeals: "MPASI meals",
+      aiGrowthRecords: "Growth measurements",
+      aiGrowthChangeObserved: "Recorded change, not a medical assessment",
+      aiWeightChangeObserved: "Recorded weight change: {{value}} g",
+      aiLengthChangeObserved: "Recorded length change: {{value}} cm",
+      aiMinutes: "{{count}} minutes",
+      aiNoWeeklyData: "No entries were recorded for the previous week.",
+      aiToolsTitle: "14-day patterns and suggestions",
+      aiToolsDescription:
+        "Generation starts only when you press a button. The OpenRouter model uses summarized structured data.",
+      aiConsentRequired:
+        "A parent must enable AI analysis in family settings before generating insights.",
+      aiOpenSettings: "Open family settings",
+      aiKind_pattern: "14-day patterns",
+      aiKind_sleep_suggestion: "Sleep routine suggestions",
+      aiKind_mpasi_suggestion: "MPASI meal ideas",
+      aiDescription_pattern:
+        "Find patterns in feeding records and recorded growth measurements, without diagnosis.",
+      aiDescription_sleep_suggestion:
+        "Get routine ideas based on age and recent sleep records.",
+      aiDescription_mpasi_suggestion:
+        "Get meal ideas based on age, latest texture, and foods tried or avoided.",
+      aiGenerate: "Generate insight",
+      aiGenerating: "Generating...",
+      aiDisclaimer:
+        "AI-generated insights are not a substitute for medical advice. Growth figures are family-recorded measurements, not clinical growth assessments.",
+      aiPreviousInsights: "Previous insights",
+      aiGeneratedInsight: "Newly generated insight",
+      aiSuggestions: "Practical ideas",
+      aiDoctorDiscussion: "Discuss with a doctor or midwife",
+      aiMissingData: "Missing data",
+      aiPopulationComparison: "Population reference comparison (observational)",
+      aiPopulationWeight:
+        "Recorded weight {{observed}} kg; reference P50 {{p50}} kg.",
+      aiPopulationHeight:
+        "Recorded length {{observed}} cm; reference P50 {{p50}} cm.",
+      aiPopulationStatus_below_p3: "Below P3.",
+      aiPopulationStatus_within_p3_p97: "Between P3 and P97.",
+      aiPopulationStatus_above_p97: "Above P97.",
+      aiPopulationDisclaimer:
+        "Synthetic reference points are not clinically verified and are not a diagnosis or target.",
+      aiTokenUsage:
+        "Tokens: {{prompt}} prompt · {{completion}} completion · {{total}} total",
+      aiFeedback: "Share feedback",
+      aiFeedback_helpful: "Helpful",
+      aiFeedback_not_helpful: "Not helpful",
+      aiFeedback_unsafe: "Unsafe",
+      aiSafetyFallback:
+        "The AI response could not be verified. No insight was saved.",
+      aiReject_invalid_json: "The model response was not valid JSON.",
+      aiReject_invalid_schema:
+        "The model response did not match the required answer format.",
+      aiReject_empty_response: "The model returned no response.",
+      aiReject_truncated_response:
+        "The model response was truncated at the token limit.",
+      aiReject_provider_incomplete:
+        "The AI provider marked the response as incomplete.",
+      aiReject_restricted_term:
+        "The response contained restricted medical or clinical terms.",
+      aiReject_dosage_or_amount:
+        "The response contained a medication dose or prohibited unit.",
+      aiReject_unsupported_number:
+        "The response contained a number not supported by the journal data.",
+      aiReject_restricted_food:
+        "The response suggested food restricted for the child's age.",
+      aiReject_avoided_food: "The response mentioned a food marked as avoid.",
+      aiReject_allergen_guidance:
+        "The response lacked adequate allergen introduction guidance.",
+      aiRejectUnsupportedNumber:
+        "The response contained the number {{number}}, which was not found in the journal data.",
       journalSections: "Journal sections",
       newRecord: "New record",
       insights: "Insights",
       insightsUnavailable:
-        "Target ranges are entered by the family from a clinician's guidance, not a growth standard. AI insights are not available. Discuss your child's growth with a doctor or midwife.",
+        "Target ranges are entered by the family from a clinician's guidance, not a growth standard. Discuss your child's growth with a doctor or midwife.",
       insightsNoChild:
         "Add a child profile in family settings to record measurements.",
       noGrowthMeasurements: "No measurements recorded yet.",

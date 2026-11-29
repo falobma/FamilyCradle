@@ -71,6 +71,27 @@
       "when": 1795693643299,
       "tag": "0009_aromatic_doomsday",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1795914191168,
+      "tag": "0010_neat_the_anarchist",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1795915544082,
+      "tag": "0011_aromatic_talos",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1795922558535,
+      "tag": "0012_dark_menace",
+      "breakpoints": true
     }
   ]
 }

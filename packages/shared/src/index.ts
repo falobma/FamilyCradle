@@ -43,6 +43,11 @@ export function estimateServerClockOffsetMs(
 
 const IsoDateTimeSchema = z.string().datetime({ offset: true });
 const NoteSchema = z.string().trim().max(500).nullable().optional();
+export const timerLimitsMs = {
+  sleep: 8 * 60 * 60_000,
+  breastfeed: 60 * 60_000,
+  pumping: 2 * 60 * 60_000,
+} as const;
 export const LogEntryDetailsSchemas = {
   bottle: z.strictObject({
     milkType: z.enum(["formula", "asip", "mixed"]),
@@ -63,6 +68,7 @@ export const LogEntryDetailsSchemas = {
       leftSec: z.number().int().min(0).max(7200).optional(),
       rightSec: z.number().int().min(0).max(7200).optional(),
       lastSide: z.enum(["left", "right"]),
+      autoStopped: z.boolean().optional(),
     })
     .superRefine((value, context) => {
       if (value.segments !== undefined) return;
@@ -97,6 +103,7 @@ export const LogEntryDetailsSchemas = {
   }),
   sleep: z.strictObject({
     category: z.enum(["nap", "night"]),
+    autoStopped: z.boolean().optional(),
     location: z
       .enum(["crib", "cosleep", "contact", "stroller", "car", "swing", "other"])
       .optional(),
@@ -158,6 +165,15 @@ export const LogEntryDetailsSchemas = {
     }),
   pumping: z.strictObject({
     sideMode: z.enum(["combined", "separate"]),
+    autoStopped: z.boolean().optional(),
+    pauses: z
+      .array(
+        z.strictObject({
+          startedAt: IsoDateTimeSchema,
+          endedAt: IsoDateTimeSchema.optional(),
+        }),
+      )
+      .optional(),
     leftMl: z.number().int().min(0).max(1000).optional(),
     rightMl: z.number().int().min(0).max(1000).optional(),
     pumpedBy: z.string().optional(),
@@ -216,6 +232,7 @@ export const CreateLogEntrySchema = z.discriminatedUnion("type", [
   z.strictObject({
     id: UuidSchema,
     childId: UuidSchema,
+    childIds: z.array(UuidSchema).min(1).max(10).optional(),
     type: z.literal("breastfeed"),
     startedAt: IsoDateTimeSchema,
     endedAt: IsoDateTimeSchema.optional(),
@@ -324,6 +341,7 @@ export const UpdateFamilySchema = z
     name: FamilyNameSchema.optional(),
     timezone: TimezoneSchema.optional(),
     pumpingSideMode: z.enum(["combined", "separate"]).optional(),
+    defaultChildId: UuidSchema.nullable().optional(),
     quickBottleMl: z
       .array(z.number().int().min(1).max(400))
       .min(1)
