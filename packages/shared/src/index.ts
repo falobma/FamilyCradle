@@ -5,14 +5,14 @@ export {
   wfaReferenceFemale,
   wfaReferenceMale,
   wfaReferenceMetadata,
-} from "./wfa-reference.js";
-export type { WfaReferenceRow } from "./wfa-reference.js";
+} from "./wfa-reference.ts";
+export type { WfaReferenceRow } from "./wfa-reference.ts";
 export {
   lhfaReferenceFemale,
   lhfaReferenceMale,
   lhfaReferenceMetadata,
-} from "./lhfa-reference.js";
-export type { LhfaReferenceRow } from "./lhfa-reference.js";
+} from "./lhfa-reference.ts";
+export type { LhfaReferenceRow } from "./lhfa-reference.ts";
 
 export const LanguageSchema = z.enum(["id", "en", "mixed"]);
 export type Language = z.infer<typeof LanguageSchema>;
