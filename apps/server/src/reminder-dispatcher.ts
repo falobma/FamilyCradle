@@ -1,5 +1,6 @@
+import { isAllowedPushEndpoint } from "@familycradle/shared";
 import * as webPush from "web-push";
-import { and, eq, gte, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, sql } from "drizzle-orm";
 import type { createDatabase } from "./db/client.js";
 import type { Environment } from "./config.js";
 import {
@@ -16,7 +17,13 @@ import {
 import { createUuidV7 } from "./ids.js";
 
 type Database = ReturnType<typeof createDatabase>["db"];
-type Candidate = { kind: string; refId: string; title: string; body: string; url: string };
+type Candidate = {
+  kind: string;
+  refId: string;
+  title: string;
+  body: string;
+  url: string;
+};
 const minute = 60_000;
 const hour = 60 * minute;
 
@@ -46,7 +53,12 @@ function minutesOfDay(value: string) {
   return hours! * 60 + minutes!;
 }
 
-function quietNow(start: string | null, end: string | null, now: Date, timezone: string) {
+function quietNow(
+  start: string | null,
+  end: string | null,
+  now: Date,
+  timezone: string,
+) {
   if (!start || !end || start === end) return false;
   const parts = localParts(now, timezone);
   const current = parts.hour * 60 + parts.minute;
@@ -55,21 +67,6 @@ function quietNow(start: string | null, end: string | null, now: Date, timezone:
   return quietStart < quietEnd
     ? current >= quietStart && current < quietEnd
     : current >= quietStart || current < quietEnd;
-}
-
-function validEndpoint(value: string) {
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || url.port) return false;
-    const host = url.hostname;
-    return [
-      "fcm.googleapis.com",
-      "updates.push.services.mozilla.com",
-      "web.push.apple.com",
-    ].includes(host);
-  } catch {
-    return false;
-  }
 }
 
 function parseDetails(value: string): Record<string, unknown> {
@@ -94,7 +91,11 @@ export async function dispatchReminders(
   environment: Environment,
   now = new Date(),
 ) {
-  if (!environment.VAPID_PUBLIC_KEY || !environment.VAPID_PRIVATE_KEY || !environment.VAPID_SUBJECT) {
+  if (
+    !environment.VAPID_PUBLIC_KEY ||
+    !environment.VAPID_PRIVATE_KEY ||
+    !environment.VAPID_SUBJECT
+  ) {
     return { status: "disabled", sent: 0, skipped: 0 };
   }
   webPush.setVapidDetails(
@@ -103,7 +104,14 @@ export async function dispatchReminders(
     environment.VAPID_PRIVATE_KEY,
   );
   const settings = await db
-    .select({ setting: reminderSetting, familyTimezone: family.timezone, role: familyMember.role, language: userProfile.language, userTimezone: userProfile.timezone })
+    .select({
+      setting: reminderSetting,
+      familyTimezone: family.timezone,
+      role: familyMember.role,
+      language: userProfile.language,
+      userTimezone: userProfile.timezone,
+      childName: child.name,
+    })
     .from(reminderSetting)
     .innerJoin(
       familyMember,
@@ -113,7 +121,14 @@ export async function dispatchReminders(
         isNull(familyMember.removedAt),
       ),
     )
-    .innerJoin(family, and(eq(family.id, reminderSetting.familyId), isNull(family.deletedAt)))
+    .innerJoin(
+      family,
+      and(eq(family.id, reminderSetting.familyId), isNull(family.deletedAt)),
+    )
+    .innerJoin(
+      child,
+      and(eq(child.id, reminderSetting.childId), isNull(child.deletedAt)),
+    )
     .leftJoin(userProfile, eq(userProfile.userId, reminderSetting.userId))
     .where(eq(reminderSetting.enabled, true));
 
@@ -121,7 +136,14 @@ export async function dispatchReminders(
   let skipped = 0;
   const nowMs = now.valueOf();
 
-  for (const { setting, familyTimezone, role, language, userTimezone } of settings) {
+  for (const {
+    setting,
+    familyTimezone,
+    role,
+    language,
+    userTimezone,
+    childName,
+  } of settings) {
     const subscriptions = await db
       .select()
       .from(pushSubscription)
@@ -142,68 +164,110 @@ export async function dispatchReminders(
       continue;
     }
 
-    const recentEntries = await db
-      .select()
-      .from(logEntry)
-      .where(
-        and(
-          eq(logEntry.familyId, setting.familyId),
-          eq(logEntry.childId, setting.childId),
-          isNull(logEntry.deletedAt),
-          gte(logEntry.startedAt, new Date(nowMs - 36 * hour).toISOString()),
-        ),
-      )
-      .orderBy(sql`${logEntry.startedAt} DESC`)
-      .limit(100);
-    const profile = await db
-      .select({ name: child.name })
-      .from(child)
-      .where(eq(child.id, setting.childId))
-      .get();
-    let candidate: Candidate | null = null;
+    const lookbackIso = new Date(nowMs - 72 * hour).toISOString();
+    const [recentEntries, familyPumpingEntries] = await Promise.all([
+      db
+        .select()
+        .from(logEntry)
+        .where(
+          and(
+            eq(logEntry.familyId, setting.familyId),
+            eq(logEntry.childId, setting.childId),
+            isNull(logEntry.deletedAt),
+            gte(logEntry.startedAt, lookbackIso),
+          ),
+        )
+        .orderBy(sql`${logEntry.startedAt} DESC`)
+        .limit(100),
+      setting.kind === "pump_interval" || setting.kind === "timer"
+        ? db
+            .select()
+            .from(logEntry)
+            .where(
+              and(
+                eq(logEntry.familyId, setting.familyId),
+                isNull(logEntry.childId),
+                eq(logEntry.type, "pumping"),
+                isNull(logEntry.deletedAt),
+                gte(logEntry.startedAt, lookbackIso),
+              ),
+            )
+            .orderBy(sql`${logEntry.startedAt} DESC`)
+            .limit(50)
+        : Promise.resolve([]),
+    ]);
+    const candidates: Candidate[] = [];
     const when = localParts(now, familyTimezone);
     const detail = (id: string, en: string) => (locale === "id" ? id : en);
     const url = "/account";
 
     if (setting.kind === "feed_interval") {
-      const lastFeed = recentEntries.find((entry) => ["bottle", "breastfeed"].includes(entry.type));
-      const sleeping = recentEntries.some((entry) => entry.type === "sleep" && ["running", "paused"].includes(entry.status));
+      const lastFeed = recentEntries.find(
+        (entry) =>
+          ["bottle", "breastfeed"].includes(entry.type) &&
+          entry.status === "completed",
+      );
+      const sleeping = recentEntries.some(
+        (entry) =>
+          entry.type === "sleep" &&
+          ["running", "paused"].includes(entry.status),
+      );
       const interval = (setting.intervalHours ?? 3) * hour;
-      if (lastFeed && !sleeping && nowMs - Date.parse(lastFeed.startedAt) >= interval) {
-        candidate = {
+      const lastFeedEnd = lastFeed
+        ? Date.parse(lastFeed.endedAt ?? lastFeed.startedAt)
+        : 0;
+      if (lastFeed && !sleeping && nowMs - lastFeedEnd >= interval) {
+        candidates.push({
           kind: "feed_interval",
           refId: `${setting.childId}:${lastFeed.id}`,
           title: "FamilyCradle",
-          body: detail(`Sudah sekitar ${setting.intervalHours ?? 3} jam sejak catatan susu terakhir${profile ? ` untuk ${profile.name}` : ""}.`, `It has been about ${setting.intervalHours ?? 3} hours since the last feeding record${profile ? ` for ${profile.name}` : ""}.`),
+          body: detail(
+            `Sudah sekitar ${setting.intervalHours ?? 3} jam sejak catatan susu terakhir${childName ? ` untuk ${childName}` : ""}.`,
+            `It has been about ${setting.intervalHours ?? 3} hours since the last feeding record${childName ? ` for ${childName}` : ""}.`,
+          ),
           url,
-        };
+        });
       }
     } else if (setting.kind === "pump_interval" && role === "mom") {
-      const lastPump = recentEntries.find((entry) => entry.type === "pumping" && entry.createdBy === setting.userId);
+      const lastPump = familyPumpingEntries.find(
+        (entry) =>
+          entry.createdBy === setting.userId && entry.status === "completed",
+      );
       const interval = (setting.intervalHours ?? 3) * hour;
-      if (lastPump && nowMs - Date.parse(lastPump.startedAt) >= interval) {
-        candidate = {
+      const lastPumpEnd = lastPump
+        ? Date.parse(lastPump.endedAt ?? lastPump.startedAt)
+        : 0;
+      if (lastPump && nowMs - lastPumpEnd >= interval) {
+        candidates.push({
           kind: "pump_interval",
           refId: `${setting.childId}:${lastPump.id}`,
           title: "FamilyCradle",
-          body: detail(`Sudah sekitar ${setting.intervalHours ?? 3} jam sejak catatan pumping Anda${profile ? ` untuk ${profile.name}` : ""}.`, `It has been about ${setting.intervalHours ?? 3} hours since your last pumping record${profile ? ` for ${profile.name}` : ""}.`),
+          body: detail(
+            `Sudah sekitar ${setting.intervalHours ?? 3} jam sejak catatan pumping Anda${childName ? ` untuk ${childName}` : ""}.`,
+            `It has been about ${setting.intervalHours ?? 3} hours since your last pumping record${childName ? ` for ${childName}` : ""}.`,
+          ),
           url,
-        };
+        });
       }
     } else if (setting.kind === "medicine") {
-      const dueEntry = recentEntries.find((entry) => {
-        if (entry.type !== "medicine") return false;
+      for (const entry of recentEntries) {
+        if (entry.type !== "medicine") continue;
         const nextDose = parseDetails(entry.details).nextDoseInHours;
-        return typeof nextDose === "number" && isDueWindow(Date.parse(entry.startedAt) + nextDose * hour, nowMs);
-      });
-      if (dueEntry) {
-        candidate = {
-          kind: "medicine",
-          refId: dueEntry.id,
-          title: "FamilyCradle",
-          body: detail("Periksa jadwal obat yang sudah dicatat keluarga.", "Check the medicine schedule recorded by your family."),
-          url,
-        };
+        if (
+          typeof nextDose === "number" &&
+          isDueWindow(Date.parse(entry.startedAt) + nextDose * hour, nowMs)
+        ) {
+          candidates.push({
+            kind: "medicine",
+            refId: entry.id,
+            title: "FamilyCradle",
+            body: detail(
+              "Periksa jadwal obat yang sudah dicatat keluarga.",
+              "Check the medicine schedule recorded by your family.",
+            ),
+            url,
+          });
+        }
       }
     } else if (setting.kind === "vaccine") {
       const vaccines = await db
@@ -215,107 +279,142 @@ export async function dispatchReminders(
             eq(childVaccine.childId, setting.childId),
             isNull(childVaccine.deletedAt),
             isNull(childVaccine.givenDate),
+            isNull(childVaccine.statusOverride),
           ),
         )
         .orderBy(childVaccine.dueDate);
-      const due = vaccines.find((vaccine) => {
-        const days = Math.round((Date.parse(`${vaccine.dueDate}T00:00:00Z`) - Date.parse(`${when.date}T00:00:00Z`)) / 86_400_000);
+      for (const vaccine of vaccines) {
+        if (
+          vaccine.category === "optional_endemic" &&
+          !vaccine.followOptional
+        ) {
+          continue;
+        }
+        const days = Math.round(
+          (Date.parse(`${vaccine.dueDate}T00:00:00Z`) -
+            Date.parse(`${when.date}T00:00:00Z`)) /
+            86_400_000,
+        );
         const dueDay = days === 0 || days === 3;
         const late = when.date > vaccine.windowEndDate;
-        return late || dueDay;
-      });
-      if (due) {
-        const late = when.date > due.windowEndDate;
-        candidate = {
-          kind: "vaccine",
-          refId: `${due.id}:${late ? "late" : when.date === due.dueDate ? "due" : "3day"}`,
-          title: "FamilyCradle",
-          body: locale === "id"
-            ? `${due.doseLabelId}${late ? " tercatat terlambat" : ` dijadwalkan ${due.dueDate}`}. Periksa jadwal bersama tenaga kesehatan.`
-            : `${due.doseLabelEn}${late ? " is marked late" : ` is scheduled for ${due.dueDate}`}. Check the schedule with your health professional.`,
-          url,
-        };
+        if (late || dueDay) {
+          candidates.push({
+            kind: "vaccine",
+            refId: `${vaccine.id}:${late ? "late" : when.date === vaccine.dueDate ? "due" : "3day"}`,
+            title: "FamilyCradle",
+            body:
+              locale === "id"
+                ? `${vaccine.doseLabelId}${late ? " tercatat terlambat" : ` dijadwalkan ${vaccine.dueDate}`}. Periksa jadwal bersama tenaga kesehatan.`
+                : `${vaccine.doseLabelEn}${late ? " is marked late" : ` is scheduled for ${vaccine.dueDate}`}. Check the schedule with your health professional.`,
+            url,
+          });
+        }
       }
     } else if (setting.kind === "timer") {
-      const timer = recentEntries.find((entry) => {
-        if (!["running", "paused"].includes(entry.status)) return false;
+      const allTimerEntries = [...recentEntries, ...familyPumpingEntries];
+      for (const entry of allTimerEntries) {
+        if (!["running", "paused"].includes(entry.status)) continue;
         const age = nowMs - Date.parse(entry.startedAt);
-        return (
+        if (
           (entry.type === "sleep" && age >= 14 * hour) ||
           (entry.type === "breastfeed" && age >= 90 * minute) ||
           (entry.type === "pumping" && age >= hour)
-        );
-      });
-      if (timer) {
-        candidate = {
-          kind: "timer",
-          refId: timer.id,
-          title: "FamilyCradle",
-          body: detail("Sebuah timer masih berjalan. Periksa jurnal keluarga.", "A timer is still running. Check the family journal."),
-          url,
-        };
-      }
-    }
-
-    if (!candidate) continue;
-    const [claimed] = await db
-      .insert(notificationLog)
-      .values({
-        id: createUuidV7(),
-        userId: setting.userId,
-        kind: candidate.kind,
-        refId: candidate.refId,
-        sentAt: now.toISOString(),
-      })
-      .onConflictDoNothing({
-        target: [notificationLog.userId, notificationLog.kind, notificationLog.refId],
-      })
-      .returning({ id: notificationLog.id });
-    if (!claimed) continue;
-
-    const payload = JSON.stringify({
-      title: candidate.title,
-      body: setting.hideDetails
-        ? detail("Ada pengingat baru di FamilyCradle.", "You have a new FamilyCradle reminder.")
-        : candidate.body,
-      url: candidate.url,
-      tag: `${candidate.kind}:${candidate.refId}`,
-    });
-    let delivered = false;
-    for (const subscription of subscriptions) {
-      if (!validEndpoint(subscription.endpoint)) {
-        await db.delete(pushSubscription).where(eq(pushSubscription.id, subscription.id));
-        continue;
-      }
-      try {
-        await webPush.sendNotification(
-          {
-            endpoint: subscription.endpoint,
-            keys: { p256dh: subscription.p256dh, auth: subscription.auth },
-          },
-          payload,
-          { TTL: 3600 },
-        );
-        delivered = true;
-        await db.update(pushSubscription).set({ failureCount: 0, lastUsedAt: now.toISOString() }).where(eq(pushSubscription.id, subscription.id));
-        sent += 1;
-      } catch (caught) {
-        const statusCode = typeof caught === "object" && caught !== null && "statusCode" in caught ? caught.statusCode : null;
-        if (statusCode === 404 || statusCode === 410) {
-          await db.delete(pushSubscription).where(eq(pushSubscription.id, subscription.id));
-        } else {
-          await db
-            .update(pushSubscription)
-            .set({
-              failureCount: sql`${pushSubscription.failureCount} + 1`,
-              disabledAt: sql`CASE WHEN ${pushSubscription.failureCount} + 1 >= 5 THEN ${now.toISOString()} ELSE ${pushSubscription.disabledAt} END`,
-            })
-            .where(eq(pushSubscription.id, subscription.id));
+        ) {
+          candidates.push({
+            kind: "timer",
+            refId: entry.id,
+            title: "FamilyCradle",
+            body: detail(
+              "Sebuah timer masih berjalan. Periksa jurnal keluarga.",
+              "A timer is still running. Check the family journal.",
+            ),
+            url,
+          });
         }
       }
     }
-    if (!delivered) {
-      await db.delete(notificationLog).where(eq(notificationLog.id, claimed.id));
+
+    for (const candidate of candidates) {
+      const [claimed] = await db
+        .insert(notificationLog)
+        .values({
+          id: createUuidV7(),
+          userId: setting.userId,
+          kind: candidate.kind,
+          refId: candidate.refId,
+          sentAt: now.toISOString(),
+        })
+        .onConflictDoNothing({
+          target: [
+            notificationLog.userId,
+            notificationLog.kind,
+            notificationLog.refId,
+          ],
+        })
+        .returning({ id: notificationLog.id });
+      if (!claimed) continue;
+
+      const payload = JSON.stringify({
+        title: candidate.title,
+        body: setting.hideDetails
+          ? detail(
+              "Ada pengingat baru di FamilyCradle.",
+              "You have a new FamilyCradle reminder.",
+            )
+          : candidate.body,
+        url: candidate.url,
+        tag: `${candidate.kind}:${candidate.refId}`,
+      });
+      let delivered = false;
+      for (const subscription of subscriptions) {
+        if (!isAllowedPushEndpoint(subscription.endpoint)) {
+          await db
+            .delete(pushSubscription)
+            .where(eq(pushSubscription.id, subscription.id));
+          continue;
+        }
+        try {
+          await webPush.sendNotification(
+            {
+              endpoint: subscription.endpoint,
+              keys: { p256dh: subscription.p256dh, auth: subscription.auth },
+            },
+            payload,
+            { TTL: 3600 },
+          );
+          delivered = true;
+          await db
+            .update(pushSubscription)
+            .set({ failureCount: 0, lastUsedAt: now.toISOString() })
+            .where(eq(pushSubscription.id, subscription.id));
+          sent += 1;
+        } catch (caught) {
+          const statusCode =
+            typeof caught === "object" &&
+            caught !== null &&
+            "statusCode" in caught
+              ? caught.statusCode
+              : null;
+          if (statusCode === 404 || statusCode === 410) {
+            await db
+              .delete(pushSubscription)
+              .where(eq(pushSubscription.id, subscription.id));
+          } else {
+            await db
+              .update(pushSubscription)
+              .set({
+                failureCount: sql`${pushSubscription.failureCount} + 1`,
+                disabledAt: sql`CASE WHEN ${pushSubscription.failureCount} + 1 >= 5 THEN ${now.toISOString()} ELSE ${pushSubscription.disabledAt} END`,
+              })
+              .where(eq(pushSubscription.id, subscription.id));
+          }
+        }
+      }
+      if (!delivered) {
+        await db
+          .delete(notificationLog)
+          .where(eq(notificationLog.id, claimed.id));
+      }
     }
   }
   return { status: "ok", sent, skipped };

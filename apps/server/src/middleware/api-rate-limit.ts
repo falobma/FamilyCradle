@@ -9,19 +9,18 @@ const WINDOW_MS = 5 * 60 * 1000;
 const MAX_REQUESTS = 300;
 
 export function apiRateLimitMiddleware(db: Database): RequestHandler {
-  return async (_request, response, next) => {
+  return async (request, response, next) => {
     const session = response.locals.session as
-      | { user?: { id?: unknown } }
-      | undefined;
+      { user?: { id?: unknown } } | undefined;
     const userId = session?.user?.id;
-    if (typeof userId !== "string") {
-      next();
-      return;
-    }
+    const scope =
+      typeof userId === "string"
+        ? `user:${userId}`
+        : `ip:${request.ip ?? request.socket.remoteAddress ?? "unknown"}`;
 
     const now = Date.now();
     const resetBefore = now - WINDOW_MS;
-    const key = createHash("sha256").update(userId).digest("hex");
+    const key = createHash("sha256").update(scope).digest("hex");
     try {
       const [record] = await db
         .insert(apiRateLimit)
@@ -33,12 +32,17 @@ export function apiRateLimitMiddleware(db: Database): RequestHandler {
             windowStartedAt: sql`CASE WHEN ${apiRateLimit.windowStartedAt} <= ${resetBefore} THEN ${now} ELSE ${apiRateLimit.windowStartedAt} END`,
           },
         })
-        .returning({ count: apiRateLimit.count, startedAt: apiRateLimit.windowStartedAt });
+        .returning({
+          count: apiRateLimit.count,
+          startedAt: apiRateLimit.windowStartedAt,
+        });
 
       if (!record || record.count > MAX_REQUESTS) {
         const retryAfter = Math.max(
           1,
-          Math.ceil((record ? record.startedAt + WINDOW_MS - now : WINDOW_MS) / 1000),
+          Math.ceil(
+            (record ? record.startedAt + WINDOW_MS - now : WINDOW_MS) / 1000,
+          ),
         );
         response.setHeader("Retry-After", String(retryAfter));
         response.status(429).json({

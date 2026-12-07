@@ -358,6 +358,11 @@ export function createAuth(
 
         if (context.path === "/sign-in/email") {
           await enforceEmailRateLimit(
+            `sign-in-ip:${ipAddress ?? "unknown"}`,
+            60,
+            15 * 60,
+          );
+          await enforceEmailRateLimit(
             `sign-in:${ipAddress ?? "unknown"}:${email}`,
             15,
             15 * 60,
@@ -369,6 +374,11 @@ export function createAuth(
           context.path === "/send-verification-email"
             ? "verification-email"
             : "password-reset";
+        await enforceEmailRateLimit(
+          `email-action-ip:${ipAddress ?? "unknown"}`,
+          20,
+          60 * 60,
+        );
         await enforceEmailRateLimit(
           `${scope}:${email || ipAddress || "unknown"}`,
           3,

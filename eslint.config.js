@@ -19,4 +19,8 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
     },
   },
+  {
+    files: ["apps/web/public/push-sw.js"],
+    languageOptions: { globals: globals.serviceworker },
+  },
 );

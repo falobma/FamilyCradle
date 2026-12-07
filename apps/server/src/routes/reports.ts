@@ -1,10 +1,12 @@
+import { createHash } from "node:crypto";
 import PDFDocument from "pdfkit";
-import { and, eq, gte, isNull, lt, lte } from "drizzle-orm";
+import { and, eq, gte, isNull, lt, lte, sql } from "drizzle-orm";
 import { Router } from "express";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import type { createDatabase } from "../db/client.js";
 import {
+  apiRateLimit,
   child,
   childVaccine,
   family,
@@ -13,6 +15,7 @@ import {
   logEntry,
   userProfile,
 } from "../db/schema.js";
+import { familyDate } from "../health/rules.js";
 
 type Database = ReturnType<typeof createDatabase>["db"];
 const ReportSchema = z.strictObject({
@@ -21,22 +24,66 @@ const ReportSchema = z.strictObject({
   language: z.enum(["id", "en"]).default("id"),
   note: z.string().trim().max(1000).optional(),
   sections: z
-    .array(z.enum(["feeding", "sleep", "diaper", "medicine", "growth", "vaccines"]))
+    .array(
+      z.enum(["feeding", "sleep", "diaper", "medicine", "growth", "vaccines"]),
+    )
     .max(6)
     .default(["feeding", "sleep", "diaper", "medicine", "growth", "vaccines"]),
 });
 
 function userId(response: Response) {
   const session = response.locals.session as
-    | { user?: { id?: unknown } }
-    | undefined;
+    { user?: { id?: unknown } } | undefined;
   return typeof session?.user?.id === "string" ? session.user.id : null;
 }
 
-function sendError(response: Response, status: number, message: string) {
+const DAILY_PDF_LIMIT = 10;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function sendError(
+  response: Response,
+  status: number,
+  message: string,
+  code?: string,
+) {
   response.status(status).json({
-    error: { code: status === 404 ? "NOT_FOUND" : "VALIDATION_ERROR", message },
+    error: {
+      code:
+        code ??
+        (status === 401
+          ? "UNAUTHENTICATED"
+          : status === 404
+            ? "NOT_FOUND"
+            : status === 429
+              ? "RATE_LIMITED"
+              : "VALIDATION_ERROR"),
+      message,
+    },
   });
+}
+
+async function reserveDailyPdfQuota(
+  db: Database,
+  familyId: string,
+  familyDay: string,
+) {
+  const now = Date.now();
+  const resetBefore = now - DAY_MS;
+  const key = createHash("sha256")
+    .update(`pdf:${familyId}:${familyDay}`)
+    .digest("hex");
+  const [record] = await db
+    .insert(apiRateLimit)
+    .values({ key, count: 1, windowStartedAt: now })
+    .onConflictDoUpdate({
+      target: apiRateLimit.key,
+      set: {
+        count: sql`CASE WHEN ${apiRateLimit.windowStartedAt} <= ${resetBefore} THEN 1 ELSE ${apiRateLimit.count} + 1 END`,
+        windowStartedAt: sql`CASE WHEN ${apiRateLimit.windowStartedAt} <= ${resetBefore} THEN ${now} ELSE ${apiRateLimit.windowStartedAt} END`,
+      },
+    })
+    .returning({ count: apiRateLimit.count });
+  return Boolean(record && record.count <= DAILY_PDF_LIMIT);
 }
 
 function localMidnightUtc(date: string, timezone: string) {
@@ -70,7 +117,10 @@ function valueLabel(language: "id" | "en", id: string, en: string) {
   return language === "id" ? id : en;
 }
 
-function entryDescription(entry: typeof logEntry.$inferSelect, language: "id" | "en") {
+function entryDescription(
+  entry: typeof logEntry.$inferSelect,
+  language: "id" | "en",
+) {
   let details: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(entry.details);
@@ -82,13 +132,18 @@ function entryDescription(entry: typeof logEntry.$inferSelect, language: "id" | 
   }
   if (entry.type === "bottle")
     return `${entry.amountMl ?? 0} ml ${String(details.milkType ?? "")}`;
-  if (entry.type === "breastfeed") return valueLabel(language, "Menyusui langsung", "Breastfeeding");
-  if (entry.type === "sleep") return `${valueLabel(language, "Tidur", "Sleep")} ${String(details.category ?? "")}`;
-  if (entry.type === "diaper") return `${valueLabel(language, "Popok", "Diaper")} ${String(details.kind ?? "")}`;
+  if (entry.type === "breastfeed")
+    return valueLabel(language, "Menyusui langsung", "Breastfeeding");
+  if (entry.type === "sleep")
+    return `${valueLabel(language, "Tidur", "Sleep")} ${String(details.category ?? "")}`;
+  if (entry.type === "diaper")
+    return `${valueLabel(language, "Popok", "Diaper")} ${String(details.kind ?? "")}`;
   if (entry.type === "medicine")
     return `${valueLabel(language, "Obat", "Medicine")}: ${String(details.name ?? "")} · ${String(details.dose ?? "")} ${String(details.unit ?? "")}`;
-  if (entry.type === "mpasi") return `${valueLabel(language, "MPASI", "Food")} ${String(details.mealType ?? "")}`;
-  if (entry.type === "pumping") return `${valueLabel(language, "Pumping", "Pumping")}: ${entry.amountMl ?? 0} ml`;
+  if (entry.type === "mpasi")
+    return `${valueLabel(language, "MPASI", "Food")} ${String(details.mealType ?? "")}`;
+  if (entry.type === "pumping")
+    return `${valueLabel(language, "Pumping", "Pumping")}: ${entry.amountMl ?? 0} ml`;
   return entry.type;
 }
 
@@ -111,7 +166,11 @@ export function createReportRouter(db: Database) {
           return;
         }
         const { from, to, language, note, sections } = parsed.data;
-        if (from > to || Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 90 * 86_400_000) {
+        if (
+          from > to ||
+          Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) >
+            90 * 86_400_000
+        ) {
           sendError(response, 400, "Choose a period of up to 90 days.");
           return;
         }
@@ -138,6 +197,20 @@ export function createReportRouter(db: Database) {
           .get();
         if (!access) {
           sendError(response, 404, "Child not found.");
+          return;
+        }
+
+        const familyToday = familyDate(
+          new Date().toISOString(),
+          access.family.timezone,
+        );
+        if (!(await reserveDailyPdfQuota(db, access.family.id, familyToday))) {
+          sendError(
+            response,
+            429,
+            "Daily PDF report limit (10 per family) reached.",
+            "RATE_LIMITED",
+          );
           return;
         }
 
@@ -205,84 +278,157 @@ export function createReportRouter(db: Database) {
           'attachment; filename="FamilyCradle-doctor-summary.pdf"',
         );
         response.setHeader("Cache-Control", "private, no-store");
-        const document = new PDFDocument({ size: "A4", margin: 48, bufferPages: true });
+        const document = new PDFDocument({
+          size: "A4",
+          margin: 48,
+          bufferPages: true,
+        });
+        document.on("error", (pdfError) => {
+          if (!response.headersSent) next(pdfError);
+          else response.destroy(pdfError);
+        });
         document.pipe(response);
-        const title = valueLabel(language, "Ringkasan untuk dokter", "Doctor visit summary");
+        const title = valueLabel(
+          language,
+          "Ringkasan untuk dokter",
+          "Doctor visit summary",
+        );
         const label = (id: string, en: string) => valueLabel(language, id, en);
+        const formatDateTime = (iso: string) =>
+          new Date(iso).toLocaleString(language === "id" ? "id-ID" : "en-US", {
+            timeZone: access.family.timezone,
+            hour12: false,
+          });
+        const formatTime = (iso: string) =>
+          new Date(iso).toLocaleTimeString(
+            language === "id" ? "id-ID" : "en-US",
+            {
+              timeZone: access.family.timezone,
+              hour12: false,
+            },
+          );
         document.fontSize(20).fillColor("#6e4c34").text("FamilyCradle");
         document.moveDown(0.3).fontSize(16).fillColor("#33241a").text(title);
         document.moveDown(0.4).fontSize(11);
         document.text(`${label("Anak", "Child")}: ${access.child.name}`);
         document.text(`${label("Periode", "Period")}: ${from} – ${to}`);
-        document.text(`${label("Dibuat", "Prepared")}: ${new Date().toLocaleString(language === "id" ? "id-ID" : "en-US", { timeZone: access.family.timezone })}`);
-        document.text(`${label("Dibuat oleh", "Prepared by")}: ${creator?.displayName ?? "Former member"}`);
+        document.text(
+          `${label("Dibuat", "Prepared")}: ${formatDateTime(new Date().toISOString())}`,
+        );
+        document.text(
+          `${label("Dibuat oleh", "Prepared by")}: ${creator?.displayName ?? "Former member"}`,
+        );
         if (note) {
           document.moveDown(0.5).fontSize(11).fillColor("#33241a");
-          document.text(`${label("Catatan untuk dokter", "Note for clinician")}: ${note}`);
+          document.text(
+            `${label("Catatan untuk dokter", "Note for clinician")}: ${note}`,
+          );
         }
         document.moveDown(0.8);
 
         const writeSection = (heading: string, rows: string[]) => {
           document.fontSize(13).fillColor("#6e4c34").text(heading);
           document.moveDown(0.2).fontSize(9).fillColor("#33241a");
-          if (rows.length === 0) document.text(label("Tidak ada catatan pada periode ini.", "No records for this period."));
+          if (rows.length === 0)
+            document.text(
+              label(
+                "Tidak ada catatan pada periode ini.",
+                "No records for this period.",
+              ),
+            );
           for (const row of rows) document.text(row, { lineGap: 3 });
           document.moveDown(0.65);
         };
 
         if (sections.includes("feeding")) {
           const rows = entries
-            .filter((entry) => ["bottle", "breastfeed", "pumping", "mpasi"].includes(entry.type))
-            .map((entry) => `${new Date(entry.startedAt).toLocaleString(language === "id" ? "id-ID" : "en-US", { timeZone: access.family.timezone })} · ${entryDescription(entry, language)}`);
+            .filter((entry) =>
+              ["bottle", "breastfeed", "pumping", "mpasi"].includes(entry.type),
+            )
+            .map(
+              (entry) =>
+                `${formatDateTime(entry.startedAt)} · ${entryDescription(entry, language)}`,
+            );
           writeSection(label("Makan dan menyusu", "Feeding"), rows);
         }
         if (sections.includes("sleep")) {
           const rows = entries
             .filter((entry) => entry.type === "sleep")
-            .map((entry) => `${new Date(entry.startedAt).toLocaleString(language === "id" ? "id-ID" : "en-US", { timeZone: access.family.timezone })} · ${entryDescription(entry, language)}${entry.endedAt ? ` · ${label("Selesai", "Ended")}: ${new Date(entry.endedAt).toLocaleTimeString(language === "id" ? "id-ID" : "en-US", { timeZone: access.family.timezone })}` : ` · ${label("Masih berlangsung", "Ongoing")}`}`);
+            .map(
+              (entry) =>
+                `${formatDateTime(entry.startedAt)} · ${entryDescription(entry, language)}${entry.endedAt ? ` · ${label("Selesai", "Ended")}: ${formatTime(entry.endedAt)}` : ` · ${label("Masih berlangsung", "Ongoing")}`}`,
+            );
           writeSection(label("Tidur", "Sleep"), rows);
         }
         if (sections.includes("diaper")) {
           const rows = entries
             .filter((entry) => entry.type === "diaper")
-            .map((entry) => `${new Date(entry.startedAt).toLocaleString(language === "id" ? "id-ID" : "en-US", { timeZone: access.family.timezone })} · ${entryDescription(entry, language)}`);
+            .map(
+              (entry) =>
+                `${formatDateTime(entry.startedAt)} · ${entryDescription(entry, language)}`,
+            );
           writeSection(label("Popok", "Diapers"), rows);
         }
         if (sections.includes("medicine")) {
           const rows = entries
             .filter((entry) => entry.type === "medicine")
-            .map((entry) => `${new Date(entry.startedAt).toLocaleString(language === "id" ? "id-ID" : "en-US", { timeZone: access.family.timezone })} · ${entryDescription(entry, language)}`);
-          writeSection(label("Riwayat obat yang dicatat", "Recorded medicine history"), rows);
+            .map(
+              (entry) =>
+                `${formatDateTime(entry.startedAt)} · ${entryDescription(entry, language)}`,
+            );
+          writeSection(
+            label("Riwayat obat yang dicatat", "Recorded medicine history"),
+            rows,
+          );
         }
         if (sections.includes("growth")) {
-          const rows = measurements.map((measurement) =>
-            `${measurement.measuredAt} · ${[
-              measurement.weightG !== null ? `${label("Berat", "Weight")}: ${(measurement.weightG / 1000).toFixed(2)} kg` : "",
-              measurement.lengthMm !== null ? `${label("Panjang/tinggi", "Length/height")}: ${(measurement.lengthMm / 10).toFixed(1)} cm` : "",
-              measurement.headCircMm !== null ? `${label("Lingkar kepala", "Head circumference")}: ${(measurement.headCircMm / 10).toFixed(1)} cm` : "",
-            ].filter(Boolean).join(" · ")}`,
+          const rows = measurements.map(
+            (measurement) =>
+              `${measurement.measuredAt} · ${[
+                measurement.weightG !== null
+                  ? `${label("Berat", "Weight")}: ${(measurement.weightG / 1000).toFixed(2)} kg`
+                  : "",
+                measurement.lengthMm !== null
+                  ? `${label("Panjang/tinggi", "Length/height")}: ${(measurement.lengthMm / 10).toFixed(1)} cm`
+                  : "",
+                measurement.headCircMm !== null
+                  ? `${label("Lingkar kepala", "Head circumference")}: ${(measurement.headCircMm / 10).toFixed(1)} cm`
+                  : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}`,
           );
-          writeSection(label("Pengukuran pertumbuhan", "Growth measurements"), rows);
+          writeSection(
+            label("Pengukuran pertumbuhan", "Growth measurements"),
+            rows,
+          );
         }
         if (sections.includes("vaccines")) {
-          const rows = vaccines.map((vaccine) =>
-            `${vaccine.dueDate} · ${language === "id" ? vaccine.doseLabelId : vaccine.doseLabelEn} · ${vaccine.givenDate ? `${label("diberikan", "given")}: ${vaccine.givenDate}` : label("belum dicatat diberikan", "not recorded as given")}`,
+          const rows = vaccines.map(
+            (vaccine) =>
+              `${vaccine.dueDate} · ${language === "id" ? vaccine.doseLabelId : vaccine.doseLabelEn} · ${vaccine.givenDate ? `${label("diberikan", "given")}: ${vaccine.givenDate}` : label("belum dicatat diberikan", "not recorded as given")}`,
           );
           writeSection(label("Imunisasi", "Vaccines"), rows);
         }
-        document.fontSize(8).fillColor("#6e4c34").text(
-          label("Ringkasan catatan keluarga. Bukan diagnosis atau pengganti nasihat klinis.", "Family record summary. Not a diagnosis or a substitute for clinical advice."),
-          { align: "left" },
-        );
+        document
+          .fontSize(8)
+          .fillColor("#6e4c34")
+          .text(
+            label(
+              "Ringkasan catatan keluarga. Bukan diagnosis atau pengganti nasihat klinis.",
+              "Family record summary. Not a diagnosis or a substitute for clinical advice.",
+            ),
+            { align: "left" },
+          );
         const pages = document.bufferedPageRange();
         for (let index = 0; index < pages.count; index += 1) {
           document.switchToPage(index);
-          document.fontSize(8).fillColor("#806b5b").text(
-            `${label("Halaman", "Page")} ${index + 1}`,
-            48,
-            800,
-            { lineBreak: false },
-          );
+          document
+            .fontSize(8)
+            .fillColor("#806b5b")
+            .text(`${label("Halaman", "Page")} ${index + 1}`, 48, 800, {
+              lineBreak: false,
+            });
         }
         document.end();
       } catch (error) {

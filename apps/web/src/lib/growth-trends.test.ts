@@ -4,23 +4,38 @@ import {
   growthChartData,
   growthChartDomain,
   growthSeries,
+  growthYDomain,
   measurementAge,
   targetRanges,
+  withNormalBand,
 } from "./growth-trends";
 import { indonesianReference } from "./indonesian-growth-reference";
 
 describe("growthSeries", () => {
   it("starts at the first user measurement and extends 60 days after the latest", () => {
     const domain = growthChartDomain([
-      { id: "birth", date: "2026-01-01", time: Date.UTC(2026, 0, 1), value: 49 },
-      { id: "first", date: "2026-08-11", time: Date.UTC(2026, 7, 11), value: 68 },
-      { id: "latest", date: "2026-10-11", time: Date.UTC(2026, 9, 11), value: 72 },
+      {
+        id: "birth",
+        date: "2026-01-01",
+        time: Date.UTC(2026, 0, 1),
+        value: 49,
+      },
+      {
+        id: "first",
+        date: "2026-08-11",
+        time: Date.UTC(2026, 7, 11),
+        value: 68,
+      },
+      {
+        id: "latest",
+        date: "2026-10-11",
+        time: Date.UTC(2026, 9, 11),
+        value: 72,
+      },
     ]);
     expect(domain).not.toBeNull();
     expect(domain!.minTime).toBe(Date.UTC(2026, 7, 11));
-    expect(domain!.maxTime).toBe(
-      Date.UTC(2026, 9, 11) + 60 * 86_400_000,
-    );
+    expect(domain!.maxTime).toBe(Date.UTC(2026, 9, 11) + 60 * 86_400_000);
   });
 
   it("calculates chronological age at each date, including month ends and leap days", () => {
@@ -114,10 +129,38 @@ describe("growthSeries", () => {
         { id: "separate", date: "2026-02-02", time: 1.5, min: 3, max: 5 },
       ];
       expect(growthChartData(points, targets, reference)).toEqual([
-        { time: 0, value: 3, pMinus2: 2, p50: 3.4, pPlus2: 4, photoIds: ["same-day"] },
-        { time: 0, value: 3.1, pMinus2: null, p50: null, pPlus2: null, photoIds: ["same-day"] },
-        { time: 1, value: 4, pMinus2: null, p50: null, pPlus2: null, photoIds: ["later"] },
-        { time: 1.5, value: null, pMinus2: null, p50: null, pPlus2: null, photoIds: [] },
+        {
+          time: 0,
+          value: 3,
+          pMinus2: 2,
+          p50: 3.4,
+          pPlus2: 4,
+          photoIds: ["same-day"],
+        },
+        {
+          time: 0,
+          value: 3.1,
+          pMinus2: null,
+          p50: null,
+          pPlus2: null,
+          photoIds: ["same-day"],
+        },
+        {
+          time: 1,
+          value: 4,
+          pMinus2: null,
+          p50: null,
+          pPlus2: null,
+          photoIds: ["later"],
+        },
+        {
+          time: 1.5,
+          value: null,
+          pMinus2: null,
+          p50: null,
+          pPlus2: null,
+          photoIds: [],
+        },
         { time: 2, value: null, pMinus2: 5, p50: 6, pPlus2: 7, photoIds: [] },
       ]);
     });
@@ -186,5 +229,30 @@ describe("growthSeries", () => {
     );
     expect(result.weight.map((point) => point.id)).toEqual(["birth"]);
     expect(result.length.map((point) => point.id)).toEqual(["x"]);
+  });
+
+  it("zooms Y-axis domain cleanly around visible values and builds normalBand tuples", () => {
+    const rows = withNormalBand([
+      { time: 1, value: 65, pMinus2: 61, p50: 66, pPlus2: 71 },
+      { time: 2, value: 67, pMinus2: null, p50: null, pPlus2: null },
+    ]);
+    expect(rows[0]?.normalBand).toEqual([61, 71]);
+    expect(rows[1]?.normalBand).toBeNull();
+
+    const cmDomain = growthYDomain(rows, "cm");
+    expect(cmDomain[0]).toBeGreaterThan(50);
+    expect(cmDomain[0]).toBeLessThan(61);
+    expect(cmDomain[1]).toBeGreaterThan(71);
+
+    const kgDomain = growthYDomain(
+      [{ value: 3.2, pMinus2: 2.5, p50: 3.3, pPlus2: 4.4 }],
+      "kg",
+    );
+    expect(kgDomain[0]).toBeGreaterThanOrEqual(0);
+    expect(kgDomain[0]).toBeLessThan(2.5);
+    expect(kgDomain[1]).toBeGreaterThan(4.4);
+
+    expect(growthYDomain([], "kg")).toEqual([0, 10]);
+    expect(growthYDomain([], "cm")).toEqual([0, 80]);
   });
 });

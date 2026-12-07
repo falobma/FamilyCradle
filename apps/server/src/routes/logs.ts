@@ -2,6 +2,7 @@ import {
   CreateMpasiFoodSchema,
   CreateLogEntrySchema,
   LogEntryDetailsSchemas,
+  StopTimerSchema,
   UpdateLogEntrySchema,
   UpdateMpasiFoodSchema,
   UuidSchema,
@@ -35,6 +36,7 @@ import {
   userProfile,
 } from "../db/schema.js";
 import { createUuidV5, createUuidV7 } from "../ids.js";
+import { familyDate } from "../health/rules.js";
 
 type Db = ReturnType<typeof createDatabase>["db"];
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -53,7 +55,7 @@ function param(req: Request, key: string) {
 }
 async function membership(db: Db, fid: string, userId: string) {
   return db
-    .select({ role: familyMember.role })
+    .select({ role: familyMember.role, timezone: family.timezone })
     .from(familyMember)
     .innerJoin(family, eq(family.id, familyMember.familyId))
     .where(
@@ -191,11 +193,10 @@ export function createLogRouter(db: Db) {
           "UNAUTHENTICATED",
           "Authentication required.",
         );
-      if (
-        !UuidSchema.safeParse(fid).success ||
-        !(await membership(db, fid, userId))
-      )
-        return void err(res, 404, "NOT_FOUND", "Family not found.");
+      const member = UuidSchema.safeParse(fid).success
+        ? await membership(db, fid, userId)
+        : null;
+      if (!member) return void err(res, 404, "NOT_FOUND", "Family not found.");
       const body = z
         .strictObject({
           ids: z
@@ -269,11 +270,10 @@ export function createLogRouter(db: Db) {
           "UNAUTHENTICATED",
           "Authentication required.",
         );
-      if (
-        !UuidSchema.safeParse(fid).success ||
-        !(await membership(db, fid, userId))
-      )
-        return void err(res, 404, "NOT_FOUND", "Family not found.");
+      const member = UuidSchema.safeParse(fid).success
+        ? await membership(db, fid, userId)
+        : null;
+      if (!member) return void err(res, 404, "NOT_FOUND", "Family not found.");
 
       const now = new Date();
       const overdue = await db
@@ -552,11 +552,10 @@ export function createLogRouter(db: Db) {
           "UNAUTHENTICATED",
           "Authentication required.",
         );
-      if (
-        !UuidSchema.safeParse(fid).success ||
-        !(await membership(db, fid, userId))
-      )
-        return void err(res, 404, "NOT_FOUND", "Family not found.");
+      const member = UuidSchema.safeParse(fid).success
+        ? await membership(db, fid, userId)
+        : null;
+      if (!member) return void err(res, 404, "NOT_FOUND", "Family not found.");
       const rows = await db
         .select()
         .from(logEntry)
@@ -606,11 +605,10 @@ export function createLogRouter(db: Db) {
           "UNAUTHENTICATED",
           "Authentication required.",
         );
-      if (
-        !UuidSchema.safeParse(fid).success ||
-        !(await membership(db, fid, userId))
-      )
-        return void err(res, 404, "NOT_FOUND", "Family not found.");
+      const member = UuidSchema.safeParse(fid).success
+        ? await membership(db, fid, userId)
+        : null;
+      if (!member) return void err(res, 404, "NOT_FOUND", "Family not found.");
       const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60_000).toISOString();
       const rows = await db
         .select()
@@ -771,11 +769,10 @@ export function createLogRouter(db: Db) {
           "UNAUTHENTICATED",
           "Authentication required.",
         );
-      if (
-        !UuidSchema.safeParse(fid).success ||
-        !(await membership(db, fid, userId))
-      )
-        return void err(res, 404, "NOT_FOUND", "Family not found.");
+      const member = UuidSchema.safeParse(fid).success
+        ? await membership(db, fid, userId)
+        : null;
+      if (!member) return void err(res, 404, "NOT_FOUND", "Family not found.");
       const parsed = CreateLogEntrySchema.safeParse(req.body);
       if (!parsed.success)
         return void err(
@@ -838,7 +835,7 @@ export function createLogRouter(db: Db) {
           )
           .get();
         if (!target) return void err(res, 404, "NOT_FOUND", "Child not found.");
-        if (startedAt.slice(0, 10) < target.dateOfBirth)
+        if (familyDate(startedAt, member.timezone) < target.dateOfBirth)
           return void err(
             res,
             400,
@@ -988,9 +985,11 @@ export function createLogRouter(db: Db) {
             }
             const durationSec =
               input.type === "breastfeed" &&
-              "leftSec" in input.details &&
-              input.details.leftSec !== undefined
-                ? input.details.leftSec + (input.details.rightSec ?? 0)
+              (("leftSec" in input.details &&
+                input.details.leftSec !== undefined) ||
+                ("rightSec" in input.details &&
+                  input.details.rightSec !== undefined))
+                ? (input.details.leftSec ?? 0) + (input.details.rightSec ?? 0)
                 : end
                   ? Math.floor(
                       (new Date(end).valueOf() - started.valueOf()) / 1000,
@@ -1033,7 +1032,7 @@ export function createLogRouter(db: Db) {
               action: "create",
               changes: JSON.stringify({
                 type: input.type,
-                startedAt: input.startedAt,
+                startedAt,
                 status: row.status,
               }),
               at: nowIso,
@@ -1052,13 +1051,28 @@ export function createLogRouter(db: Db) {
       } catch (e) {
         if (e instanceof HttpError)
           return void err(res, e.status, e.code, e.message);
-        if (String(e).includes("UNIQUE"))
+        const parts = [String(e)];
+        let currentCause: unknown = e instanceof Error ? e.cause : undefined;
+        for (let depth = 0; depth < 3 && currentCause; depth += 1) {
+          parts.push(String(currentCause));
+          currentCause =
+            currentCause instanceof Error ? currentCause.cause : undefined;
+        }
+        const errorMessage = parts.join(" ");
+        if (errorMessage.includes("UNIQUE")) {
+          const isTimerConflict =
+            running ||
+            errorMessage.includes("log_entry_one_running_child_timer") ||
+            errorMessage.includes("log_entry_one_running_pump_per_user");
           return void err(
             res,
             409,
             "CONFLICT",
-            "A timer of this type is already running.",
+            isTimerConflict
+              ? "A timer of this type is already running."
+              : "A log entry with this ID already exists.",
           );
+        }
         throw e;
       }
     }),
@@ -1090,7 +1104,10 @@ export function createLogRouter(db: Db) {
         .from(logEntry)
         .where(and(eq(logEntry.id, id), isNull(logEntry.deletedAt)))
         .get();
-      if (!current || !(await membership(db, current.familyId, userId)))
+      const member = current
+        ? await membership(db, current.familyId, userId)
+        : null;
+      if (!current || !member)
         return void err(res, 404, "NOT_FOUND", "Entry not found.");
       if (current.version !== body.data.version)
         return void err(
@@ -1129,7 +1146,10 @@ export function createLogRouter(db: Db) {
             ),
           )
           .get();
-        if (!ownedChild || nextStart.slice(0, 10) < ownedChild.dateOfBirth)
+        if (
+          !ownedChild ||
+          familyDate(nextStart, member.timezone) < ownedChild.dateOfBirth
+        )
           return void err(
             res,
             400,
@@ -1161,48 +1181,115 @@ export function createLogRouter(db: Db) {
           );
       }
       const now = new Date().toISOString();
-      const result = await db.transaction(async (tx) => {
-        const rev = await bump(tx, current.familyId);
-        const changes = body.data;
-        const [updated] = await tx
-          .update(logEntry)
-          .set({
-            ...(changes.startedAt !== undefined
-              ? { startedAt: changes.startedAt }
-              : {}),
-            ...(changes.endedAt !== undefined
-              ? { endedAt: changes.endedAt }
-              : {}),
-            ...(changes.amountMl !== undefined
-              ? { amountMl: changes.amountMl }
-              : {}),
-            ...(changes.details !== undefined
-              ? { details: JSON.stringify(changes.details) }
-              : {}),
-            ...(changes.note !== undefined ? { note: changes.note } : {}),
-            updatedAt: now,
-            updatedBy: userId,
-            version: sql`${logEntry.version} + 1`,
-            rev,
-          })
-          .where(
-            and(eq(logEntry.id, id), eq(logEntry.version, body.data.version)),
-          )
-          .returning();
-        if (!updated) throw new Error("Entry changed concurrently.");
-        await tx.insert(auditLog).values({
-          id: createUuidV7(),
-          familyId: current.familyId,
-          actorUserId: userId,
-          entityType: "log_entry",
-          entityId: id,
-          action: "update",
-          changes: JSON.stringify(changes),
-          at: now,
+      try {
+        const result = await db.transaction(async (tx) => {
+          const rev = await bump(tx, current.familyId);
+          const changes = body.data;
+          const nextDetails = (changes.details ??
+            JSON.parse(current.details)) as Record<string, unknown>;
+          let nextDurationSec = current.durationSec;
+          if (
+            changes.startedAt !== undefined ||
+            changes.endedAt !== undefined ||
+            changes.details !== undefined
+          ) {
+            if (
+              current.type === "breastfeed" &&
+              !Array.isArray(nextDetails.segments) &&
+              (typeof nextDetails.leftSec === "number" ||
+                typeof nextDetails.rightSec === "number")
+            ) {
+              nextDurationSec =
+                (typeof nextDetails.leftSec === "number"
+                  ? nextDetails.leftSec
+                  : 0) +
+                (typeof nextDetails.rightSec === "number"
+                  ? nextDetails.rightSec
+                  : 0);
+            } else if (nextEnd && current.status === "completed") {
+              const wall = Math.max(
+                0,
+                Math.floor(
+                  (new Date(nextEnd).valueOf() -
+                    new Date(nextStart).valueOf()) /
+                    1000,
+                ),
+              );
+              const pauses = Array.isArray(nextDetails.pauses)
+                ? (nextDetails.pauses as Array<{
+                    startedAt: string;
+                    endedAt?: string;
+                  }>)
+                : [];
+              const pausedSec = pauses.reduce((sum, pause) => {
+                if (!pause.endedAt) return sum;
+                return (
+                  sum +
+                  Math.max(
+                    0,
+                    Math.floor(
+                      (new Date(pause.endedAt).valueOf() -
+                        new Date(pause.startedAt).valueOf()) /
+                        1000,
+                    ),
+                  )
+                );
+              }, 0);
+              nextDurationSec = Math.max(0, wall - pausedSec);
+            }
+          }
+          const [updated] = await tx
+            .update(logEntry)
+            .set({
+              ...(changes.startedAt !== undefined
+                ? { startedAt: changes.startedAt }
+                : {}),
+              ...(changes.endedAt !== undefined
+                ? { endedAt: changes.endedAt }
+                : {}),
+              ...(changes.amountMl !== undefined
+                ? { amountMl: changes.amountMl }
+                : {}),
+              ...(changes.details !== undefined
+                ? { details: JSON.stringify(changes.details) }
+                : {}),
+              ...(nextDurationSec !== current.durationSec
+                ? { durationSec: nextDurationSec }
+                : {}),
+              ...(changes.note !== undefined ? { note: changes.note } : {}),
+              updatedAt: now,
+              updatedBy: userId,
+              version: sql`${logEntry.version} + 1`,
+              rev,
+            })
+            .where(
+              and(eq(logEntry.id, id), eq(logEntry.version, body.data.version)),
+            )
+            .returning();
+          if (!updated)
+            throw new HttpError(
+              409,
+              "CONFLICT",
+              "Entry changed. Refresh and try again.",
+            );
+          await tx.insert(auditLog).values({
+            id: createUuidV7(),
+            familyId: current.familyId,
+            actorUserId: userId,
+            entityType: "log_entry",
+            entityId: id,
+            action: "update",
+            changes: JSON.stringify(changes),
+            at: now,
+          });
+          return updated;
         });
-        return updated;
-      });
-      res.json({ ...result, details: JSON.parse(result.details) });
+        res.json({ ...result, details: JSON.parse(result.details) });
+      } catch (e) {
+        if (e instanceof HttpError)
+          return void err(res, e.status, e.code, e.message);
+        throw e;
+      }
     }),
   );
   router.post(
@@ -1226,13 +1313,48 @@ export function createLogRouter(db: Db) {
         return void err(res, 404, "NOT_FOUND", "Timer not found.");
       if (current.status !== "running" && current.status !== "paused")
         return void err(res, 409, "CONFLICT", "Timer is not running.");
-      const now = new Date().toISOString();
+      const stopParsed = StopTimerSchema.safeParse(req.body ?? {});
+      if (!stopParsed.success)
+        return void err(
+          res,
+          400,
+          "VALIDATION_ERROR",
+          "Invalid timer stop payload.",
+        );
+      const stopInput = stopParsed.data;
+      const effectiveEndMs = stopInput.endedAt
+        ? new Date(stopInput.endedAt).valueOf()
+        : Date.now();
+      if (
+        effectiveEndMs > Date.now() + 5 * 60_000 ||
+        effectiveEndMs < new Date(current.startedAt).valueOf()
+      )
+        return void err(res, 400, "VALIDATION_ERROR", "Stop time is invalid.");
+      const now = new Date(effectiveEndMs).toISOString();
       const durationWall = Math.max(
         0,
-        Math.floor((Date.now() - new Date(current.startedAt).valueOf()) / 1000),
+        Math.floor(
+          (effectiveEndMs - new Date(current.startedAt).valueOf()) / 1000,
+        ),
       );
       const details = JSON.parse(current.details) as Record<string, unknown>;
       let durationSec = durationWall;
+      let nextAmountMl = current.amountMl;
+      if (current.type === "pumping") {
+        if (stopInput.leftMl !== undefined) details.leftMl = stopInput.leftMl;
+        if (stopInput.rightMl !== undefined)
+          details.rightMl = stopInput.rightMl;
+        if (stopInput.amountMl !== undefined) {
+          nextAmountMl = stopInput.amountMl;
+        } else if (
+          stopInput.leftMl !== undefined ||
+          stopInput.rightMl !== undefined
+        ) {
+          nextAmountMl =
+            (typeof details.leftMl === "number" ? details.leftMl : 0) +
+            (typeof details.rightMl === "number" ? details.rightMl : 0);
+        }
+      }
       if (current.type === "breastfeed") {
         const segments = Array.isArray(details.segments)
           ? (details.segments as Array<{
@@ -1292,6 +1414,7 @@ export function createLogRouter(db: Db) {
           .set({
             status: "completed",
             endedAt: now,
+            amountMl: nextAmountMl,
             durationSec,
             details: stoppedDetails,
             updatedAt: now,
@@ -1343,31 +1466,91 @@ export function createLogRouter(db: Db) {
           return void err(res, 404, "NOT_FOUND", "Entry not found.");
         if (!(await membership(db, current.familyId, userId)))
           return void err(res, 404, "NOT_FOUND", "Entry not found.");
-        const now = new Date().toISOString();
+        const nowDate = new Date();
+        const now = nowDate.toISOString();
+        if (action === "restore") {
+          if (!current.deletedAt) {
+            return void err(res, 409, "CONFLICT", "Entry is not deleted.");
+          }
+          if (
+            nowDate.valueOf() - Date.parse(current.deletedAt) >
+            7 * 24 * 60 * 60 * 1000
+          ) {
+            return void err(
+              res,
+              404,
+              "NOT_FOUND",
+              "Restore window has expired.",
+            );
+          }
+          if (current.type === "sleep" && current.childId) {
+            const overlap = await db
+              .select({ id: logEntry.id })
+              .from(logEntry)
+              .where(
+                and(
+                  eq(logEntry.childId, current.childId),
+                  eq(logEntry.type, "sleep"),
+                  isNull(logEntry.deletedAt),
+                  sql`${logEntry.id} <> ${id}`,
+                  lt(
+                    logEntry.startedAt,
+                    current.endedAt ?? "9999-12-31T23:59:59.999Z",
+                  ),
+                  sql`(${logEntry.status} IN ('running','paused') OR (${logEntry.endedAt} IS NOT NULL AND ${logEntry.endedAt} > ${current.startedAt}))`,
+                ),
+              )
+              .get();
+            if (overlap) {
+              return void err(
+                res,
+                409,
+                "CONFLICT",
+                "Sleep entry overlaps another sleep session.",
+              );
+            }
+          }
+        }
         const deletedAt = action === "delete" ? now : null;
-        await db.transaction(async (tx) => {
-          const rev = await bump(tx, current.familyId);
-          await tx
-            .update(logEntry)
-            .set({
-              deletedAt,
-              updatedAt: now,
-              updatedBy: userId,
-              version: sql`${logEntry.version} + 1`,
-              rev,
-            })
-            .where(eq(logEntry.id, id));
-          await tx.insert(auditLog).values({
-            id: createUuidV7(),
-            familyId: current.familyId,
-            actorUserId: userId,
-            entityType: "log_entry",
-            entityId: id,
-            action,
-            changes: JSON.stringify({ deletedAt }),
-            at: now,
+        try {
+          await db.transaction(async (tx) => {
+            const rev = await bump(tx, current.familyId);
+            await tx
+              .update(logEntry)
+              .set({
+                deletedAt,
+                updatedAt: now,
+                updatedBy: userId,
+                version: sql`${logEntry.version} + 1`,
+                rev,
+              })
+              .where(eq(logEntry.id, id));
+            await tx.insert(auditLog).values({
+              id: createUuidV7(),
+              familyId: current.familyId,
+              actorUserId: userId,
+              entityType: "log_entry",
+              entityId: id,
+              action,
+              changes: JSON.stringify({ deletedAt }),
+              at: now,
+            });
           });
-        });
+        } catch (e) {
+          const msg =
+            e instanceof Error && e.cause
+              ? `${e.message} ${String(e.cause)}`
+              : String(e);
+          if (msg.includes("UNIQUE")) {
+            return void err(
+              res,
+              409,
+              "CONFLICT",
+              "Cannot restore while another timer of this type is running.",
+            );
+          }
+          throw e;
+        }
         if (action === "delete") res.status(204).end();
         else res.json({ id, restored: true });
       }),

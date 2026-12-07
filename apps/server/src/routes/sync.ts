@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, lte } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, lte } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 import { Router } from "express";
 import type { Request, Response } from "express";
@@ -75,8 +75,10 @@ export function createSyncRouter(db: Db) {
 
       const familyId = req.params.fid ?? "";
       const rawSince = req.query.since;
-      const parsedSince =
-        typeof rawSince === "string" ? Number(rawSince) : Number.NaN;
+      const trimmedSince = typeof rawSince === "string" ? rawSince.trim() : "";
+      const parsedSince = /^\d+$/.test(trimmedSince)
+        ? Number(trimmedSince)
+        : Number.NaN;
       if (!SinceSchema.safeParse(parsedSince).success)
         return void err(
           res,
@@ -108,6 +110,10 @@ export function createSyncRouter(db: Db) {
         .get();
       if (!counter) throw new Error("Missing family revision counter.");
       const snapshotRev = Math.max(parsedSince, counter.rev);
+      if (counter.rev <= parsedSince) {
+        res.json({ items: [], rev: snapshotRev, hasMore: false });
+        return;
+      }
       const changed = (rev: SQLWrapper) =>
         and(gt(rev, parsedSince), lte(rev, snapshotRev));
 
@@ -127,6 +133,7 @@ export function createSyncRouter(db: Db) {
           .select()
           .from(logEntry)
           .where(and(eq(logEntry.familyId, familyId), changed(logEntry.rev)))
+          .orderBy(asc(logEntry.rev))
           .limit(PageSize + 1),
         db
           .select()
@@ -137,6 +144,7 @@ export function createSyncRouter(db: Db) {
               changed(growthMeasurement.rev),
             ),
           )
+          .orderBy(asc(growthMeasurement.rev))
           .limit(PageSize + 1),
         db
           .select()
@@ -144,6 +152,7 @@ export function createSyncRouter(db: Db) {
           .where(
             and(eq(growthTarget.familyId, familyId), changed(growthTarget.rev)),
           )
+          .orderBy(asc(growthTarget.rev))
           .limit(PageSize + 1),
         db
           .select()
@@ -151,6 +160,7 @@ export function createSyncRouter(db: Db) {
           .where(
             and(eq(childVaccine.familyId, familyId), changed(childVaccine.rev)),
           )
+          .orderBy(asc(childVaccine.rev))
           .limit(PageSize + 1),
         db
           .select()
@@ -161,16 +171,19 @@ export function createSyncRouter(db: Db) {
               changed(childMilestone.rev),
             ),
           )
+          .orderBy(asc(childMilestone.rev))
           .limit(PageSize + 1),
         db
           .select()
           .from(mpasiFood)
           .where(and(eq(mpasiFood.familyId, familyId), changed(mpasiFood.rev)))
+          .orderBy(asc(mpasiFood.rev))
           .limit(PageSize + 1),
         db
           .select()
           .from(child)
           .where(and(eq(child.familyId, familyId), changed(child.rev)))
+          .orderBy(asc(child.rev))
           .limit(PageSize + 1),
         db
           .select()
@@ -178,16 +191,19 @@ export function createSyncRouter(db: Db) {
           .where(
             and(eq(familyMember.familyId, familyId), changed(familyMember.rev)),
           )
+          .orderBy(asc(familyMember.rev))
           .limit(PageSize + 1),
         db
           .select()
           .from(family)
           .where(and(eq(family.id, familyId), changed(family.rev)))
+          .orderBy(asc(family.rev))
           .limit(PageSize + 1),
         db
           .select()
           .from(aiInsight)
           .where(and(eq(aiInsight.familyId, familyId), changed(aiInsight.rev)))
+          .orderBy(asc(aiInsight.rev))
           .limit(PageSize + 1),
       ]);
 

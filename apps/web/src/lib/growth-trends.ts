@@ -68,8 +68,7 @@ export function growthChartData(
       existing.pMinus2 = row.values[0];
       existing.p50 = row.values[1];
       existing.pPlus2 = row.values[2];
-    }
-    else
+    } else
       rows.push({
         time: row.time,
         value: null,
@@ -92,6 +91,52 @@ export function growthChartData(
     }
   }
   return rows.sort((a, b) => a.time - b.time);
+}
+
+export function withNormalBand<
+  T extends { pMinus2: number | null; pPlus2: number | null },
+>(rows: T[]): Array<T & { normalBand: [number, number] | null }> {
+  return rows.map((row) => ({
+    ...row,
+    normalBand:
+      row.pMinus2 !== null && row.pPlus2 !== null
+        ? ([row.pMinus2, row.pPlus2] as [number, number])
+        : null,
+  }));
+}
+
+export function growthYDomain(
+  rows: Array<{
+    value: number | null;
+    pMinus2: number | null;
+    p50: number | null;
+    pPlus2: number | null;
+  }>,
+  unit: "kg" | "cm",
+): [number, number] {
+  const nums: number[] = [];
+  for (const row of rows) {
+    for (const candidate of [row.value, row.pMinus2, row.p50, row.pPlus2]) {
+      if (typeof candidate === "number" && Number.isFinite(candidate)) {
+        nums.push(candidate);
+      }
+    }
+  }
+  if (nums.length === 0) {
+    return [0, unit === "kg" ? 10 : 80];
+  }
+  const min = Math.min(...nums);
+  const max = Math.max(...nums);
+  const pad = Math.max((max - min) * 0.12, unit === "kg" ? 0.5 : 2);
+  const lower =
+    unit === "kg"
+      ? Math.max(0, Math.floor((min - pad) * 2) / 2)
+      : Math.max(0, Math.floor((min - pad) / 2) * 2);
+  const upper =
+    unit === "kg"
+      ? Math.ceil((max + pad) * 2) / 2
+      : Math.ceil((max + pad) / 2) * 2;
+  return [lower, upper > lower ? upper : lower + (unit === "kg" ? 1 : 5)];
 }
 
 export function measurementAge(birthDate: string, time: number) {
@@ -127,8 +172,7 @@ export function targetRanges(
 }
 
 const CHART_FUTURE_CONTEXT_DAYS = 60;
-const CHART_FUTURE_CONTEXT_MS =
-  CHART_FUTURE_CONTEXT_DAYS * 86_400_000;
+const CHART_FUTURE_CONTEXT_MS = CHART_FUTURE_CONTEXT_DAYS * 86_400_000;
 
 export function growthChartDomain(points: GrowthPoint[]): {
   minTime: number;

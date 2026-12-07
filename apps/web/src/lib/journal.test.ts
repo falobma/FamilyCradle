@@ -5,7 +5,7 @@ import {
   incrementBreastfeedMinutes,
   incrementPumpingAmount,
   sleepDurationBetween,
-} from "./Journal";
+} from "../features/timeline/Journal";
 
 describe("pumping amount shortcuts", () => {
   it("adds to a side or combined amount, including an empty field", () => {

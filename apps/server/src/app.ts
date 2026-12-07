@@ -150,6 +150,15 @@ export function createApp({
       express.static(webBuild, {
         index: false,
         maxAge: isProduction ? "1y" : 0,
+        setHeaders: (response, filePath) => {
+          if (
+            /(?:^|[\\/])(?:sw\.js|registerSW\.js|push-sw\.js|manifest\.webmanifest|index\.html)$/.test(
+              filePath,
+            )
+          ) {
+            response.setHeader("Cache-Control", "no-cache");
+          }
+        },
       }),
     );
     app.get("*", (request, response, next) => {
@@ -157,6 +166,7 @@ export function createApp({
         next();
         return;
       }
+      response.setHeader("Cache-Control", "no-cache");
       response.sendFile(resolve(webBuild, "index.html"), (error) => {
         if (error) next(error);
       });

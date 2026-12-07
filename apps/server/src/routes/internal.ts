@@ -7,16 +7,20 @@ import { dispatchReminders } from "../reminder-dispatcher.js";
 
 type Database = ReturnType<typeof createDatabase>["db"];
 
-export function createInternalJobHandlers(db: Database, environment: Environment) {
+export function createInternalJobHandlers(
+  db: Database,
+  environment: Environment,
+) {
   const verifier = new OAuth2Client();
 
-  const createHandler = (job: "purge" | "reminders"): RequestHandler =>
+  const createHandler =
+    (job: "purge" | "reminders"): RequestHandler =>
     async (request, response) => {
-      const match = /^Bearer\s+(.+)$/i.exec(
-        request.get("authorization") ?? "",
-      );
+      const match = /^Bearer\s+(.+)$/i.exec(request.get("authorization") ?? "");
       if (!match?.[1]) {
-        response.status(401).json({ error: "Unauthorized" });
+        response.status(401).json({
+          error: { code: "UNAUTHENTICATED", message: "Unauthorized" },
+        });
         return;
       }
 
@@ -31,11 +35,15 @@ export function createInternalJobHandlers(db: Database, environment: Environment
           payload.email !== environment.INTERNAL_JOB_SA_EMAIL ||
           payload.email_verified !== true
         ) {
-          response.status(401).json({ error: "Unauthorized" });
+          response.status(401).json({
+            error: { code: "UNAUTHENTICATED", message: "Unauthorized" },
+          });
           return;
         }
       } catch {
-        response.status(401).json({ error: "Unauthorized" });
+        response.status(401).json({
+          error: { code: "UNAUTHENTICATED", message: "Unauthorized" },
+        });
         return;
       }
 
@@ -50,7 +58,9 @@ export function createInternalJobHandlers(db: Database, environment: Environment
           { errorType: error instanceof Error ? error.name : "UnknownError" },
           `Scheduled ${job} job failed`,
         );
-        response.status(500).json({ error: "Scheduled job failed" });
+        response.status(500).json({
+          error: { code: "INTERNAL", message: "Scheduled job failed" },
+        });
       }
     };
 

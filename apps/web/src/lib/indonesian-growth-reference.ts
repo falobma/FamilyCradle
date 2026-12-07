@@ -18,17 +18,13 @@ export function indonesianReference(
 ) {
   const birthTime = Date.parse(`${birthDate}T00:00:00Z`);
   if (metric === "weight") {
-    const rows =
-      sex === "male" ? wfaReferenceMale : wfaReferenceFemale;
+    const rows = sex === "male" ? wfaReferenceMale : wfaReferenceFemale;
     const uniqueRows: WfaReferenceRow[] = [];
     for (const row of [...rows].sort(
       (left, right) => left.ageDays - right.ageDays,
     )) {
       const previous = uniqueRows.at(-1);
-      if (
-        previous &&
-        Math.abs(previous.ageDays - row.ageDays) < 1
-      ) {
+      if (previous && Math.abs(previous.ageDays - row.ageDays) < 1) {
         continue;
       }
       uniqueRows.push(row);
@@ -41,24 +37,29 @@ export function indonesianReference(
       sd: null,
     }));
   }
-    const rows =
-      sex === "male" ? lhfaReferenceMale : lhfaReferenceFemale;
-    const selected: LhfaReferenceRow[] = [];
-    for (const row of [...rows].sort(
-      (left, right) => left.ageDays - right.ageDays,
-    )) {
-      if (row.ageDays <= 91 && row.ageUnit !== "weeks") continue;
-      if (row.ageDays > 91 && row.ageDays < 730.5 && (row.measurementType !== "recumbent_length" || row.ageUnit !== "months")) continue;
-      if (row.ageDays >= 730.5 && row.measurementType !== "standing_height") continue;
-      const previous = selected.at(-1);
-      if (previous && Math.abs(previous.ageDays - row.ageDays) < 1) continue;
-      selected.push(row);
-    }
-    return selected.map((row) => ({
-      ageYears: row.ageDays / 365.25,
-      time: birthTime + row.ageDays * 86_400_000,
-      values: [row.minus2, row.median, row.plus2] as const,
-      lms: { l: row.l, m: row.m, s: row.s },
-      sd: null,
+  const rows = sex === "male" ? lhfaReferenceMale : lhfaReferenceFemale;
+  const selected: LhfaReferenceRow[] = [];
+  for (const row of [...rows].sort(
+    (left, right) => left.ageDays - right.ageDays,
+  )) {
+    if (row.ageDays <= 91 && row.ageUnit !== "weeks") continue;
+    if (
+      row.ageDays > 91 &&
+      row.ageDays < 730.5 &&
+      (row.measurementType !== "recumbent_length" || row.ageUnit !== "months")
+    )
+      continue;
+    if (row.ageDays >= 730.5 && row.measurementType !== "standing_height")
+      continue;
+    const previous = selected.at(-1);
+    if (previous && Math.abs(previous.ageDays - row.ageDays) < 1) continue;
+    selected.push(row);
+  }
+  return selected.map((row) => ({
+    ageYears: row.ageDays / 365.25,
+    time: birthTime + row.ageDays * 86_400_000,
+    values: [row.minus2, row.median, row.plus2] as const,
+    lms: { l: row.l, m: row.m, s: row.s },
+    sd: null,
   }));
 }

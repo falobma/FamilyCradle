@@ -138,4 +138,27 @@ describe("health reference rules", () => {
       feedingCountToday: 0,
     });
   });
+
+  it("handles premature newborns whose corrected birth date is in a later calendar month", () => {
+    const prematureNewborn = {
+      dateOfBirth: "2026-01-25",
+      gestationalAgeWeeks: 34,
+      gestationalAgeDays: 0,
+      birthWeightG: 2000,
+      feedingMode: "formula",
+      milkTargetMode: "auto",
+      milkTargetManualMl: null,
+    } as const;
+    expect(correctedAgeMonths(prematureNewborn, "2026-02-10")).toBe(0);
+    expect(correctedAgeDays(prematureNewborn, "2026-02-10")).toBe(0);
+    const target = calculateMilkTarget({
+      child: prematureNewborn,
+      measurements: [],
+      bottleEntries: [],
+      now: "2026-02-10T12:00:00.000Z",
+      timeZone: "Asia/Jakarta",
+    });
+    expect(target.ageDays).toBe(0);
+    expect(target.targetMl).toBe(120);
+  });
 });

@@ -16,6 +16,7 @@ import { createSyncRouter } from "./routes/sync.js";
 import { createInternalJobHandlers } from "./routes/internal.js";
 import { createReportRouter } from "./routes/reports.js";
 import { createReminderRouter } from "./routes/reminders.js";
+import { createMeRouter } from "./routes/me.js";
 
 loadEnvironmentFile();
 const environment = readEnvironment();
@@ -43,6 +44,7 @@ apiRouter.use(
 apiRouter.use(createSyncRouter(database.db));
 apiRouter.use(createReportRouter(database.db));
 apiRouter.use(createReminderRouter(database.db, environment));
+apiRouter.use(createMeRouter(database.db));
 const app = createApp({
   appOrigin: environment.APP_URL,
   apiAuthMiddleware: requireSession(auth),
@@ -60,6 +62,8 @@ const app = createApp({
   },
   isProduction: environment.NODE_ENV === "production",
 });
+
+await database.client.execute("PRAGMA foreign_keys = ON");
 
 const server = app.listen(environment.PORT, () => {
   logger.info({ port: environment.PORT }, "FamilyCradle API listening");

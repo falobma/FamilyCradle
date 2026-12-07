@@ -58,7 +58,8 @@ const EnvironmentSchema = z
         Boolean(environment.VAPID_SUBJECT),
     {
       path: ["VAPID_PUBLIC_KEY"],
-      message: "VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, and VAPID_SUBJECT must be configured together.",
+      message:
+        "VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, and VAPID_SUBJECT must be configured together.",
     },
   )
   .refine(

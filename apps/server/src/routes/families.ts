@@ -1168,7 +1168,7 @@ export function createFamilyRouter(database: Database) {
         return;
       }
       const [existing] = await database
-        .select({ id: familyMember.id })
+        .select({ id: familyMember.id, role: familyMember.role })
         .from(familyMember)
         .where(
           and(
@@ -1177,7 +1177,12 @@ export function createFamilyRouter(database: Database) {
             isNull(familyMember.removedAt),
           ),
         );
-      if (existing) {
+      if (
+        existing &&
+        !(
+          existing.role === "caregiver" && invite.invite.targetRole === "parent"
+        )
+      ) {
         sendError(
           response,
           404,
@@ -1252,7 +1257,7 @@ export function createFamilyRouter(database: Database) {
               ),
             );
           const [existing] = await transaction
-            .select({ id: familyMember.id })
+            .select({ id: familyMember.id, role: familyMember.role })
             .from(familyMember)
             .where(
               and(
@@ -1270,10 +1275,14 @@ export function createFamilyRouter(database: Database) {
                 isNull(familyMember.removedAt),
               ),
             );
+          const isPromotion =
+            existing?.role === "caregiver" &&
+            match.invite.targetRole === "parent";
           if (
-            existing ||
-            currentMemberships.length >= FAMILY_LIMIT ||
-            members.length >= MEMBER_LIMIT ||
+            (existing && !isPromotion) ||
+            (!isPromotion &&
+              (currentMemberships.length >= FAMILY_LIMIT ||
+                members.length >= MEMBER_LIMIT)) ||
             (match.invite.targetRole === "parent" && !body.role) ||
             (match.invite.targetRole === "caregiver" && body.role)
           ) {
@@ -1303,18 +1312,31 @@ export function createFamilyRouter(database: Database) {
           if (!used) return null;
 
           const rev = await bumpFamilyRev(transaction, match.family.id);
-          await transaction.insert(familyMember).values({
-            id: createUuidV7(),
-            familyId: match.family.id,
-            userId,
-            role,
-            joinedAt: now,
-            createdBy: userId,
-            createdAt: now,
-            updatedAt: now,
-            updatedBy: userId,
-            rev,
-          });
+          if (isPromotion && existing) {
+            await transaction
+              .update(familyMember)
+              .set({
+                role,
+                updatedAt: now,
+                updatedBy: userId,
+                version: sql`${familyMember.version} + 1`,
+                rev,
+              })
+              .where(eq(familyMember.id, existing.id));
+          } else {
+            await transaction.insert(familyMember).values({
+              id: createUuidV7(),
+              familyId: match.family.id,
+              userId,
+              role,
+              joinedAt: now,
+              createdBy: userId,
+              createdAt: now,
+              updatedAt: now,
+              updatedBy: userId,
+              rev,
+            });
+          }
           await transaction
             .update(family)
             .set({ rev, updatedAt: now, updatedBy: userId })

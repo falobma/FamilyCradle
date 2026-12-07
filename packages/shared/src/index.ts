@@ -469,6 +469,42 @@ export const ReorderChildrenSchema = z.strictObject({
   childIds: z.array(UuidSchema).min(1).max(10),
 });
 
+export const UpdateMeSchema = z
+  .strictObject({
+    displayName: z.string().trim().min(1).max(40).optional(),
+    language: LanguageSchema.optional(),
+    timezone: TimezoneSchema.optional(),
+    nightMode: z.enum(["auto", "on", "off"]).optional(),
+    nightStart: TimeOfDaySchema.optional(),
+    nightEnd: TimeOfDaySchema.optional(),
+    lastActiveFamilyId: UuidSchema.nullable().optional(),
+    lastActiveChildId: UuidSchema.nullable().optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0);
+
+export const StopTimerSchema = z.strictObject({
+  endedAt: IsoDateTimeSchema.optional(),
+  amountMl: z.number().int().min(0).max(2000).optional(),
+  leftMl: z.number().int().min(0).max(1000).optional(),
+  rightMl: z.number().int().min(0).max(1000).optional(),
+});
+
+export function isAllowedPushEndpoint(value: string): boolean {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.port) return false;
+    const host = url.hostname.toLowerCase();
+    return (
+      host === "fcm.googleapis.com" ||
+      host === "updates.push.services.mozilla.com" ||
+      host === "web.push.apple.com" ||
+      host.endsWith(".notify.windows.com")
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const ApiErrorSchema = z.strictObject({
   error: z.strictObject({
     code: z.enum([
@@ -479,6 +515,15 @@ export const ApiErrorSchema = z.strictObject({
       "RATE_LIMITED",
       "UNAUTHENTICATED",
       "INTERNAL",
+      "TOO_LARGE",
+      "CONFIRM_REQUIRED",
+      "AI_CONSENT_REQUIRED",
+      "AI_UNAVAILABLE",
+      "AI_QUOTA_EXCEEDED",
+      "AI_PROVIDER_ERROR",
+      "AGE_RESTRICTION",
+      "INSUFFICIENT_DATA",
+      "NOT_CONFIGURED",
     ]),
     message: z.string(),
     details: z.record(z.string(), z.unknown()).optional(),

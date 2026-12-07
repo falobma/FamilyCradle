@@ -1,4 +1,4 @@
-import { and, isNotNull, lte } from "drizzle-orm";
+import { and, isNotNull, lte, sql } from "drizzle-orm";
 import type { createDatabase } from "./db/client.js";
 import {
   apiRateLimit,
@@ -19,8 +19,14 @@ const AUDIT_RETENTION_MS = 365 * 24 * 60 * 60 * 1000;
 
 export async function purgeExpiredData(db: Database, now = new Date()) {
   const nowIso = now.toISOString();
-  const softDeleteCutoff = new Date(now.valueOf() - RESTORE_WINDOW_MS).toISOString();
-  const auditCutoff = new Date(now.valueOf() - AUDIT_RETENTION_MS).toISOString();
+  const softDeleteCutoff = new Date(
+    now.valueOf() - RESTORE_WINDOW_MS,
+  ).toISOString();
+  const auditCutoff = new Date(
+    now.valueOf() - AUDIT_RETENTION_MS,
+  ).toISOString();
+
+  await db.run(sql`PRAGMA foreign_keys = ON`);
 
   return db.transaction(async (tx) => {
     const deletedFamilies = await tx
@@ -98,7 +104,9 @@ export async function purgeExpiredData(db: Database, now = new Date()) {
       .where(lte(auditLog.at, auditCutoff));
     const staleRateLimits = await tx
       .delete(apiRateLimit)
-      .where(lte(apiRateLimit.windowStartedAt, now.valueOf() - 24 * 60 * 60 * 1000));
+      .where(
+        lte(apiRateLimit.windowStartedAt, now.valueOf() - 24 * 60 * 60 * 1000),
+      );
 
     return {
       purgedFamilies: deletedFamilies.length,

@@ -73,7 +73,9 @@ export const pushSubscription = sqliteTable(
     createdAt: text("created_at").notNull(),
     lastUsedAt: text("last_used_at").notNull(),
   },
-  (table) => [index("push_subscription_user_idx").on(table.userId, table.disabledAt)],
+  (table) => [
+    index("push_subscription_user_idx").on(table.userId, table.disabledAt),
+  ],
 );
 
 export const reminderSetting = sqliteTable(

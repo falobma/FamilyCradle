@@ -5,9 +5,9 @@ import {
   CreateGrowthTargetSchema,
   parseLocalizedDecimal,
 } from "@familycradle/shared";
-import { healthApi, HealthRequestError } from "./healthApi";
-import { encodeGrowthPhoto } from "./growth-photo";
-import type { GrowthTarget } from "./growth-trends";
+import { healthApi, HealthRequestError } from "../../lib/healthApi";
+import { encodeGrowthPhoto } from "../../lib/growth-photo";
+import type { GrowthTarget } from "../../lib/growth-trends";
 
 const GrowthTrends = lazy(() => import("./GrowthTrends"));
 
@@ -45,6 +45,11 @@ type GrowthData = {
 
 function localDate() {
   const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function daysAgoDate(days: number) {
+  const date = new Date(Date.now() - days * 86_400_000);
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
@@ -95,6 +100,10 @@ function ChildGrowthMeasurements({
   historyOnly: boolean;
 }) {
   const { t, i18n } = useTranslation();
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
   const [data, setData] = useState<GrowthData | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -114,6 +123,16 @@ function ChildGrowthMeasurements({
   const [measurementOpen, setMeasurementOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportBusy, setReportBusy] = useState(false);
+  const [reportRangeDays, setReportRangeDays] = useState<7 | 14 | 30 | null>(
+    30,
+  );
+  const [reportFrom, setReportFrom] = useState(() => daysAgoDate(30));
+  const [reportTo, setReportTo] = useState(() => localDate());
+  function applyReportPreset(days: 7 | 14 | 30) {
+    setReportRangeDays(days);
+    setReportFrom(daysAgoDate(days));
+    setReportTo(localDate());
+  }
   const measurementDialogRef = useRef<HTMLDialogElement>(null);
   const measurementDialogTitleId = useId();
   const path = `/api/children/${child.id}/growth`;
@@ -161,7 +180,7 @@ function ChildGrowthMeasurements({
           setError(
             requestError instanceof Error
               ? requestError.message
-              : t("requestError"),
+              : tRef.current("requestError"),
           );
         }
       })
@@ -171,7 +190,7 @@ function ChildGrowthMeasurements({
     return () => {
       cancelled = true;
     };
-  }, [path, revision, retry, t, editing]);
+  }, [path, revision, retry, editing]);
 
   function measurementFields(form: FormData) {
     const weightKg = numericValue(form.get("weightKg"), t("weightKg"));
@@ -521,12 +540,14 @@ function ChildGrowthMeasurements({
       link.href = file;
       link.download = "FamilyCradle-doctor-summary.pdf";
       link.click();
-      URL.revokeObjectURL(file);
+      window.setTimeout(() => URL.revokeObjectURL(file), 60_000);
       setReportOpen(false);
       setNotice(t("reportReady"));
     } catch (requestError) {
       setError(
-        requestError instanceof Error ? requestError.message : t("requestError"),
+        requestError instanceof Error
+          ? requestError.message
+          : t("requestError"),
       );
     } finally {
       setReportBusy(false);
@@ -666,33 +687,83 @@ function ChildGrowthMeasurements({
         </div>
       )}
       {showTrends && reportOpen && (
-        <form className="health-form report-form" onSubmit={(event) => void downloadReport(event)}>
-          <h4>{t("doctorSummary")}</h4>
+        <form
+          className="health-form report-form"
+          onSubmit={(event) => void downloadReport(event)}
+        >
+          <div className="report-form-header">
+            <h4>{t("doctorSummary")}</h4>
+            <p className="portal-muted">{t("reportSubtitle")}</p>
+          </div>
+          <div
+            className="report-presets"
+            role="group"
+            aria-label={t("doctorSummary")}
+          >
+            {([7, 14, 30] as const).map((days) => (
+              <button
+                key={days}
+                type="button"
+                className="portal-inline-button"
+                aria-pressed={reportRangeDays === days}
+                onClick={() => applyReportPreset(days)}
+              >
+                {t(`reportRange${days}`)}
+              </button>
+            ))}
+          </div>
           <div className="portal-form-row">
             <label>
               {t("reportFrom")}
               <input
                 name="from"
                 type="date"
-                defaultValue={new Date(Date.now() - 30 * 86_400_000)
-                  .toISOString()
-                  .slice(0, 10)}
+                value={reportFrom}
+                onChange={(event) => {
+                  setReportFrom(event.target.value);
+                  setReportRangeDays(null);
+                }}
                 required
               />
             </label>
             <label>
               {t("reportTo")}
-              <input name="to" type="date" defaultValue={localDate()} required />
+              <input
+                name="to"
+                type="date"
+                value={reportTo}
+                onChange={(event) => {
+                  setReportTo(event.target.value);
+                  setReportRangeDays(null);
+                }}
+                required
+              />
             </label>
           </div>
           <fieldset className="report-sections">
             <legend>{t("reportSections")}</legend>
-            {(["feeding", "sleep", "diaper", "medicine", "growth", "vaccines"] as const).map((section) => (
-              <label key={section}>
-                <input defaultChecked name="sections" type="checkbox" value={section} />
-                {t(`reportSection_${section}`)}
-              </label>
-            ))}
+            <div className="report-section-chips">
+              {(
+                [
+                  "feeding",
+                  "sleep",
+                  "diaper",
+                  "medicine",
+                  "growth",
+                  "vaccines",
+                ] as const
+              ).map((section) => (
+                <label className="report-section-chip" key={section}>
+                  <input
+                    defaultChecked
+                    name="sections"
+                    type="checkbox"
+                    value={section}
+                  />
+                  <span>{t(`reportSection_${section}`)}</span>
+                </label>
+              ))}
+            </div>
           </fieldset>
           <label>
             {t("noteForDoctor")}
@@ -700,10 +771,19 @@ function ChildGrowthMeasurements({
           </label>
           <small>{t("reportNotePrivacy")}</small>
           <div className="health-actions">
-            <button className="portal-primary" disabled={reportBusy} type="submit">
+            <button
+              className="portal-primary"
+              disabled={reportBusy}
+              type="submit"
+            >
               {reportBusy ? t("loading") : t("downloadPdf")}
             </button>
-            <button className="portal-secondary" disabled={reportBusy} onClick={() => setReportOpen(false)} type="button">
+            <button
+              className="portal-secondary"
+              disabled={reportBusy}
+              onClick={() => setReportOpen(false)}
+              type="button"
+            >
               {t("cancel")}
             </button>
           </div>

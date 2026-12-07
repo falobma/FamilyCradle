@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "./AiInsights.css";
 
@@ -130,7 +130,11 @@ function InsightCard({
   ) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage === "id" ? "id-ID" : "en-US";
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
+  const locale = i18n.resolvedLanguage === "en" ? "en-US" : "id-ID";
   const date = new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",
     timeStyle: "short",
@@ -226,13 +230,19 @@ export function AiInsights({
   defaultChildId,
   consentEnabled,
   onOpenSettings,
+  hideChildSelector = false,
 }: {
   children: Child[];
   defaultChildId: string | null;
   consentEnabled: boolean;
   onOpenSettings: () => void;
+  hideChildSelector?: boolean;
 }) {
   const { t, i18n } = useTranslation();
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
   const defaultChild =
     children.find((child) => child.id === defaultChildId) ?? children[0];
   const [selectedChildId, setSelectedChildId] = useState(
@@ -249,11 +259,6 @@ export function AiInsights({
     message: string;
   } | null>(null);
   const [notice, setNotice] = useState("");
-  useEffect(() => {
-    const preferredChild =
-      children.find((child) => child.id === defaultChildId) ?? children[0];
-    setSelectedChildId(preferredChild?.id ?? "");
-  }, [children, defaultChildId]);
   const childId = children.some((child) => child.id === selectedChildId)
     ? selectedChildId
     : (defaultChild?.id ?? "");
@@ -277,13 +282,13 @@ export function AiInsights({
             message:
               requestError instanceof Error
                 ? requestError.message
-                : t("requestError"),
+                : tRef.current("requestError"),
           });
       });
     return () => {
       active = false;
     };
-  }, [childId, t]);
+  }, [childId]);
 
   async function generate(kind: InsightKind) {
     if (!childId) return;
@@ -370,6 +375,11 @@ export function AiInsights({
             }
           : current,
       );
+      setLatestResult((current) =>
+        current && current.insight.id === id
+          ? { ...current, insight: { ...current.insight, feedback } }
+          : current,
+      );
     } catch (requestError) {
       setError({
         childId,
@@ -387,7 +397,7 @@ export function AiInsights({
   const currentError = error?.childId === childId ? error.message : "";
   const loading = Boolean(childId) && !currentDashboard && !currentError;
   const week = currentDashboard?.week;
-  const locale = i18n.resolvedLanguage === "id" ? "id-ID" : "en-US";
+  const locale = i18n.resolvedLanguage === "en" ? "en-US" : "id-ID";
   const weekLabel = week
     ? new Intl.DateTimeFormat(locale, {
         dateStyle: "medium",
@@ -410,20 +420,24 @@ export function AiInsights({
           <h1 id="ai-page-title">{t("aiPageTitle")}</h1>
           <p>{t("aiPageIntro")}</p>
         </div>
-        <label className="insights-child">
-          {t("healthChild")}
-          <select
-            value={childId}
-            onChange={(event) => setSelectedChildId(event.currentTarget.value)}
-            disabled={children.length === 0}
-          >
-            {children.map((child) => (
-              <option key={child.id} value={child.id}>
-                {child.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {!hideChildSelector && (
+          <label className="insights-child">
+            {t("healthChild")}
+            <select
+              value={childId}
+              onChange={(event) =>
+                setSelectedChildId(event.currentTarget.value)
+              }
+              disabled={children.length === 0}
+            >
+              {children.map((child) => (
+                <option key={child.id} value={child.id}>
+                  {child.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </header>
 
       {children.length === 0 ? (

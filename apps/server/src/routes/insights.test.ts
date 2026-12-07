@@ -527,4 +527,76 @@ describe("AI insight endpoints", () => {
     expect(response.status).toBe(200);
     expect(response.body.fallback).toBeUndefined();
   });
+
+  it("computes premature correctedAgeDays without multiplying by 7 twice and subtracts bottle leftoverMl", async () => {
+    const premChildId = "019ac600-0000-7000-8000-000000000095";
+    await db.insert(child).values({
+      id: premChildId,
+      familyId,
+      name: "Premature Baby",
+      sex: "male",
+      dateOfBirth: "2025-12-01",
+      gestationalAgeWeeks: 34,
+      gestationalAgeDays: 0,
+      birthWeightG: 2100,
+      feedingMode: "formula",
+      createdBy: userId,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      updatedBy: userId,
+    });
+    await db.insert(logEntry).values({
+      id: "019ac600-0000-7000-8000-000000000096",
+      familyId,
+      childId: premChildId,
+      type: "bottle",
+      status: "completed",
+      startedAt: "2026-03-14T02:00:00.000Z",
+      endedAt: "2026-03-14T02:15:00.000Z",
+      amountMl: 120,
+      details: JSON.stringify({ milkType: "formula", leftoverMl: 25 }),
+      source: "manual",
+      createdBy: userId,
+      updatedBy: userId,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    const response = await request(app)
+      .post(`/api/children/${premChildId}/insights`)
+      .set(asParent())
+      .send({ kind: "pattern" });
+
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(prompts).toHaveLength(1);
+    const payloadMatch = /Structured input:\n(.+)$/s.exec(prompts[0]!);
+    const sentInput = JSON.parse(payloadMatch![1]!) as {
+      child: { ageDays: number; correctedAgeDays: number };
+      data: { feeding: { bottleMl: number } };
+    };
+    expect(sentInput.child.ageDays).toBe(105);
+    expect(sentInput.child.correctedAgeDays).toBe(63);
+    expect(sentInput.data.feeding.bottleMl).toBe(95);
+  });
+
+  it("does not falsely reject Indonesian MPASI words like berikan or pastikan for ikan", async () => {
+    generatedText = JSON.stringify({
+      headline: "Ide MPASI harian untuk keluarga",
+      highlights: [],
+      suggestions: [
+        {
+          title: "Bubur ayam lembut",
+          detail: "Berikan bubur nasi tim ayam dan pastikan teksturnya lembut.",
+        },
+      ],
+      askYourDoctor: [],
+    });
+    const response = await request(app)
+      .post(`/api/children/${childId}/insights`)
+      .set(asParent())
+      .send({ kind: "mpasi_suggestion", language: "id" });
+
+    expect(response.status).toBe(200);
+    expect(response.body.fallback).toBeUndefined();
+    expect(response.body.rejectionReason).toBeUndefined();
+  });
 });

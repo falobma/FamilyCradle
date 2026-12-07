@@ -23,10 +23,7 @@ import { createUuidV7 } from "./ids.js";
 type Database = ReturnType<typeof createDatabase>["db"];
 
 /** Replace identifying references before Better Auth removes the account. */
-export async function anonymizeAccountReferences(
-  db: Database,
-  userId: string,
-) {
+export async function anonymizeAccountReferences(db: Database, userId: string) {
   const tombstoneId = createUuidV7();
   const now = new Date();
   const timestamp = now.toISOString();
@@ -162,7 +159,7 @@ export async function anonymizeAccountReferences(
         updatedBy: sql`CASE WHEN ${familyMember.updatedBy} = ${userId} THEN ${tombstoneId} ELSE ${familyMember.updatedBy} END`,
       })
       .where(
-        sql`${familyMember.removedBy} = ${userId} OR ${familyMember.createdBy} = ${userId} OR ${familyMember.updatedBy} = ${userId}`,
+        sql`${familyMember.userId} = ${userId} OR ${familyMember.removedBy} = ${userId} OR ${familyMember.createdBy} = ${userId} OR ${familyMember.updatedBy} = ${userId}`,
       );
     await tx
       .update(familyInvite)
@@ -179,7 +176,9 @@ export async function anonymizeAccountReferences(
         createdBy: sql`CASE WHEN ${child.createdBy} = ${userId} THEN ${tombstoneId} ELSE ${child.createdBy} END`,
         updatedBy: sql`CASE WHEN ${child.updatedBy} = ${userId} THEN ${tombstoneId} ELSE ${child.updatedBy} END`,
       })
-      .where(sql`${child.createdBy} = ${userId} OR ${child.updatedBy} = ${userId}`);
+      .where(
+        sql`${child.createdBy} = ${userId} OR ${child.updatedBy} = ${userId}`,
+      );
     await tx
       .update(growthMeasurement)
       .set({

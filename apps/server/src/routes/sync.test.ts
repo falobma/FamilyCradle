@@ -150,6 +150,19 @@ describe("family delta sync", () => {
       .set("x-test-user", userId);
     expect(invalid.status).toBe(400);
 
+    const emptySince = await request(app)
+      .get(`/api/families/${familyId}/sync`)
+      .query({ since: "" })
+      .set("x-test-user", userId);
+    expect(emptySince.status).toBe(400);
+
+    const idle = await request(app)
+      .get(`/api/families/${familyId}/sync`)
+      .query({ since: "502" })
+      .set("x-test-user", userId);
+    expect(idle.status).toBe(200);
+    expect(idle.body).toEqual({ items: [], rev: 502, hasMore: false });
+
     const forbidden = await request(app)
       .get(`/api/families/${familyId}/sync`)
       .query({ since: "0" })

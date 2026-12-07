@@ -17,6 +17,7 @@ import {
   userProfile,
 } from "../db/schema.js";
 import { createUuidV7 } from "../ids.js";
+import { correctedAgeDays as computeCorrectedAgeDays } from "../health/rules.js";
 
 type Db = ReturnType<typeof createDatabase>["db"];
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -383,6 +384,22 @@ function durationMinutes(entry: {
   );
 }
 
+function consumedBottleMl(entry: { amountMl: number | null; details: string }) {
+  let leftover = 0;
+  try {
+    const details = detailsFor(entry);
+    if (
+      typeof details.leftoverMl === "number" &&
+      Number.isFinite(details.leftoverMl)
+    ) {
+      leftover = Math.max(0, details.leftoverMl);
+    }
+  } catch {
+    leftover = 0;
+  }
+  return Math.max(0, (entry.amountMl ?? 0) - leftover);
+}
+
 function calculateMetrics(
   logs: Array<{
     type: string;
@@ -449,7 +466,7 @@ function calculateMetrics(
     const daily = ensureDaily(entry.startedAt);
     if (entry.type === "bottle") {
       daily.bottleSessions += 1;
-      daily.bottleMl += entry.amountMl ?? 0;
+      daily.bottleMl += consumedBottleMl(entry);
     } else if (entry.type === "breastfeed") {
       daily.breastfeedingSessions += 1;
     } else if (entry.type === "pumping") {
@@ -500,7 +517,7 @@ function calculateMetrics(
     0,
   );
   const bottleMl = bottle.reduce(
-    (total, entry) => total + (entry.amountMl ?? 0),
+    (total, entry) => total + consumedBottleMl(entry),
     0,
   );
   const pumpingMl = pumping.reduce(
@@ -563,6 +580,11 @@ function flattenText(output: InsightOutput) {
   ].join(" ");
 }
 
+function matchesWord(text: string, word: string) {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\b${escaped}\\b`, "i").test(text);
+}
+
 function safeOutput(
   output: InsightOutput,
   input: JsonRecord,
@@ -585,11 +607,7 @@ function safeOutput(
       const unit = match[2]?.toLowerCase();
       const supported = [...allowedNumbers].some((number) => {
         if (unit === "kg") return Math.abs(number / 1000 - parsed) < 0.001;
-        if (unit === "cm")
-          return (
-            Math.abs(number / 10 - parsed) < 0.001 ||
-            Math.abs(Math.round(number / 10) / 10 - parsed) < 0.001
-          );
+        if (unit === "cm") return Math.abs(number / 10 - parsed) < 0.05;
         if (unit === "g") return number === parsed;
         if (unit === "mm") return number === parsed;
         if (unit === "ml") return number === parsed;
@@ -620,9 +638,9 @@ function safeOutput(
         : [];
     const untriedAllergenMentioned = commonAllergenSynonyms.some(
       (synonyms) =>
-        synonyms.some((food) => text.includes(food)) &&
+        synonyms.some((food) => matchesWord(text, food)) &&
         !triedFoods.some((tried) =>
-          synonyms.some((food) => tried.includes(food)),
+          synonyms.some((food) => matchesWord(tried, food)),
         ),
     );
     if (
@@ -1115,31 +1133,26 @@ export function createInsightsRouter(
           name: mpasiFood.name,
           reactionStatus: mpasiFood.reactionStatus,
           isCommonAllergen: mpasiFood.isCommonAllergen,
+          firstIntroducedAt: mpasiFood.firstIntroducedAt,
         })
         .from(mpasiFood)
         .where(
           and(
             eq(mpasiFood.familyId, context.familyId),
             eq(mpasiFood.childId, context.childId),
+            isNull(mpasiFood.deletedAt),
           ),
         ),
     ]);
     const ageDays = Math.max(
       0,
       Math.floor(
-        (Date.parse(`${dateParts(currentTime, context.timezone)}T00:00:00Z`) -
+        (Date.parse(`${today}T00:00:00Z`) -
           Date.parse(`${context.dateOfBirth}T00:00:00Z`)) /
           86_400_000,
       ),
     );
-    const weeksPremature = context.gestationalAgeWeeks
-      ? Math.max(
-          0,
-          40 * 7 -
-            (context.gestationalAgeWeeks * 7 +
-              (context.gestationalAgeDays ?? 0)),
-        )
-      : 0;
+    const correctedAgeDays = computeCorrectedAgeDays(context, today);
     const weeklyMetrics = calculateMetrics(
       weekLogs,
       weekGrowth,
@@ -1159,7 +1172,10 @@ export function createInsightsRouter(
       .map((entry) => detailsFor(entry).texture)
       .filter((texture): texture is string => typeof texture === "string");
     const triedFoodNames = foods
-      .filter((food) => food.reactionStatus === "none")
+      .filter(
+        (food) =>
+          food.reactionStatus === "none" && food.firstIntroducedAt !== null,
+      )
       .map((food) => food.name)
       .filter((name) => name.length > 0);
     const avoidFoods = foods
@@ -1180,7 +1196,7 @@ export function createInsightsRouter(
     return {
       week: { start: week.start, end: week.end, ...weeklyMetrics },
       ageDays,
-      correctedAgeDays: Math.max(0, ageDays - weeksPremature * 7),
+      correctedAgeDays,
       sex: context.sex,
       feedingMode: context.feedingMode,
       language: language as Language,

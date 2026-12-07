@@ -501,4 +501,37 @@ describe("family onboarding API", () => {
       ).status,
     ).toBe(400);
   });
+
+  it("allows an existing caregiver to preview and redeem a parent invite for promotion", async () => {
+    const [profile] = await database
+      .select({ id: userProfile.lastActiveFamilyId })
+      .from(userProfile)
+      .where(eq(userProfile.userId, parentId));
+    const familyId = profile!.id!;
+
+    const invite = await request(app)
+      .post(`/api/families/${familyId}/invites`)
+      .set(asUser(parentId))
+      .send({ targetRole: "parent" });
+    expect(invite.status).toBe(201);
+
+    const preview = await request(app)
+      .post("/api/invites/preview")
+      .set(asUser(secondUserId))
+      .send({ code: invite.body.code });
+    expect(preview.status).toBe(200);
+    expect(preview.body.targetRole).toBe("parent");
+
+    const redeem = await request(app)
+      .post("/api/invites/redeem")
+      .set(asUser(secondUserId))
+      .send({ code: invite.body.code, role: "dad" });
+    expect(redeem.status).toBe(201);
+    expect(redeem.body.role).toBe("dad");
+
+    const details = await request(app)
+      .get(`/api/families/${familyId}`)
+      .set(asUser(secondUserId));
+    expect(details.body.myRole).toBe("dad");
+  });
 });

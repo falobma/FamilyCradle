@@ -243,8 +243,11 @@ function toGrowthRow(
         : null,
     daysSincePrevious: days,
     averageWeightDeltaGPerDay:
-      days && previous?.weightG !== null && previous?.weightG !== undefined
-        ? Math.round((row.weightG! - previous.weightG) / days)
+      days &&
+      previous?.weightG !== null &&
+      previous?.weightG !== undefined &&
+      row.weightG !== null
+        ? Math.round((row.weightG - previous.weightG) / days)
         : null,
   };
 }
@@ -609,7 +612,8 @@ export function createHealthRouter(database: Database) {
       const body = parseBody(request, response, CreateGrowthMeasurementSchema);
       if (!body) return;
       if (
-        body.measuredAt > new Date().toISOString().slice(0, 10) ||
+        body.measuredAt >
+          familyDate(new Date().toISOString(), access.familyTimezone) ||
         body.measuredAt < access.profile.dateOfBirth
       ) {
         sendError(
@@ -768,7 +772,8 @@ export function createHealthRouter(database: Database) {
       const body = parseBody(request, response, UpdateGrowthMeasurementSchema);
       if (!body) return;
       if (
-        body.measuredAt > new Date().toISOString().slice(0, 10) ||
+        body.measuredAt >
+          familyDate(new Date().toISOString(), access.familyTimezone) ||
         body.measuredAt < access.profile.dateOfBirth
       ) {
         sendError(
@@ -1422,31 +1427,72 @@ export function createHealthRouter(database: Database) {
               .returning();
         if (!savedOption) throw new Error("Vaccine option was not saved.");
         if (selectedDefinitions.length > 0) {
-          await transaction.insert(childVaccine).values(
-            selectedDefinitions.map((definition) => ({
-              id: createUuidV7(),
-              familyId: access.profile.familyId,
-              childId: cid,
-              definitionId: definition.id,
-              vaccineCode: definition.vaccineCode,
-              doseLabelId: definition.doseLabelId,
-              doseLabelEn: definition.doseLabelEn,
-              category: definition.category,
-              dueDate: addOffset(
-                access.profile.dateOfBirth,
-                definition.dueOffset,
+          const selectedDefinitionIds = selectedDefinitions.map(({ id }) => id);
+          const existingRows = await transaction
+            .select()
+            .from(childVaccine)
+            .where(
+              and(
+                eq(childVaccine.childId, cid),
+                inArray(childVaccine.definitionId, selectedDefinitionIds),
               ),
-              windowEndDate: addOffset(
-                access.profile.dateOfBirth,
-                definition.windowEndOffset,
-              ),
-              createdBy: userId,
-              updatedBy: userId,
-              createdAt: now,
-              updatedAt: now,
-              rev,
-            })),
+            );
+          const existingByDef = new Map(
+            existingRows
+              .filter((row) => row.definitionId !== null)
+              .map((row) => [row.definitionId!, row]),
           );
+          const toInsert: Array<typeof childVaccine.$inferInsert> = [];
+          for (const definition of selectedDefinitions) {
+            const existing = existingByDef.get(definition.id);
+            const dueDate = addOffset(
+              access.profile.dateOfBirth,
+              definition.dueOffset,
+            );
+            const windowEndDate = addOffset(
+              access.profile.dateOfBirth,
+              definition.windowEndOffset,
+            );
+            if (existing) {
+              if (existing.deletedAt === null && existing.givenDate !== null) {
+                continue;
+              }
+              await transaction
+                .update(childVaccine)
+                .set({
+                  deletedAt: null,
+                  statusOverride: null,
+                  dueDate,
+                  windowEndDate,
+                  updatedAt: now,
+                  updatedBy: userId,
+                  version: sql`${childVaccine.version} + 1`,
+                  rev,
+                })
+                .where(eq(childVaccine.id, existing.id));
+            } else {
+              toInsert.push({
+                id: createUuidV7(),
+                familyId: access.profile.familyId,
+                childId: cid,
+                definitionId: definition.id,
+                vaccineCode: definition.vaccineCode,
+                doseLabelId: definition.doseLabelId,
+                doseLabelEn: definition.doseLabelEn,
+                category: definition.category,
+                dueDate,
+                windowEndDate,
+                createdBy: userId,
+                updatedBy: userId,
+                createdAt: now,
+                updatedAt: now,
+                rev,
+              });
+            }
+          }
+          if (toInsert.length > 0) {
+            await transaction.insert(childVaccine).values(toInsert);
+          }
         }
         await addAudit(
           transaction,
@@ -1562,7 +1608,8 @@ export function createHealthRouter(database: Database) {
       if (
         body.achievedOn &&
         (body.achievedOn < access.profile.dateOfBirth ||
-          body.achievedOn > new Date().toISOString().slice(0, 10))
+          body.achievedOn >
+            familyDate(new Date().toISOString(), access.familyTimezone))
       ) {
         sendError(
           response,

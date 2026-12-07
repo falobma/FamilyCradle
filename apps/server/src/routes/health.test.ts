@@ -726,4 +726,39 @@ describe("health record routes", () => {
       suggestedStart: null,
     });
   });
+
+  it("allows toggling vaccine options back and forth and keeps velocity null when weight is null", async () => {
+    const first = await request(app)
+      .put(`/api/children/${childId}/vaccine-options`)
+      .set(asUser(parentId))
+      .send({ group: "ROTA_PRODUCT", value: "RV5" });
+    expect(first.status).toBe(200);
+
+    const back = await request(app)
+      .put(`/api/children/${childId}/vaccine-options`)
+      .set(asUser(parentId))
+      .send({ group: "ROTA_PRODUCT", value: "RV1" });
+    expect(back.status).toBe(200);
+
+    const lengthOnlyId = createUuidV7();
+    const lengthOnly = await request(app)
+      .post(`/api/children/${childId}/growth`)
+      .set(asUser(parentId))
+      .send({
+        id: lengthOnlyId,
+        measuredAt: today,
+        lengthMm: 520,
+      });
+    expect(lengthOnly.status).toBe(201);
+
+    const listed = await request(app)
+      .get(`/api/children/${childId}/growth`)
+      .set(asUser(parentId));
+    expect(listed.status).toBe(200);
+    const lengthOnlyItem = listed.body.items.find(
+      (item: { id: string }) => item.id === lengthOnlyId,
+    );
+    expect(lengthOnlyItem).toBeTruthy();
+    expect(lengthOnlyItem.averageWeightDeltaGPerDay).toBeNull();
+  });
 });

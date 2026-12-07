@@ -1041,4 +1041,116 @@ describe("log entry routes", () => {
       [secondChildId, "running"],
     ]);
   });
+
+  it("computes durationSec for right-only manual breastfeeding, updates duration on PATCH, reports duplicate ID conflicts cleanly, and allows early-morning WIB logs on DOB", async () => {
+    const bfId = "019ac600-0000-7000-8000-000000000114";
+    const bfCreated = await request(app)
+      .post(`/api/families/${familyId}/logs`)
+      .set("x-test-user", userId)
+      .send({
+        id: bfId,
+        childId,
+        type: "breastfeed",
+        startedAt: "2026-03-10T10:00:00.000Z",
+        endedAt: "2026-03-10T10:20:00.000Z",
+        details: { rightSec: 720, lastSide: "right" },
+      });
+    expect(bfCreated.status).toBe(201);
+    expect(bfCreated.body.durationSec).toBe(720);
+
+    const duplicate = await request(app)
+      .post(`/api/families/${familyId}/logs`)
+      .set("x-test-user", userId)
+      .send({
+        id: bfId,
+        childId,
+        type: "breastfeed",
+        startedAt: "2026-03-10T10:00:00.000Z",
+        endedAt: "2026-03-10T10:20:00.000Z",
+        details: { rightSec: 720, lastSide: "right" },
+      });
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error.message).toBe(
+      "A log entry with this ID already exists.",
+    );
+
+    const patched = await request(app)
+      .patch(`/api/logs/${bfId}`)
+      .set("x-test-user", userId)
+      .send({
+        version: 1,
+        endedAt: "2026-03-10T10:25:00.000Z",
+        details: { rightSec: 900, lastSide: "right" },
+      });
+    expect(patched.status).toBe(200);
+    expect(patched.body.durationSec).toBe(900);
+
+    const newbornId = "019ac600-0000-7000-8000-000000000115";
+    await db.insert(child).values({
+      id: newbornId,
+      familyId,
+      name: "Newborn WIB",
+      sex: "female",
+      dateOfBirth: "2026-03-15",
+      birthWeightG: 3100,
+      createdBy: userId,
+      createdAt: now,
+      updatedAt: now,
+      updatedBy: userId,
+    });
+    const wibMorningLog = await request(app)
+      .post(`/api/families/${familyId}/logs`)
+      .set("x-test-user", userId)
+      .send({
+        id: "019ac600-0000-7000-8000-000000000116",
+        childId: newbornId,
+        type: "diaper",
+        startedAt: "2026-03-14T19:00:00.000Z",
+        details: { kind: "wet" },
+      });
+    expect(wibMorningLog.status).toBe(201);
+
+    const pumpId = "019ac600-0000-7000-8000-000000000117";
+    const pumpStart = await request(app)
+      .post(`/api/families/${familyId}/logs`)
+      .set("x-test-user", userId)
+      .send({
+        id: pumpId,
+        type: "pumping",
+        startedAt: new Date().toISOString(),
+        amountMl: 0,
+        details: { sideMode: "separate" },
+      });
+    expect(pumpStart.status).toBe(201);
+    const pumpStop = await request(app)
+      .post(`/api/logs/${pumpId}/timer/stop`)
+      .set("x-test-user", userId)
+      .send({ leftMl: 60, rightMl: 55 });
+    expect(pumpStop.status).toBe(200);
+    expect(pumpStop.body.amountMl).toBe(115);
+    expect(pumpStop.body.details).toMatchObject({ leftMl: 60, rightMl: 55 });
+
+    const expiredDeletedId = "019ac600-0000-7000-8000-000000000118";
+    const tenDaysAgo = new Date(Date.now() - 10 * 86_400_000).toISOString();
+    await db.insert(logEntry).values({
+      id: expiredDeletedId,
+      familyId,
+      childId,
+      type: "diaper",
+      status: "completed",
+      startedAt: tenDaysAgo,
+      endedAt: tenDaysAgo,
+      details: JSON.stringify({ kind: "wet" }),
+      source: "manual",
+      createdBy: userId,
+      updatedBy: userId,
+      createdAt: tenDaysAgo,
+      updatedAt: tenDaysAgo,
+      deletedAt: tenDaysAgo,
+    });
+    const expiredRestore = await request(app)
+      .post(`/api/logs/${expiredDeletedId}/restore`)
+      .set("x-test-user", userId);
+    expect(expiredRestore.status).toBe(404);
+  });
 });

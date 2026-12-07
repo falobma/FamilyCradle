@@ -24,10 +24,28 @@ export default defineConfig({
             purpose: "any maskable",
           },
         ],
+        shortcuts: [
+          {
+            name: "Catat susu",
+            short_name: "Susu",
+            url: "/today?quick=bottle",
+          },
+          {
+            name: "Catat popok",
+            short_name: "Popok",
+            url: "/today?quick=diaper",
+          },
+          {
+            name: "Mulai tidur",
+            short_name: "Tidur",
+            url: "/today?quick=sleep",
+          },
+        ],
       },
       workbox: {
         globPatterns: ["**/*.{css,html,js,svg,woff2}"],
         importScripts: ["/push-sw.js"],
+        navigateFallbackDenylist: [/^\/api\//],
       },
     }),
   ],

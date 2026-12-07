@@ -220,7 +220,10 @@ export function calculateMilkTarget({
 }): MilkTargetResult {
   const familyToday = familyDateTime(now, timeZone).date;
   const correctedBirth = correctedBirthDate(child, familyToday);
-  const ageDays = differenceInCalendarDays(familyToday, correctedBirth);
+  const ageDays = Math.max(
+    0,
+    differenceInCalendarDays(familyToday, correctedBirth),
+  );
   const weight = measurements
     .filter((measurement) => measurement.weightG !== null)
     .sort((left, right) => right.measuredAt.localeCompare(left.measuredAt))[0];

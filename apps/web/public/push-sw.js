@@ -1,5 +1,5 @@
 self.addEventListener("push", (event) => {
-  let payload = {};
+  let payload;
   try {
     payload = event.data ? event.data.json() : {};
   } catch {
@@ -18,14 +18,19 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = new URL(event.notification.data?.url || "/account", self.location.origin);
+  const url = new URL(
+    event.notification.data?.url || "/account",
+    self.location.origin,
+  );
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
-      const existing = clients.find((client) => "focus" in client);
-      if (existing && "navigate" in existing) {
-        return existing.navigate(url.href).then((client) => client?.focus());
-      }
-      return self.clients.openWindow(url.href);
-    }),
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((clients) => {
+        const existing = clients.find((client) => "focus" in client);
+        if (existing && "navigate" in existing) {
+          return existing.navigate(url.href).then((client) => client?.focus());
+        }
+        return self.clients.openWindow(url.href);
+      }),
   );
 });

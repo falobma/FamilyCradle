@@ -37,6 +37,7 @@ export function addOffset(date: string, offset: string): string {
 }
 
 export function ageMonths(birthDate: string, onDate: string): number {
+  if (onDate.slice(0, 10) <= birthDate.slice(0, 10)) return 0;
   const birth = new Date(`${birthDate.slice(0, 10)}T00:00:00.000Z`);
   const current = new Date(`${onDate.slice(0, 10)}T00:00:00.000Z`);
   let months =
