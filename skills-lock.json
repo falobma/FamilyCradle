@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "magic-ui": {
+      "commit": "6874efdc42dec5d5d52005743abc69bf0e8c9fe7",
+      "computedHash": "c3c2c62eaaf4ddd64a323d1786ea5e798dd86dbf20664fa43eaa306c7c526a33",
+      "skillPath": "skills/magic-ui/SKILL.md",
+      "source": "magicuidesign/magicui",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

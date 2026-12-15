@@ -442,10 +442,22 @@
 
 :root[data-theme="dark"] .bottom-nav,
 :root[data-theme="dark"] .install-banner,
-:root[data-theme="dark"] .dim-toggle-button {
+:root[data-theme="dark"] .topbar-dim-button {
   background-color: var(--surface-card);
   border-color: var(--border-subtle);
   color: var(--color-cocoa-900);
+}
+
+:root[data-theme="dark"] .topbar-dim-button[aria-pressed="true"] {
+  background-color: #6d5a9e;
+  border-color: #6d5a9e;
+  color: white;
+}
+
+:root[data-theme="dark"] .topbar-dim-button[aria-pressed="true"]:hover {
+  background-color: #5b498c;
+  border-color: #5b498c;
+  color: white;
 }
 
 :root[data-theme="dark"] .bottom-nav-fab {
@@ -806,7 +818,7 @@
 }
 
 :root[data-theme="dark"] .topbar-menu summary:hover,
-:root[data-theme="dark"] .dim-toggle-button:hover {
+:root[data-theme="dark"] .topbar-dim-button:hover:not([aria-pressed="true"]) {
   background: var(--surface-soft);
   border-color: rgb(232 217 200 / 28%);
   color: var(--color-cocoa-900);
@@ -821,7 +833,7 @@
   color: var(--color-cocoa-900);
 }
 
-:root[data-theme="dark"] .topbar-settings-button {
+:root[data-theme="dark"] .topbar-menu-links {
   border-top-color: var(--border-subtle);
 }
 

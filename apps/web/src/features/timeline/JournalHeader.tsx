@@ -1,4 +1,6 @@
 import { useTranslation } from "react-i18next";
+import { ChevronLeftIcon } from "../../components/ui/icons/chevron-left";
+import { ChevronRightIcon } from "../../components/ui/icons/chevron-right";
 import { familyDateInTz, localDate } from "./journalHelpers";
 import type { Child } from "./journalHelpers";
 
@@ -70,9 +72,7 @@ export function JournalHeader({
           }
           aria-label={t("previousDay")}
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="m15 5-7 7 7 7" />
-          </svg>
+          <ChevronLeftIcon size={18} aria-hidden="true" />
         </button>
         <input
           type="date"
@@ -95,9 +95,7 @@ export function JournalHeader({
           }
           aria-label={t("nextDay")}
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="m9 5 7 7-7 7" />
-          </svg>
+          <ChevronRightIcon size={18} aria-hidden="true" />
         </button>
       </div>
       {childrenList.length > 1 &&

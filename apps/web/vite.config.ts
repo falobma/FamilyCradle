@@ -18,9 +18,9 @@ export default defineConfig({
         display: "standalone",
         icons: [
           {
-            src: "/icons/familycradle.svg",
-            sizes: "any",
-            type: "image/svg+xml",
+            src: "/icons/familycradle.png",
+            sizes: "512x512",
+            type: "image/png",
             purpose: "any maskable",
           },
         ],
@@ -43,7 +43,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ["**/*.{css,html,js,svg,woff2}"],
+        globPatterns: ["**/*.{css,html,js,png,svg,woff2}"],
         importScripts: ["/push-sw.js"],
         navigateFallbackDenylist: [/^\/api\//],
       },

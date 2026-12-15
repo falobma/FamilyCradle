@@ -298,7 +298,7 @@ h2 {
 .journal-entry-card,
 .journal-child-pill,
 .journal-day-button,
-.dim-toggle-button,
+.topbar-dim-button,
 .topbar-menu summary,
 .desktop-log-fab {
   transition:
@@ -317,7 +317,7 @@ h2 {
 .journal-entry-card:active:not(:disabled),
 .journal-child-pill:active:not(:disabled),
 .journal-day-button:active:not(:disabled),
-.dim-toggle-button:active:not(:disabled),
+.topbar-dim-button:active:not(:disabled),
 .topbar-menu summary:active,
 .desktop-log-fab:active {
   transform: scale(0.97);

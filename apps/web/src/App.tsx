@@ -8,6 +8,18 @@ import {
   useLocation,
   useNavigate,
 } from "react-router";
+import { ActivityIcon as PulseActivityIcon } from "./components/ui/icons/activity";
+import { ClockIcon } from "./components/ui/icons/clock";
+import { HomeIcon } from "./components/ui/icons/home";
+import { MoonIcon } from "./components/ui/icons/moon";
+import { SettingsIcon } from "./components/ui/icons/settings";
+import { SparklesIcon } from "./components/ui/icons/sparkles";
+import { SunIcon } from "./components/ui/icons/sun";
+import { UsersIcon } from "./components/ui/icons/users";
+import { BlurFade } from "./components/ui/blur-fade";
+import { DotPattern } from "./components/ui/dot-pattern";
+import { MagicCard } from "./components/ui/magic-card";
+import { ShinyButton } from "./components/ui/shiny-button";
 import { FamilyPortal } from "./features/family/FamilyPortal";
 import { PrivacyPage, TermsPage } from "./features/legal/LegalPages";
 import { clearOfflineCache, loadSessionSnapshot } from "./lib/offlineCache";
@@ -324,47 +336,65 @@ function App() {
     <>
       <section className="hero" id="home">
         <div className="hero-copy">
-          <p className="eyebrow">
-            <span className="eyebrow-line" />
-            {t("eyebrow")}
-          </p>
-          <h1>{t("headline")}</h1>
-          <p className="hero-description">{t("intro")}</p>
-          <a className="text-link" href="#how-it-helps">
-            {t("learnMore")}
-            <span aria-hidden="true">↗</span>
-          </a>
-          <p className="coming-note">{t("coming")}</p>
+          <BlurFade delay={0.04}>
+            <p className="eyebrow">
+              <span className="eyebrow-line" />
+              {t("eyebrow")}
+            </p>
+            <h1>{t("headline")}</h1>
+          </BlurFade>
+          <BlurFade delay={0.12}>
+            <p className="hero-description">{t("intro")}</p>
+          </BlurFade>
+          <BlurFade delay={0.18}>
+            <div className="hero-actions">
+              <ShinyButton
+                className="landing-cta-button"
+                onClick={() => void navigate("/account")}
+              >
+                {t("openJournal")}
+              </ShinyButton>
+              <a className="text-link" href="#how-it-helps">
+                {t("learnMore")}
+                <span aria-hidden="true">↗</span>
+              </a>
+            </div>
+            <p className="coming-note">{t("coming")}</p>
+          </BlurFade>
         </div>
 
-        <div
-          className="illustration"
-          aria-label={t("illustrationAlt")}
-          role="img"
-        >
-          <div className="illustration-sun" />
-          <div className="illustration-orbit orbit-one" />
-          <div className="illustration-orbit orbit-two" />
-          <div className="cradle">
-            <div className="cradle-canopy" />
-            <div className="cradle-mattress">
-              <span className="cradle-pillow" />
-              <span className="cradle-blanket" />
+        <BlurFade delay={0.14}>
+          <div
+            className="illustration"
+            aria-label={t("illustrationAlt")}
+            role="img"
+          >
+            <DotPattern
+              className="landing-dot-pattern"
+              width={20}
+              height={20}
+              cr={1.2}
+            />
+            <div className="illustration-sun" />
+            <div className="cradle">
+              <div className="cradle-canopy" />
+              <div className="cradle-mattress">
+                <span className="cradle-pillow" />
+                <span className="cradle-blanket" />
+              </div>
+              <div className="cradle-rail">
+                <span />
+                <span />
+                <span />
+              </div>
+              <div className="cradle-leg cradle-leg-left" />
+              <div className="cradle-leg cradle-leg-right" />
             </div>
-            <div className="cradle-rail">
-              <span />
-              <span />
-              <span />
-            </div>
-            <div className="cradle-leg cradle-leg-left" />
-            <div className="cradle-leg cradle-leg-right" />
+            <span className="illustration-caption">
+              {t("illustrationCaption")}
+            </span>
           </div>
-          <span className="sparkle sparkle-one">✦</span>
-          <span className="sparkle sparkle-two">✦</span>
-          <span className="illustration-caption">
-            {t("illustrationCaption")}
-          </span>
-        </div>
+        </BlurFade>
       </section>
 
       <section className="help-section" id="how-it-helps">
@@ -375,52 +405,69 @@ function App() {
         </div>
 
         <div className="feature-grid">
-          <article className="feature-card">
-            <span className="feature-card-friend" aria-hidden="true">
-              🐻
-            </span>
-            <span className="feature-icon feature-icon-milk" aria-hidden="true">
-              <svg viewBox="0 0 32 32" fill="none">
-                <path d="M12 5h8v4l3 4v13H9V13l3-4V5Z" />
-                <path d="M12 9h8M9 15h14M16 19v5m-2.5-2.5h5" />
-              </svg>
-            </span>
-            <h3>{t("featureMilkTitle")}</h3>
-            <p>{t("featureMilkBody")}</p>
-          </article>
-          <article className="feature-card">
-            <span className="feature-card-friend" aria-hidden="true">
-              🐰
-            </span>
-            <span
-              className="feature-icon feature-icon-sleep"
-              aria-hidden="true"
+          <BlurFade inView delay={0.04}>
+            <MagicCard
+              className="feature-card-magic"
+              gradientColor="rgb(155 139 209 / 14%)"
+              gradientFrom="#9b8bd1"
+              gradientTo="#ee9f45"
+              gradientOpacity={0.55}
             >
-              <svg viewBox="0 0 32 32" fill="none">
-                <path d="M24.5 19.5A10 10 0 0 1 12.5 7.5 10 10 0 1 0 24.5 19.5Z" />
-                <path d="m22 6 .8 2.2L25 9l-2.2.8L22 12l-.8-2.2L19 9l2.2-.8L22 6Z" />
-              </svg>
-            </span>
-            <h3>{t("featureSleepTitle")}</h3>
-            <p>{t("featureSleepBody")}</p>
-          </article>
-          <article className="feature-card">
-            <span className="feature-card-friend" aria-hidden="true">
-              🐣
-            </span>
-            <span
-              className="feature-icon feature-icon-family"
-              aria-hidden="true"
+              <article className="feature-card">
+                <span
+                  className="feature-icon feature-icon-milk"
+                  aria-hidden="true"
+                >
+                  <svg viewBox="0 0 32 32" fill="none">
+                    <path d="M12 5h8v4l3 4v13H9V13l3-4V5Z" />
+                    <path d="M12 9h8M9 15h14M16 19v5m-2.5-2.5h5" />
+                  </svg>
+                </span>
+                <h3>{t("featureMilkTitle")}</h3>
+                <p>{t("featureMilkBody")}</p>
+              </article>
+            </MagicCard>
+          </BlurFade>
+          <BlurFade inView delay={0.12}>
+            <MagicCard
+              className="feature-card-magic"
+              gradientColor="rgb(155 139 209 / 14%)"
+              gradientFrom="#9b8bd1"
+              gradientTo="#ee9f45"
+              gradientOpacity={0.55}
             >
-              <svg viewBox="0 0 32 32" fill="none">
-                <circle cx="12" cy="11" r="3.5" />
-                <circle cx="22" cy="13" r="2.8" />
-                <path d="M5.5 25v-2.2a6.5 6.5 0 0 1 13 0V25h-13Zm14.2 0v-2a5 5 0 0 1 8.3-3.8" />
-              </svg>
-            </span>
-            <h3>{t("featureFamilyTitle")}</h3>
-            <p>{t("featureFamilyBody")}</p>
-          </article>
+              <article className="feature-card">
+                <span
+                  className="feature-icon feature-icon-sleep"
+                  aria-hidden="true"
+                >
+                  <MoonIcon size={24} />
+                </span>
+                <h3>{t("featureSleepTitle")}</h3>
+                <p>{t("featureSleepBody")}</p>
+              </article>
+            </MagicCard>
+          </BlurFade>
+          <BlurFade inView delay={0.2}>
+            <MagicCard
+              className="feature-card-magic"
+              gradientColor="rgb(155 139 209 / 14%)"
+              gradientFrom="#9b8bd1"
+              gradientTo="#ee9f45"
+              gradientOpacity={0.55}
+            >
+              <article className="feature-card">
+                <span
+                  className="feature-icon feature-icon-family"
+                  aria-hidden="true"
+                >
+                  <UsersIcon size={24} />
+                </span>
+                <h3>{t("featureFamilyTitle")}</h3>
+                <p>{t("featureFamilyBody")}</p>
+              </article>
+            </MagicCard>
+          </BlurFade>
         </div>
       </section>
     </>
@@ -449,7 +496,7 @@ function App() {
           aria-label="FamilyCradle home"
         >
           <span className="brand-mark" aria-hidden="true">
-            <img src="/icons/familycradle.svg" alt="" />
+            <img src="/icons/familycradle.png" alt="" />
           </span>
           <span className="brand-name">FamilyCradle</span>
         </Link>
@@ -487,69 +534,11 @@ function App() {
               >
                 {t("healthNav")}
               </Link>
-              <Link
-                className="today-nav-button desktop-nav-item"
-                to="/settings"
-                aria-current={
-                  location.pathname === "/settings" ? "page" : undefined
-                }
-              >
-                {t("account")}
-              </Link>
             </>
           )}
-          <button
-            type="button"
-            className="dim-toggle-button"
-            aria-pressed={dimScreen}
-            aria-label={t("dimScreen")}
-            title={t("dimScreen")}
-            onClick={() =>
-              setDimScreen((value) => {
-                const next = !value;
-                writeStorage("familycradle.dimScreen", next ? "1" : "0");
-                return next;
-              })
-            }
-          >
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <circle
-                cx="12"
-                cy="12"
-                r="4.5"
-                stroke="currentColor"
-                strokeWidth="1.8"
-              />
-              <path
-                d="M12 3v2M12 19v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M3 12h2M19 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                opacity={dimScreen ? "0.4" : "1"}
-              />
-              {dimScreen && (
-                <path
-                  d="M12 7.5a4.5 4.5 0 0 0 0 9V7.5Z"
-                  fill="currentColor"
-                />
-              )}
-            </svg>
-          </button>
           <details className="topbar-menu" ref={menuRef}>
             <summary aria-label={t("configuration")}>
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                />
-                <path
-                  d="m19.4 13.5 1-1.5-1-1.5-1.6-.4a6.8 6.8 0 0 0-.6-1.4l.8-1.5-1.4-1.4-1.5.8a6.8 6.8 0 0 0-1.4-.6L13.5 4h-3l-.4 1.6a6.8 6.8 0 0 0-1.4.6l-1.5-.8-1.4 1.4.8 1.5a6.8 6.8 0 0 0-.6 1.4l-1.6.4-1 1.5 1 1.5 1.6.4c.1.5.3 1 .6 1.4l-.8 1.5 1.4 1.4 1.5-.8c.4.3.9.5 1.4.6l.4 1.6h3l.4-1.6c.5-.1 1-.3 1.4-.6l1.5.8 1.4-1.4-.8-1.5c.3-.4.5-.9.6-1.4l1.6-.4Z"
-                  stroke="currentColor"
-                  strokeLinejoin="round"
-                  strokeWidth="1.8"
-                />
-              </svg>
+              <SettingsIcon size={21} aria-hidden="true" />
             </summary>
             <div className="topbar-menu-panel">
               <div
@@ -589,17 +578,48 @@ function App() {
                   ))}
                 </div>
               </div>
+              <button
+                type="button"
+                className="topbar-dim-button"
+                aria-pressed={dimScreen}
+                onClick={() =>
+                  setDimScreen((value) => {
+                    const next = !value;
+                    writeStorage("familycradle.dimScreen", next ? "1" : "0");
+                    return next;
+                  })
+                }
+              >
+                <span>{t("dimScreen")}</span>
+                {dimScreen ? (
+                  <MoonIcon size={18} aria-hidden="true" />
+                ) : (
+                  <SunIcon size={18} aria-hidden="true" />
+                )}
+              </button>
               {signedIn && (
-                <button
-                  className="topbar-settings-button"
-                  onClick={() => {
-                    if (menuRef.current) menuRef.current.open = false;
-                    void navigate("/settings");
-                  }}
-                  type="button"
-                >
-                  {t("familySettings")}
-                </button>
+                <div className="topbar-menu-links">
+                  <button
+                    className="topbar-settings-button"
+                    onClick={() => {
+                      if (menuRef.current) menuRef.current.open = false;
+                      void navigate("/settings?tab=account");
+                    }}
+                    type="button"
+                  >
+                    {t("account")}
+                  </button>
+                  <button
+                    className="topbar-settings-button"
+                    onClick={() => {
+                      if (menuRef.current) menuRef.current.open = false;
+                      void navigate("/settings");
+                    }}
+                    type="button"
+                  >
+                    {t("familySettings")}
+                  </button>
+                </div>
               )}
             </div>
           </details>
@@ -671,7 +691,7 @@ function App() {
         <footer className="footer">
           <Link className="brand brand-small" to="/">
             <span className="brand-mark" aria-hidden="true">
-              <img src="/icons/familycradle.svg" alt="" />
+              <img src="/icons/familycradle.png" alt="" />
             </span>
             <span className="brand-name">FamilyCradle</span>
           </Link>
@@ -712,14 +732,7 @@ function App() {
             className="bottom-nav-item"
             aria-current={location.pathname === "/today" ? "page" : undefined}
           >
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1v-9.5Z"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <HomeIcon size={22} aria-hidden="true" />
             <span>{t("today")}</span>
           </Link>
           <Link
@@ -729,14 +742,7 @@ function App() {
               location.pathname === "/timeline" ? "page" : undefined
             }
           >
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M5 7h14M5 12h14M5 17h9"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              />
-            </svg>
+            <ClockIcon size={22} aria-hidden="true" />
             <span>{t("timelineNav")}</span>
           </Link>
           <button
@@ -758,47 +764,20 @@ function App() {
           <Link
             to="/health"
             className="bottom-nav-item"
-            aria-current={
-              location.pathname === "/health" ||
-              location.pathname === "/insights"
-                ? "page"
-                : undefined
-            }
+            aria-current={location.pathname === "/health" ? "page" : undefined}
           >
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M4 16l4.5-4.5 3.5 3.5L19.5 7.5"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <PulseActivityIcon size={22} aria-hidden="true" />
             <span>{t("healthNav")}</span>
           </Link>
           <Link
-            to="/settings"
+            to="/insights"
             className="bottom-nav-item"
             aria-current={
-              location.pathname === "/settings" ? "page" : undefined
+              location.pathname === "/insights" ? "page" : undefined
             }
           >
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <circle
-                cx="12"
-                cy="8"
-                r="3.5"
-                stroke="currentColor"
-                strokeWidth="1.8"
-              />
-              <path
-                d="M5 20a7 7 0 0 1 14 0"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              />
-            </svg>
-            <span>{t("account")}</span>
+            <SparklesIcon size={22} aria-hidden="true" />
+            <span>{t("insights")}</span>
           </Link>
         </nav>
       )}

@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router";
 import { QUICK_LOG_ACTIONS } from "@familycradle/shared";
 import type { QuickLogAction } from "@familycradle/shared";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -119,9 +120,35 @@ export function FamilyPortal({
   const [confirmState, setConfirmState] = useState<ConfirmDialogState | null>(
     null,
   );
-  const [settingsTab, setSettingsTab] = useState<
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [settingsTabState, setSettingsTabState] = useState<
     "children" | "routines" | "members" | "account"
   >("children");
+  const tabParam = searchParams.get("tab");
+  const settingsTab =
+    view === "settings" &&
+    (tabParam === "account" ||
+      tabParam === "routines" ||
+      tabParam === "members" ||
+      tabParam === "children")
+      ? tabParam
+      : settingsTabState;
+
+  const setSettingsTab = (
+    nextTab: "children" | "routines" | "members" | "account",
+  ) => {
+    setSettingsTabState(nextTab);
+    if (searchParams.has("tab")) {
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.set("tab", nextTab);
+          return next;
+        },
+        { replace: true },
+      );
+    }
+  };
   const [runningTimers, setRunningTimers] = useState<Entry[]>([]);
   const [timerServerOffsetMs, setTimerServerOffsetMs] = useState(0);
   const [dateBounds] = useState(() => {

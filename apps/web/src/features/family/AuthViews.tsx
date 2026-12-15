@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import { EyeIcon } from "../../components/ui/icons/eye";
+import { EyeOffIcon } from "../../components/ui/icons/eye-off";
 
 function PasswordInput({
   autoComplete,
@@ -35,31 +37,9 @@ function PasswordInput({
         type="button"
       >
         {visible ? (
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M3 3l18 18M10.58 10.58a2 2 0 1 0 2.84 2.84M9.88 5.09A10.94 10.94 0 0 1 12 4.9c5.05 0 9.27 3.11 10.5 7.1a11.05 11.05 0 0 1-3.16 4.78M6.61 6.61A11.08 11.08 0 0 0 1.5 12c1.23 3.99 5.45 7.1 10.5 7.1 1.55 0 3.03-.3 4.38-.85"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <EyeOffIcon size={18} aria-hidden="true" />
         ) : (
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M1.5 12C2.73 8.01 6.95 4.9 12 4.9S21.27 8.01 22.5 12c-1.23 3.99-5.45 7.1-10.5 7.1S2.73 15.99 1.5 12Z"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinejoin="round"
-            />
-            <circle
-              cx="12"
-              cy="12"
-              r="3"
-              stroke="currentColor"
-              strokeWidth="1.8"
-            />
-          </svg>
+          <EyeIcon size={18} aria-hidden="true" />
         )}
       </button>
     </div>

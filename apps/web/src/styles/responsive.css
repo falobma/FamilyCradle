@@ -191,6 +191,7 @@
     flex-direction: column;
   }
 
+  a.desktop-nav-item,
   .desktop-nav-item,
   .desktop-log-fab {
     display: none;
@@ -199,7 +200,8 @@
   .language-option,
   .theme-option,
   .topbar-menu summary,
-  .dim-toggle-button,
+  .topbar-dim-button,
+  .topbar-settings-button,
   .today-nav-button,
   .journal-day-button,
   .ai-feedback-button,

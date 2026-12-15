@@ -1,3 +1,5 @@
+import { SettingsIcon } from "./ui/icons/settings";
+
 export type ActivityIconKind =
   | "bottle"
   | "breastfeed"
@@ -112,30 +114,11 @@ export function ActivityIcon({
 
   if (kind === "settings") {
     return (
-      <svg
+      <SettingsIcon
         className={`activity-icon activity-icon-settings${className ? ` ${className}` : ""}`}
-        width={size}
-        height={size}
-        viewBox="0 0 24 24"
-        fill="none"
+        size={size}
         aria-hidden="true"
-      >
-        <circle
-          cx="12"
-          cy="12"
-          r="3"
-          fill="currentColor"
-          fillOpacity="0.14"
-          stroke="currentColor"
-          strokeWidth="1.8"
-        />
-        <path
-          d="m19.4 13.5 1-1.5-1-1.5-1.6-.4a6.8 6.8 0 0 0-.6-1.4l.8-1.5-1.4-1.4-1.5.8a6.8 6.8 0 0 0-1.4-.6L13.5 4h-3l-.4 1.6a6.8 6.8 0 0 0-1.4.6l-1.5-.8-1.4 1.4.8 1.5a6.8 6.8 0 0 0-.6 1.4l-1.6.4-1 1.5 1 1.5 1.6.4c.1.5.3 1 .6 1.4l-.8 1.5 1.4 1.4 1.5-.8c.4.3.9.5 1.4.6l.4 1.6h3l.4-1.6c.5-.1 1-.3 1.4-.6l1.5.8 1.4-1.4-.8-1.5c.3-.4.5-.9.6-1.4l1.6-.4Z"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinejoin="round"
-        />
-      </svg>
+      />
     );
   }
 

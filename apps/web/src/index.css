@@ -9,6 +9,7 @@
 :root {
   font-family: var(--font-sans);
   color: var(--color-cocoa-900);
+  --primary: #6d5a9e;
   --growth-reference-fill: #8a9e77;
   --growth-reference-stroke: #536f43;
   --growth-reference-mark: #fffdfa;
@@ -37,6 +38,7 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   color: var(--color-night-text);
+  --primary: #a699c9;
   background:
     radial-gradient(
       ellipse 80% 50% at 12% 0%,
