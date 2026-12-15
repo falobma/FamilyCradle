@@ -85,6 +85,9 @@ describe("FamilyPortal", () => {
 
     const passwordInput = screen.getByLabelText("Password");
     expect(passwordInput).toHaveAttribute("maxlength", "128");
+    expect(passwordInput).toHaveAttribute("type", "password");
+    await user.click(screen.getByRole("button", { name: "Show password" }));
+    expect(passwordInput).toHaveAttribute("type", "text");
     expect(fetchSpy).toHaveBeenCalledWith(
       "/api/auth/get-session",
       expect.any(Object),
@@ -184,6 +187,11 @@ describe("FamilyPortal", () => {
       </MemoryRouter>,
     );
 
+    const accountTab = await screen.findByRole("tab", {
+      name: "Preferences & Account",
+    });
+    await user.click(accountTab);
+
     const displayNameInput = await screen.findByLabelText("Display name");
     await user.clear(displayNameInput);
     await user.type(displayNameInput, "Ibu Kala");
@@ -200,8 +208,11 @@ describe("FamilyPortal", () => {
       ).toBe(true),
     );
 
+    await user.click(
+      screen.getByRole("tab", { name: "Routines & Quick Log" }),
+    );
     expect(screen.queryByText(/Medicine schedule/)).not.toBeInTheDocument();
-    const enabledCheckbox = screen.getByLabelText("Enabled");
+    const enabledCheckbox = await screen.findByLabelText("Enabled");
     await user.click(enabledCheckbox);
     const saveButtons = screen.getAllByRole("button", { name: "Save" });
     await user.click(saveButtons[0]!);
@@ -225,6 +236,7 @@ describe("FamilyPortal", () => {
       ).toBe(true),
     );
 
+    await user.click(screen.getByRole("tab", { name: "Children" }));
     await user.click(screen.getByRole("button", { name: "+ Add child" }));
     await user.type(screen.getByLabelText("Child’s name"), "Raka");
     await user.type(screen.getByLabelText("Date of birth"), "2026-03-01");
@@ -254,6 +266,9 @@ describe("FamilyPortal", () => {
     });
 
     const promptSpy = vi.spyOn(window, "prompt");
+    await user.click(
+      screen.getByRole("tab", { name: "Preferences & Account" }),
+    );
     await user.click(screen.getByRole("button", { name: "Delete family" }));
     const confirmInput = screen.getByLabelText(
       "Type the family name to temporarily delete it:",

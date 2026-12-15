@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,9 +26,6 @@ const baseProps = {
   quickBottleMl: [60, 120],
   defaultChildId: "child-1",
   familyTimezone: "Asia/Jakarta",
-  members: [
-    { userId: "user-1", displayName: "Bunda Kala", role: "mom" as const },
-  ],
 };
 
 describe("Journal", () => {
@@ -149,7 +146,13 @@ describe("Journal", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.startsWith("/api/families/fam-1/sync")) {
-        return jsonResponse({ items: [], rev: 1, hasMore: false });
+        return jsonResponse({
+          items: url.includes("since=0")
+            ? [{ table: "log_entry", row: { id: "pump-1", rev: 1 } }]
+            : [],
+          rev: 1,
+          hasMore: false,
+        });
       }
       if (url === "/api/children/child-1/foods") {
         return jsonResponse({
@@ -286,9 +289,12 @@ describe("Journal", () => {
     expect(
       screen.queryByRole("button", { name: /\+ More/ }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Pumping/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Medicine/ })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Medicine/ }));
+    const quickLog = screen.getByRole("region", { name: "Quick log" });
+    expect(within(quickLog).getByRole("button", { name: /Pumping/ })).toBeInTheDocument();
+    expect(
+      within(quickLog).getByRole("button", { name: /Medicine/ }),
+    ).toBeInTheDocument();
+    await user.click(within(quickLog).getByRole("button", { name: /Medicine/ }));
     expect(
       screen.getByRole("heading", { name: "Medicine" }),
     ).toBeInTheDocument();
@@ -351,5 +357,77 @@ describe("Journal", () => {
 
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+  });
+
+  it("opens category history popup when clicking a Today at a Glance card", async () => {
+    const nowIso = new Date().toISOString();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/families/fam-1/sync")) {
+        return jsonResponse({
+          items: url.includes("since=0")
+            ? [{ table: "log_entry", row: { id: "pump-1", rev: 1 } }]
+            : [],
+          rev: 1,
+          hasMore: false,
+        });
+      }
+      if (url === "/api/families/fam-1/timers/expire") {
+        return jsonResponse({ stopped: 0 });
+      }
+      if (url === "/api/families/fam-1/logs") {
+        return jsonResponse({
+          items: [
+            {
+              id: "pump-1",
+              type: "pumping",
+              childId: null,
+              startedAt: nowIso,
+              endedAt: nowIso,
+              status: "completed",
+              amountMl: 75,
+              details: { sideMode: "combined" },
+              note: null,
+              createdBy: "user-1",
+              createdByDisplayName: "Bunda Kala",
+              updatedBy: "user-1",
+              version: 1,
+              durationSec: 600,
+            },
+          ],
+        });
+      }
+      if (url === "/api/families/fam-1/logs/deleted") {
+        return jsonResponse({ items: [] });
+      }
+      return jsonResponse({});
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <Journal {...baseProps} />
+      </MemoryRouter>,
+    );
+
+    const glanceSection = await screen.findByRole("region", {
+      name: "Today at a glance",
+    });
+    const pumpingCard = await within(glanceSection).findByRole("button", {
+      name: /Pumping.*75 ml/i,
+    });
+    await user.click(pumpingCard);
+
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByRole("heading", { name: "Pumping", level: 2 }),
+    ).toBeInTheDocument();
+
+    const recordButton = within(dialog).getByRole("button", {
+      name: /75 ml.*Bunda Kala/i,
+    });
+    await user.click(recordButton);
+
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
   });
 });

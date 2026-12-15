@@ -1,0 +1,368 @@
+/* Redesigned Timeline — calm vertical rail & daily summary */
+.timeline-filters {
+  border-radius: 1.15rem;
+  padding: 0.7rem 0.85rem;
+}
+.timeline-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.timeline-filters .portal-inline-button[aria-pressed="true"] {
+  background: var(--color-cocoa-100, #efe7dc);
+  border-color: var(--color-cocoa-700, #6d523d);
+  color: var(--color-cocoa-900);
+  font-weight: 800;
+}
+.timeline-filters .timeline-all-chip[aria-pressed="true"] {
+  background: var(--color-cocoa-800, #5b4331);
+  border-color: var(--color-cocoa-800, #5b4331);
+  color: white;
+}
+.timeline-sort-button {
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.timeline-groups {
+  display: grid;
+  gap: 1rem;
+}
+.timeline-empty {
+  padding: 2rem 1rem;
+  text-align: center;
+  border: 1px dashed var(--color-cocoa-200);
+  border-radius: 1.1rem;
+  background: rgb(255 255 255 / 60%);
+}
+.timeline-day-card {
+  padding: 1rem 1.1rem;
+}
+.timeline-day-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding-bottom: 0.75rem;
+  margin-bottom: 0.35rem;
+}
+.timeline-day-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.timeline-day-badge {
+  padding: 0.16rem 0.55rem;
+  border-radius: 999px;
+  background: var(--color-cocoa-800, #5b4331);
+  color: white;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.timeline-day-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--color-cocoa-700);
+}
+.timeline-day-stats > span {
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  background: var(--color-sand-100, #f5efe6);
+}
+.timeline-day-stats .timeline-day-count {
+  background: transparent;
+  color: var(--color-cocoa-600, #7c6555);
+  padding-inline: 0.2rem;
+}
+
+.timeline-rail-list {
+  position: relative;
+  display: grid;
+  gap: 0.15rem;
+}
+.timeline-rail-list li + li {
+  border-top: 0;
+}
+.timeline-rail-item {
+  position: relative;
+}
+.timeline-rail-item:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 4.55rem;
+  top: 2.85rem;
+  bottom: -0.75rem;
+  width: 2px;
+  background: rgb(110 76 52 / 14%);
+  pointer-events: none;
+}
+.timeline-entry-row {
+  min-height: 64px;
+  grid-template-columns: 3.1rem auto minmax(0, 1fr) 18px;
+  gap: 0.7rem;
+  padding: 0.55rem 0.5rem;
+  border-radius: 0.9rem;
+}
+.timeline-entry-clock {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--color-cocoa-700);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.timeline-rail-node {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+}
+.timeline-entry-body {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.timeline-entry-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.5rem;
+}
+.timeline-entry-kind {
+  font-size: 0.76rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-cocoa-600, #7c6555);
+}
+.timeline-entry-headline strong {
+  font-size: 0.96rem;
+  color: var(--color-cocoa-900);
+}
+.timeline-entry-meta {
+  font-size: 0.78rem;
+  color: var(--color-cocoa-600, #7c6555);
+}
+.timeline-entry-note {
+  font-size: 0.8rem;
+  color: var(--color-cocoa-700);
+  font-style: italic;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.timeline-deleted-drawer {
+  margin-top: 1.1rem;
+  padding: 0.75rem 0.95rem;
+}
+.timeline-deleted-drawer summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  cursor: pointer;
+  list-style: none;
+}
+.timeline-deleted-drawer summary::-webkit-details-marker {
+  display: none;
+}
+.timeline-deleted-drawer ul {
+  margin-top: 0.65rem;
+}
+
+.quick-instant-pill.is-timer {
+  background: #f5f2fa;
+  border-color: #dfd5ee;
+}
+.quick-tile-hint {
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--color-lilac-100, #efe7f7);
+  color: var(--color-cocoa-800);
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+.timeline-search-row {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid rgb(110 76 52 / 10%);
+}
+.timeline-search-input {
+  flex: 1 1 12rem;
+  min-height: 40px;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--color-cocoa-200);
+  border-radius: 999px;
+  background: white;
+  color: var(--color-cocoa-900);
+  font: inherit;
+  font-size: 0.88rem;
+}
+.timeline-date-input {
+  min-height: 40px;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--color-cocoa-200);
+  border-radius: 999px;
+  background: white;
+  color: var(--color-cocoa-900);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+/* Apple Design + UI/UX Pro Max craft polish */
+body {
+  transition:
+    background-color 220ms ease,
+    color 220ms ease;
+}
+
+h1,
+h2 {
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.today-bento-metric,
+.timeline-entry-clock,
+.journal-status-grid strong,
+.schedule-progress-pill {
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-emoji {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.activity-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: -0.18em;
+}
+.activity-icon-bottle {
+  color: var(--color-peach-500);
+}
+.activity-icon-breastfeed {
+  color: var(--color-lilac-500);
+}
+.activity-icon-sleep {
+  color: var(--color-sleep);
+}
+.activity-icon-diaper,
+.activity-icon-pup {
+  color: var(--color-coral-500);
+}
+.activity-icon-wet,
+.activity-icon-pumping {
+  color: var(--color-sky-500);
+}
+.activity-icon-mpasi {
+  color: var(--color-mint-500);
+}
+.activity-icon-medicine {
+  color: var(--color-cocoa-600);
+}
+.activity-icon-settings {
+  color: currentColor;
+}
+
+.today-mini-label,
+.timeline-stat-chip,
+.timeline-deleted-label,
+.schedule-settings-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+}
+
+/* Instant pointer-down tactile feedback across interactive surfaces */
+.quick-instant-pill,
+.quick-activity-tile,
+.schedule-slot-button,
+.schedule-next-hero,
+.schedule-gear-button,
+.schedule-mode-tab,
+.journal-entry-card,
+.journal-child-pill,
+.journal-day-button,
+.dim-toggle-button,
+.topbar-menu summary,
+.desktop-log-fab {
+  transition:
+    transform 100ms ease-out,
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.quick-instant-pill:active:not(:disabled),
+.quick-activity-tile:active:not(:disabled),
+.schedule-slot-button:active:not(:disabled),
+.schedule-next-hero:active:not(:disabled),
+.schedule-gear-button:active:not(:disabled),
+.schedule-mode-tab:active:not(:disabled),
+.journal-entry-card:active:not(:disabled),
+.journal-child-pill:active:not(:disabled),
+.journal-day-button:active:not(:disabled),
+.dim-toggle-button:active:not(:disabled),
+.topbar-menu summary:active,
+.desktop-log-fab:active {
+  transform: scale(0.97);
+}
+
+/* Semantic status tokens */
+.schedule-status-banner.is-overdue,
+.journal-sync-pill {
+  background: var(--status-warning-bg);
+  color: var(--status-warning-text);
+}
+.schedule-status-banner.is-complete {
+  background: var(--status-success-bg);
+  color: var(--status-success-text);
+}
+
+/* Critically-damped bottom sheet / dialog entrance */
+@keyframes sheet-enter {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes backdrop-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+dialog[open].journal-detail-dialog,
+dialog[open].journal-sheet-dialog,
+dialog[open].schedule-check-dialog {
+  animation: sheet-enter 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+dialog[open].journal-detail-dialog::backdrop,
+dialog[open].journal-sheet-dialog::backdrop,
+dialog[open].schedule-check-dialog::backdrop {
+  animation: backdrop-fade 200ms ease-out;
+}

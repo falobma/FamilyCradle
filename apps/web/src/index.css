@@ -17,16 +17,17 @@
   --growth-value-halo: #fffdfa;
   background:
     radial-gradient(
-      circle at 15% 8%,
-      rgb(255 217 180 / 28%),
-      transparent 22rem
+      ellipse 80% 50% at 12% 0%,
+      rgb(155 139 209 / 14%) 0%,
+      transparent 65%
     ),
     radial-gradient(
-      circle at 88% 18%,
-      rgb(201 190 235 / 20%),
-      transparent 24rem
+      ellipse 75% 50% at 88% 4%,
+      rgb(125 178 214 / 12%) 0%,
+      transparent 65%
     ),
-    var(--color-cocoa-50);
+    linear-gradient(180deg, #f6f4fb 0%, #f8f7fc 48%, #f7f6fa 100%);
+  background-attachment: fixed;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -37,13 +38,18 @@
   color-scheme: dark;
   color: var(--color-night-text);
   background:
-    radial-gradient(circle at 15% 8%, rgb(169 124 85 / 12%), transparent 22rem),
     radial-gradient(
-      circle at 88% 18%,
-      rgb(143 191 176 / 8%),
-      transparent 24rem
+      ellipse 80% 50% at 12% 0%,
+      rgb(155 139 209 / 12%) 0%,
+      transparent 65%
+    ),
+    radial-gradient(
+      ellipse 75% 50% at 88% 4%,
+      rgb(107 166 205 / 10%) 0%,
+      transparent 65%
     ),
     var(--color-night-bg);
+  background-attachment: fixed;
   --color-cocoa-50: #1e1814;
   --color-cocoa-100: #2a221c;
   --color-cocoa-200: #3d3128;
@@ -111,7 +117,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 summary:focus-visible {
-  outline: 3px solid var(--color-cocoa-500);
+  outline: 3px solid #7b61b8;
   outline-offset: 3px;
 }
 

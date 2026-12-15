@@ -1,5 +1,4 @@
 import type { RequestHandler } from "express";
-import { OAuth2Client } from "google-auth-library";
 import type { createDatabase } from "../db/client.js";
 import type { Environment } from "../config.js";
 import { purgeExpiredData } from "../purge.js";
@@ -11,7 +10,18 @@ export function createInternalJobHandlers(
   db: Database,
   environment: Environment,
 ) {
-  const verifier = new OAuth2Client();
+  let verifierPromise: Promise<
+    InstanceType<(typeof import("google-auth-library"))["OAuth2Client"]>
+  > | null = null;
+
+  const getVerifier = () => {
+    if (!verifierPromise) {
+      verifierPromise = import("google-auth-library").then(
+        ({ OAuth2Client }) => new OAuth2Client(),
+      );
+    }
+    return verifierPromise;
+  };
 
   const createHandler =
     (job: "purge" | "reminders"): RequestHandler =>
@@ -25,6 +35,7 @@ export function createInternalJobHandlers(
       }
 
       try {
+        const verifier = await getVerifier();
         const ticket = await verifier.verifyIdToken({
           idToken: match[1],
           audience: environment.INTERNAL_JOB_AUDIENCE,

@@ -1,8 +1,8 @@
 .portal {
-  max-width: 760px;
+  max-width: 1120px;
   min-height: 65vh;
   margin: 0 auto;
-  padding: 64px 0 76px;
+  padding: 28px 0 68px;
 }
 
 .portal-heading {
@@ -744,4 +744,311 @@
 }
 .settings-deleted-drawer .portal-child-list {
   margin-top: 0.65rem;
+}
+
+/* Floating feedback + undo toast */
+.journal-toast {
+  position: fixed;
+  right: 1.25rem;
+  bottom: 1.5rem;
+  z-index: 60;
+  max-width: min(420px, calc(100vw - 2rem));
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 1rem;
+  box-shadow: 0 14px 32px rgb(51 36 26 / 18%);
+  animation: gentle-arrive 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.journal-toast-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 700;
+}
+
+.journal-toast-undo {
+  min-height: 36px;
+  padding: 0 0.75rem;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.journal-toast-close {
+  min-width: 34px;
+  min-height: 34px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: inherit;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.journal-toast-close:hover {
+  opacity: 1;
+  background: rgb(0 0 0 / 6%);
+}
+
+@media (max-width: 760px) {
+  .journal-toast {
+    left: 1rem;
+    right: 1rem;
+    bottom: calc(5.2rem + env(safe-area-inset-bottom));
+    max-width: none;
+  }
+}
+
+/* Persistent running timers banner across non-Today tabs */
+.persistent-timers-bar {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.persistent-timer-pill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid rgb(109 90 158 / 26%);
+  border-radius: 1rem;
+  background: linear-gradient(135deg, #f4f0fd 0%, #eef7fc 100%);
+  color: var(--color-cocoa-900);
+  box-shadow: 0 8px 20px rgb(76 60 120 / 8%);
+}
+
+.persistent-timer-pulse {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 9px;
+  border-radius: 50%;
+  background: #4f9d69;
+  box-shadow: 0 0 0 4px rgb(79 157 105 / 22%);
+}
+
+.persistent-timer-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.6rem;
+  font-size: 0.9rem;
+}
+
+.persistent-timer-clock {
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  color: #5b498c;
+}
+
+.persistent-timer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: auto;
+}
+
+.persistent-timer-stop {
+  min-height: 38px;
+  padding: 0 0.85rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: #674ea7;
+  color: #fffdfa;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.persistent-timer-stop:hover:not(:disabled) {
+  background: #553e91;
+}
+
+/* Styled confirmation dialog */
+dialog.confirm-dialog {
+  max-width: 420px;
+}
+
+.confirm-dialog-body {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1.25rem;
+}
+
+.confirm-dialog-body h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  color: var(--color-cocoa-900);
+}
+
+.confirm-dialog-message {
+  margin: 0;
+  color: var(--color-cocoa-700);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.confirm-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 0.4rem;
+}
+
+/* Password visibility toggle & sign-up consent group */
+.password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-field input {
+  padding-right: 48px;
+}
+
+.password-toggle-button {
+  position: absolute;
+  right: 4px;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-cocoa-600);
+  cursor: pointer;
+}
+
+.password-toggle-button:hover {
+  background: rgb(110 76 52 / 8%);
+  color: var(--color-cocoa-900);
+}
+
+.password-toggle-button svg {
+  width: 20px;
+  height: 20px;
+}
+
+.auth-consent-group {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--color-cocoa-50);
+  border: 1px solid rgb(110 76 52 / 10%);
+}
+
+/* Settings tabs */
+.settings-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgb(110 76 52 / 10%);
+}
+
+.settings-tab-button {
+  min-height: 40px;
+  padding: 0.35rem 0.9rem;
+  border: 1px solid rgb(110 76 52 / 14%);
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 78%);
+  color: var(--color-cocoa-800);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.settings-tab-button:hover:not([aria-selected="true"]) {
+  background: white;
+  border-color: var(--color-cocoa-400);
+}
+
+.settings-tab-button[aria-selected="true"] {
+  background: #6d5a9e;
+  border-color: #6d5a9e;
+  color: white;
+  box-shadow: 0 3px 10px rgb(109 90 158 / 22%);
+}
+
+/* Bottle preset chips editor */
+.bottle-preset-editor {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.bottle-preset-label {
+  color: var(--color-cocoa-800);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.bottle-preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.bottle-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 36px;
+  padding: 0.25rem 0.45rem 0.25rem 0.75rem;
+  border: 1px solid #bdaee8;
+  border-radius: var(--radius-pill);
+  background: #e6ddfb;
+  color: var(--color-cocoa-900);
+  font-size: 0.86rem;
+  font-weight: 800;
+}
+
+.bottle-preset-remove {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 65%);
+  color: var(--color-cocoa-800);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bottle-preset-remove:hover {
+  background: white;
+}
+
+.bottle-preset-add-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.bottle-preset-add-row input {
+  max-width: 150px;
 }

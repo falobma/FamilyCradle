@@ -3,7 +3,7 @@
 }
 
 .page-shell {
-  width: min(1120px, calc(100% - 64px));
+  width: min(1280px, calc(100% - 48px));
   margin-inline: auto;
   padding-top: env(safe-area-inset-top);
 }
@@ -12,12 +12,22 @@
   padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
 }
 
+@keyframes dim-overlay-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .dim-screen-overlay {
   position: fixed;
   inset: 0;
   z-index: 900;
   background: rgb(0 0 0 / 40%);
   pointer-events: none;
+  animation: dim-overlay-enter 220ms ease-out;
 }
 
 .dim-toggle-button {
@@ -30,6 +40,26 @@
   background: rgb(255 255 255 / 62%);
   color: var(--color-cocoa-700);
   cursor: pointer;
+  transition:
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.dim-toggle-button:hover {
+  transform: translateY(-1px);
+  background: rgb(255 255 255 / 92%);
+  border-color: rgb(110 76 52 / 24%);
+  color: var(--color-cocoa-900);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 90%),
+    0 10px 22px rgb(86 67 52 / 12%);
+}
+
+.dim-toggle-button:active {
+  transform: scale(0.95);
 }
 
 .dim-toggle-button[aria-pressed="true"] {
@@ -37,9 +67,19 @@
   color: var(--color-cocoa-50);
 }
 
+.dim-toggle-button[aria-pressed="true"]:hover {
+  background: var(--color-cocoa-800);
+  color: var(--color-cocoa-50);
+}
+
 .dim-toggle-button svg {
   width: 20px;
   height: 20px;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dim-toggle-button:hover svg {
+  transform: rotate(-14deg) scale(1.06);
 }
 
 .bottom-nav {
@@ -56,29 +96,29 @@
   gap: 0.55rem;
   min-height: 48px;
   padding: 0.55rem 1.15rem 0.55rem 0.7rem;
-  border: 1px solid rgb(255 255 255 / 22%);
+  border: 1px solid rgb(255 255 255 / 24%);
   border-radius: 9999px;
-  background: var(--color-cocoa-800, #5b4331);
+  background: #674ea7;
   color: #fffdfa;
   font: inherit;
   font-size: 0.92rem;
   font-weight: 800;
   box-shadow:
-    0 12px 28px rgb(51 36 26 / 24%),
-    inset 0 1px 0 rgb(255 255 255 / 22%);
+    0 12px 28px rgb(76 58 128 / 28%),
+    inset 0 1px 0 rgb(255 255 255 / 24%);
   cursor: pointer;
   transition:
-    transform 150ms ease,
-    box-shadow 150ms ease,
-    background-color 150ms ease;
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 160ms ease,
+    background-color 160ms ease;
 }
 
 .desktop-log-fab:hover {
   transform: translateY(-2px);
-  background: var(--color-cocoa-900, #433022);
+  background: #553e91;
   box-shadow:
-    0 16px 32px rgb(51 36 26 / 30%),
-    inset 0 1px 0 rgb(255 255 255 / 26%);
+    0 16px 32px rgb(76 58 128 / 34%),
+    inset 0 1px 0 rgb(255 255 255 / 28%);
 }
 
 .desktop-log-fab-plus {
@@ -217,6 +257,24 @@
   cursor: pointer;
   font-size: 13px;
   font-weight: 800;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.today-nav-button {
+  padding-inline: 12px;
+  border-radius: var(--radius-pill);
+}
+
+.today-nav-button:hover {
+  background: rgb(110 76 52 / 8%);
+  color: var(--color-cocoa-900);
+}
+
+.today-nav-button:active {
+  transform: scale(0.96);
 }
 
 .today-nav-button[aria-pressed="true"],
@@ -252,6 +310,26 @@ a.today-nav-button {
   list-style: none;
   font-size: 12px;
   font-weight: 800;
+  transition:
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.topbar-menu summary:hover {
+  transform: translateY(-1px);
+  background: rgb(255 255 255 / 92%);
+  border-color: rgb(110 76 52 / 24%);
+  color: var(--color-cocoa-900);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 90%),
+    0 10px 22px rgb(86 67 52 / 12%);
+}
+
+.topbar-menu summary:active {
+  transform: scale(0.95);
 }
 
 .topbar-menu summary::-webkit-details-marker {
@@ -261,6 +339,26 @@ a.today-nav-button {
 .topbar-menu summary svg {
   width: 21px;
   height: 21px;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.topbar-menu summary:hover svg {
+  transform: rotate(24deg);
+}
+
+.topbar-menu[open] summary svg {
+  transform: rotate(45deg);
+}
+
+@keyframes popover-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .topbar-menu-panel {
@@ -268,19 +366,29 @@ a.today-nav-button {
   z-index: 20;
   top: calc(100% + 8px);
   right: 0;
-  min-width: 220px;
+  min-width: 228px;
   display: grid;
   gap: 8px;
   padding: 10px;
-  border: 1px solid rgb(110 76 52 / 12%);
-  border-radius: 16px;
-  background: #fffdf9;
-  box-shadow: 0 16px 40px rgb(51 36 26 / 12%);
+  border: 1px solid rgb(134 114 202 / 20%);
+  border-radius: 18px;
+  background: rgb(251 249 255 / 92%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 80%),
+    0 18px 42px rgb(68 54 112 / 14%);
+  transform-origin: top right;
+}
+
+.topbar-menu[open] .topbar-menu-panel {
+  animation: popover-enter 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .topbar-menu .language-picker {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
   width: 100%;
 }
 
@@ -317,18 +425,66 @@ a.today-nav-button {
   cursor: pointer;
   font-size: 12px;
   font-weight: 800;
+  transition:
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 160ms ease,
+    transform 100ms ease-out,
+    box-shadow 180ms ease;
+}
+
+.theme-option:hover:not([aria-pressed="true"]) {
+  background: rgb(110 76 52 / 9%);
+  color: var(--color-cocoa-900);
+  transform: translateY(-1px);
+}
+
+.theme-option:active {
+  transform: scale(0.95);
 }
 
 .theme-option[aria-pressed="true"] {
-  background: var(--color-cocoa-600);
+  background: #6d5a9e;
   color: white;
+  box-shadow: 0 3px 10px rgb(109 90 158 / 26%);
+}
+
+.theme-option[aria-pressed="true"]:hover {
+  background: #5b498c;
 }
 
 .topbar-settings-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   width: 100%;
   border-top: 1px solid rgb(110 76 52 / 10%);
+  border-radius: 0 0 10px 10px;
   text-align: left;
   padding-inline: 10px;
+}
+
+.topbar-settings-button::after {
+  content: "›";
+  font-size: 16px;
+  line-height: 1;
+  color: var(--color-cocoa-500);
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 160ms ease;
+}
+
+.topbar-settings-button:hover {
+  background: rgb(110 76 52 / 7%);
+  color: var(--color-cocoa-900);
+}
+
+.topbar-settings-button:hover::after {
+  transform: translateX(3px);
+  color: var(--color-cocoa-800);
+}
+
+.topbar-settings-button:active {
+  transform: scale(0.98);
 }
 
 .build-status {
@@ -366,27 +522,47 @@ a.today-nav-button {
   cursor: pointer;
   font-size: 12px;
   font-weight: 800;
+  transition:
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 160ms ease,
+    transform 100ms ease-out,
+    box-shadow 180ms ease;
+}
+
+.language-option:hover:not([aria-pressed="true"]) {
+  background: rgb(110 76 52 / 9%);
+  color: var(--color-cocoa-900);
+  transform: translateY(-1px);
+}
+
+.language-option:active {
+  transform: scale(0.95);
 }
 
 .language-option[aria-pressed="true"] {
-  background: var(--color-cocoa-600);
+  background: #6d5a9e;
   color: white;
+  box-shadow: 0 3px 10px rgb(109 90 158 / 26%);
+}
+
+.language-option[aria-pressed="true"]:hover {
+  background: #5b498c;
 }
 
 .portal-open-button,
 .portal-primary {
   min-height: 48px;
   padding: 0 18px;
-  border: 1px solid rgb(110 76 52 / 8%);
+  border: 1px solid rgb(109 90 158 / 14%);
   border-radius: var(--radius-pill);
-  background: var(--color-cocoa-600);
+  background: #6d5a9e;
   color: white;
   cursor: pointer;
   font-size: 13px;
   font-weight: 800;
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 28%),
-    0 5px 0 rgb(109 73 48 / 18%);
+    0 5px 0 rgb(77 62 117 / 20%);
   transition:
     transform 160ms ease,
     box-shadow 160ms ease,
@@ -487,11 +663,11 @@ a.today-nav-button {
 
 .portal-open-button:hover,
 .portal-primary:hover:not(:disabled) {
-  background: var(--color-cocoa-700);
+  background: #5b498c;
   transform: translateY(-1px);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 28%),
-    0 6px 0 rgb(109 73 48 / 16%);
+    0 6px 0 rgb(77 62 117 / 20%);
 }
 
 .portal-open-button:active,

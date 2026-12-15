@@ -1,81 +1,129 @@
-import { toNodeHandler } from "better-auth/node";
+import { createServer } from "node:http";
 import pino from "pino";
-import { Router } from "express";
-import { createAuth } from "./auth.js";
+import type { Logger } from "pino";
 import { loadEnvironmentFile, readEnvironment } from "./config.js";
-import { createEmailTransport } from "./email.js";
-import { createApp } from "./app.js";
-import { createDatabase } from "./db/client.js";
-import { requireSession } from "./middleware/require-session.js";
-import { apiRateLimitMiddleware } from "./middleware/api-rate-limit.js";
-import { createFamilyRouter } from "./routes/families.js";
-import { createLogRouter } from "./routes/logs.js";
-import { createHealthRouter } from "./routes/health.js";
-import { createInsightsRouter } from "./routes/insights.js";
-import { createSyncRouter } from "./routes/sync.js";
-import { createInternalJobHandlers } from "./routes/internal.js";
-import { createReportRouter } from "./routes/reports.js";
-import { createReminderRouter } from "./routes/reminders.js";
-import { createScheduleRouter } from "./routes/schedules.js";
-import { createMeRouter } from "./routes/me.js";
+import type { Environment } from "./config.js";
 
-loadEnvironmentFile();
+if (process.env.NODE_ENV !== "production") {
+  loadEnvironmentFile();
+}
 const environment = readEnvironment();
 const logger = pino({ level: environment.LOG_LEVEL });
-const database = createDatabase(environment);
-const auth = createAuth(
-  environment,
-  database.db,
-  createEmailTransport(environment),
-  logger,
-);
-const apiRouter = Router();
-const internalJobs = createInternalJobHandlers(database.db, environment);
-apiRouter.use(createFamilyRouter(database.db));
-apiRouter.use(createLogRouter(database.db));
-apiRouter.use(createHealthRouter(database.db));
-apiRouter.use(
-  createInsightsRouter(database.db, {
-    ...(environment.AI_API_KEY ? { apiKey: environment.AI_API_KEY } : {}),
-    model: environment.AI_MODEL,
-    onDemandLimit: environment.AI_DAILY_ONDEMAND_LIMIT_PER_FAMILY,
-    globalLimit: environment.AI_DAILY_GLOBAL_LIMIT_PER_FAMILY,
-  }),
-);
-apiRouter.use(createSyncRouter(database.db));
-apiRouter.use(createReportRouter(database.db));
-apiRouter.use(createReminderRouter(database.db, environment));
-apiRouter.use(createScheduleRouter(database.db));
-apiRouter.use(createMeRouter(database.db));
-const app = createApp({
-  appOrigin: environment.APP_URL,
-  apiAuthMiddleware: requireSession(auth),
-  apiRateLimitMiddleware: apiRateLimitMiddleware(database.db),
-  apiRouter,
-  authHandler: toNodeHandler(auth),
-  internalPurgeHandler: internalJobs.purge,
-  internalReminderHandler: internalJobs.reminders,
-  logger,
-  trustedProxies: environment.TRUSTED_PROXIES.split(",")
-    .map((proxy) => proxy.trim())
-    .filter(Boolean),
-  checkDatabase: async () => {
-    await database.db.run("SELECT 1");
-  },
-  isProduction: environment.NODE_ENV === "production",
+
+async function initApi(env: Environment, log: Logger) {
+  const [
+    { toNodeHandler },
+    { Router },
+    { createAuth },
+    { createEmailTransport },
+    { createApp },
+    { createDatabase },
+    { requireSession },
+    { apiRateLimitMiddleware },
+    { createFamilyRouter },
+    { createLogRouter },
+    { createHealthRouter },
+    { createInsightsRouter },
+    { createSyncRouter },
+    { createInternalJobHandlers },
+    { createReportRouter },
+    { createReminderRouter },
+    { createScheduleRouter },
+    { createMeRouter },
+  ] = await Promise.all([
+    import("better-auth/node"),
+    import("express"),
+    import("./auth.js"),
+    import("./email.js"),
+    import("./app.js"),
+    import("./db/client.js"),
+    import("./middleware/require-session.js"),
+    import("./middleware/api-rate-limit.js"),
+    import("./routes/families.js"),
+    import("./routes/logs.js"),
+    import("./routes/health.js"),
+    import("./routes/insights.js"),
+    import("./routes/sync.js"),
+    import("./routes/internal.js"),
+    import("./routes/reports.js"),
+    import("./routes/reminders.js"),
+    import("./routes/schedules.js"),
+    import("./routes/me.js"),
+  ]);
+
+  const database = createDatabase(env);
+  if (env.TURSO_DATABASE_URL.startsWith("file:")) {
+    await database.client.execute("PRAGMA foreign_keys = ON");
+  }
+
+  const auth = createAuth(env, database.db, createEmailTransport(env), log);
+  const apiRouter = Router();
+  const internalJobs = createInternalJobHandlers(database.db, env);
+  apiRouter.use(createFamilyRouter(database.db));
+  apiRouter.use(createLogRouter(database.db));
+  apiRouter.use(createHealthRouter(database.db));
+  apiRouter.use(
+    createInsightsRouter(database.db, {
+      ...(env.AI_API_KEY ? { apiKey: env.AI_API_KEY } : {}),
+      model: env.AI_MODEL,
+      onDemandLimit: env.AI_DAILY_ONDEMAND_LIMIT_PER_FAMILY,
+      globalLimit: env.AI_DAILY_GLOBAL_LIMIT_PER_FAMILY,
+    }),
+  );
+  apiRouter.use(createSyncRouter(database.db));
+  apiRouter.use(createReportRouter(database.db));
+  apiRouter.use(createReminderRouter(database.db, env));
+  apiRouter.use(createScheduleRouter(database.db));
+  apiRouter.use(createMeRouter(database.db));
+
+  const app = createApp({
+    appOrigin: env.APP_URL,
+    apiAuthMiddleware: requireSession(auth),
+    apiRateLimitMiddleware: apiRateLimitMiddleware(database.db),
+    apiRouter,
+    authHandler: toNodeHandler(auth),
+    internalPurgeHandler: internalJobs.purge,
+    internalReminderHandler: internalJobs.reminders,
+    logger: log,
+    trustedProxies: env.TRUSTED_PROXIES.split(",")
+      .map((proxy) => proxy.trim())
+      .filter(Boolean),
+    checkDatabase: async () => {
+      await database.db.run("SELECT 1");
+    },
+    isProduction: env.NODE_ENV === "production",
+  });
+
+  return { app, database };
+}
+
+const apiReady = initApi(environment, logger);
+apiReady.catch((error: unknown) => {
+  logger.fatal({ err: error }, "Failed to initialize FamilyCradle API");
+  process.exit(1);
 });
 
-await database.client.execute("PRAGMA foreign_keys = ON");
+const server = createServer((request, response) => {
+  if (request.method === "GET" && request.url === "/healthz") {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end('{"status":"ok"}');
+    return;
+  }
+  void apiReady.then(({ app }) => {
+    app(request, response);
+  });
+});
 
-const server = app.listen(environment.PORT, () => {
+server.listen(environment.PORT, () => {
   logger.info({ port: environment.PORT }, "FamilyCradle API listening");
 });
 
 function shutdown(signal: NodeJS.Signals) {
   logger.info({ signal }, "Shutting down");
   server.close(() => {
-    database.client.close();
-    process.exit(0);
+    void apiReady
+      .then(({ database }) => database.client.close())
+      .finally(() => process.exit(0));
   });
 }
 

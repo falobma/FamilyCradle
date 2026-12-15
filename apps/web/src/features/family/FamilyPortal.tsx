@@ -10,10 +10,23 @@ import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { QUICK_LOG_ACTIONS } from "@familycradle/shared";
 import type { QuickLogAction } from "@familycradle/shared";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
+import type { ConfirmDialogState } from "../../components/ConfirmDialog";
+import { PersistentTimersBanner } from "../../components/PersistentTimersBanner";
+import type { Entry } from "../timeline/journalHelpers";
+import {
+  AccountSection,
+  DeletedFamiliesList,
+  ProfileCard,
+} from "./AccountSection";
 import { ResetPasswordCard, SignedOutAuthCard } from "./AuthViews";
 import { ChildrenSection } from "./ChildrenSection";
-import { InvitesSection } from "./InvitesSection";
+import {
+  FamilyQuickLogCard,
+  FamilySettingsSection,
+} from "./FamilySettingsSection";
 import { JoinFamilyPanel } from "./JoinFamilyPanel";
+import { MembersSection } from "./MembersSection";
 import { ScheduleSettings } from "./ScheduleSettings";
 import {
   clearOfflineCache,
@@ -53,6 +66,7 @@ export function FamilyPortal({
   view = "account",
   onSessionChange,
   onOpenSettings,
+  onOpenToday,
   resetToken,
   onReturnToSignIn,
 }: {
@@ -66,6 +80,7 @@ export function FamilyPortal({
     | "reset-password";
   onSessionChange?: (signedIn: boolean) => void;
   onOpenSettings?: () => void;
+  onOpenToday?: () => void;
   resetToken?: string | null;
   onReturnToSignIn?: () => void;
 }) {
@@ -101,6 +116,14 @@ export function FamilyPortal({
   const [inviteFormOpen, setInviteFormOpen] = useState(false);
   const [deleteFamilyOpen, setDeleteFamilyOpen] = useState(false);
   const [confirmDeleteFamilyName, setConfirmDeleteFamilyName] = useState("");
+  const [confirmState, setConfirmState] = useState<ConfirmDialogState | null>(
+    null,
+  );
+  const [settingsTab, setSettingsTab] = useState<
+    "children" | "routines" | "members" | "account"
+  >("children");
+  const [runningTimers, setRunningTimers] = useState<Entry[]>([]);
+  const [timerServerOffsetMs, setTimerServerOffsetMs] = useState(0);
   const [dateBounds] = useState(() => {
     const now = new Date();
     const earliest = new Date(now);
@@ -258,6 +281,51 @@ export function FamilyPortal({
     hasInitializedRef.current = true;
     void Promise.resolve().then(initialize);
   }, [initialize, view]);
+
+  const handleRunningTimersChange = useCallback(
+    (timers: Entry[], offsetMs: number) => {
+      setRunningTimers(timers);
+      setTimerServerOffsetMs(offsetMs);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (
+      phase !== "family" ||
+      !familyDetails?.id ||
+      view === "today" ||
+      view === "timeline"
+    ) {
+      return;
+    }
+    let active = true;
+    void apiRequest<{ items?: Entry[] }>(
+      `/api/families/${familyDetails.id}/logs`,
+    )
+      .then((res) => {
+        if (!active || !Array.isArray(res?.items)) return;
+        setRunningTimers(
+          res.items.filter(
+            (entry) => entry.status === "running" || entry.status === "paused",
+          ),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [phase, familyDetails?.id, view]);
+
+  async function stopPersistentTimer(entry: Entry) {
+    await runAction(async () => {
+      await apiRequest(`/api/logs/${entry.id}/timer/stop`, "POST", {});
+      setRunningTimers((current) =>
+        current.filter((item) => item.id !== entry.id),
+      );
+      setNotice(t("recordSaved"));
+    });
+  }
 
   async function submit(
     event: FormEvent<HTMLFormElement>,
@@ -428,13 +496,22 @@ export function FamilyPortal({
   }
 
   async function deleteChild(item: Child) {
-    if (!familyDetails || !window.confirm(t("confirmDeleteChild"))) return;
-    await apiRequest(`/api/children/${item.id}`, "DELETE");
-    const updated = await apiRequest<FamilyDetails>(
-      `/api/families/${familyDetails.id}`,
-    );
-    setFamilyDetails(normalizeFamilyDetails(updated));
-    setNotice(t("childDeleted"));
+    if (!familyDetails) return;
+    setConfirmState({
+      title: t("delete"),
+      message: t("confirmDeleteChild"),
+      confirmLabel: t("delete"),
+      danger: true,
+      onConfirm: () =>
+        runAction(async () => {
+          await apiRequest(`/api/children/${item.id}`, "DELETE");
+          const updated = await apiRequest<FamilyDetails>(
+            `/api/families/${familyDetails.id}`,
+          );
+          setFamilyDetails(normalizeFamilyDetails(updated));
+          setNotice(t("childDeleted"));
+        }),
+    });
   }
 
   async function restoreChild(item: Child) {
@@ -448,18 +525,22 @@ export function FamilyPortal({
   }
 
   async function permanentDeleteChild(item: Child) {
-    if (
-      !familyDetails ||
-      !window.confirm(t("confirmPermanentDeleteChild", { name: item.name }))
-    ) {
-      return;
-    }
-    await apiRequest(`/api/children/${item.id}/permanent`, "DELETE");
-    const updated = await apiRequest<FamilyDetails>(
-      `/api/families/${familyDetails.id}`,
-    );
-    setFamilyDetails(normalizeFamilyDetails(updated));
-    setNotice(t("childDeleted"));
+    if (!familyDetails) return;
+    setConfirmState({
+      title: t("deletePermanently"),
+      message: t("confirmPermanentDeleteChild", { name: item.name }),
+      confirmLabel: t("deletePermanently"),
+      danger: true,
+      onConfirm: () =>
+        runAction(async () => {
+          await apiRequest(`/api/children/${item.id}/permanent`, "DELETE");
+          const updated = await apiRequest<FamilyDetails>(
+            `/api/families/${familyDetails.id}`,
+          );
+          setFamilyDetails(normalizeFamilyDetails(updated));
+          setNotice(t("childDeleted"));
+        }),
+    });
   }
 
   async function updateFamily(form: FormData) {
@@ -521,18 +602,39 @@ export function FamilyPortal({
   }
 
   async function removeMember(id: string) {
-    if (!familyDetails || !window.confirm(t("confirmRemoveMember"))) return;
-    await apiRequest(
-      `/api/families/${familyDetails.id}/members/${id}`,
-      "DELETE",
-    );
-    await selectFamily(familyDetails.id);
+    if (!familyDetails) return;
+    setConfirmState({
+      title: t("removeMember"),
+      message: t("confirmRemoveMember"),
+      confirmLabel: t("removeMember"),
+      danger: true,
+      onConfirm: () =>
+        runAction(async () => {
+          await apiRequest(
+            `/api/families/${familyDetails.id}/members/${id}`,
+            "DELETE",
+          );
+          await selectFamily(familyDetails.id);
+        }),
+    });
   }
 
   async function leaveFamily() {
-    if (!familyDetails || !window.confirm(t("confirmLeaveFamily"))) return;
-    await apiRequest(`/api/families/${familyDetails.id}/members/me`, "DELETE");
-    await loadFamilies();
+    if (!familyDetails) return;
+    setConfirmState({
+      title: t("leaveFamily"),
+      message: t("confirmLeaveFamily"),
+      confirmLabel: t("leaveFamily"),
+      danger: true,
+      onConfirm: () =>
+        runAction(async () => {
+          await apiRequest(
+            `/api/families/${familyDetails.id}/members/me`,
+            "DELETE",
+          );
+          await loadFamilies();
+        }),
+    });
   }
 
   async function reorderChild(item: Child, offset: -1 | 1) {
@@ -838,6 +940,20 @@ export function FamilyPortal({
 
       {phase === "family" &&
         familyDetails &&
+        view !== "today" &&
+        runningTimers.length > 0 && (
+          <PersistentTimersBanner
+            timers={runningTimers}
+            childrenList={familyDetails.children}
+            serverOffsetMs={timerServerOffsetMs}
+            busy={busy}
+            onStop={stopPersistentTimer}
+            onOpenToday={onOpenToday}
+          />
+        )}
+
+      {phase === "family" &&
+        familyDetails &&
         (view === "today" || view === "timeline") && (
           <div className="portal-workspace">
             <Suspense
@@ -853,9 +969,9 @@ export function FamilyPortal({
                 }
                 defaultChildId={familyDetails.defaultChildId}
                 familyTimezone={familyDetails.timezone}
-                members={familyDetails.members}
                 initialTab={view === "timeline" ? "timeline" : "record"}
                 onOpenSettings={() => onOpenSettings?.()}
+                onRunningTimersChange={handleRunningTimersChange}
               />
             </Suspense>
           </div>
@@ -900,40 +1016,57 @@ export function FamilyPortal({
                 <span className="portal-role">{t(familyDetails.role)}</span>
               </div>
               {view === "settings" && (
-                <nav
-                  className="settings-jump-bar"
+                <div
+                  className="settings-tabs"
+                  role="tablist"
                   aria-label={t("familySettings")}
                 >
-                  <a href="#settings-children">👶 {t("children")}</a>
-                  <a href="#settings-schedules">⏰ {t("schedulesTitle")}</a>
-                  <a href="#settings-quick-log">⚡ {t("quickStartTitle")}</a>
-                  <a href="#settings-members">👨‍👩‍👧 {t("familyMembers")}</a>
-                  <a href="#settings-preferences">⚙️ {t("familySettings")}</a>
-                </nav>
+                  {(
+                    [
+                      { id: "children", label: t("settingsTabChildren") },
+                      { id: "routines", label: t("settingsTabRoutines") },
+                      { id: "members", label: t("settingsTabMembers") },
+                      { id: "account", label: t("settingsTabAccount") },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      role="tab"
+                      type="button"
+                      aria-selected={settingsTab === tab.id}
+                      className="settings-tab-button"
+                      onClick={() => setSettingsTab(tab.id)}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
 
-            <div className="settings-card" id="settings-children">
-              <ChildrenSection
-                familyDetails={familyDetails}
-                busy={busy}
-                childFormOpen={childFormOpen}
-                setChildFormOpen={setChildFormOpen}
-                editingChildId={editingChildId}
-                setEditingChildId={setEditingChildId}
-                dateBounds={dateBounds}
-                onSubmitForm={submit}
-                runAction={runAction}
-                onCreateChild={createChild}
-                onUpdateChild={updateChildName}
-                onDeleteChild={deleteChild}
-                onRestoreChild={restoreChild}
-                onPermanentDeleteChild={permanentDeleteChild}
-                onReorderChild={reorderChild}
-              />
-            </div>
+            {(view !== "settings" || settingsTab === "children") && (
+              <div className="settings-card" id="settings-children">
+                <ChildrenSection
+                  familyDetails={familyDetails}
+                  busy={busy}
+                  childFormOpen={childFormOpen}
+                  setChildFormOpen={setChildFormOpen}
+                  editingChildId={editingChildId}
+                  setEditingChildId={setEditingChildId}
+                  dateBounds={dateBounds}
+                  onSubmitForm={submit}
+                  runAction={runAction}
+                  onCreateChild={createChild}
+                  onUpdateChild={updateChildName}
+                  onDeleteChild={deleteChild}
+                  onRestoreChild={restoreChild}
+                  onPermanentDeleteChild={permanentDeleteChild}
+                  onReorderChild={reorderChild}
+                />
+              </div>
+            )}
 
-            {view === "settings" && (
+            {view === "settings" && settingsTab === "routines" && (
               <div className="settings-card" id="settings-schedules">
                 <ScheduleSettings
                   familyId={familyDetails.id}
@@ -942,428 +1075,74 @@ export function FamilyPortal({
               </div>
             )}
 
-            <div className="settings-card" id="settings-quick-log">
-              <div className="settings-section-head">
-                <span className="quick-activity-icon is-mpasi" aria-hidden="true">
-                  ⚡
-                </span>
-                <div>
-                  <h3>{t("quickLogSettingsTitle")}</h3>
-                  <p className="portal-muted">{t("quickLogSettingsDesc")}</p>
-                </div>
-              </div>
-              <form
-                className="portal-form settings-flat-form"
-                key={`bottle-${familyDetails.id}-${familyDetails.version}-${familyDetails.quickBottleMl.join(",")}-${(familyDetails.quickLogActions ?? QUICK_LOG_ACTIONS).join(",")}`}
-                onSubmit={(event) =>
-                  void submit(event, () =>
-                    updateBottleShortcuts(new FormData(event.currentTarget)),
-                  )
-                }
-              >
-                <div className="quick-log-checkbox-grid">
-                  {QUICK_LOG_ACTIONS.map((action) => {
-                    const activeActions =
-                      familyDetails.quickLogActions ?? [...QUICK_LOG_ACTIONS];
-                    const labelMap: Record<QuickLogAction, string> = {
-                      bottle_shortcuts: `🍼 ${t("quickLogAction_bottle_shortcuts")}`,
-                      quick_wet: `💧 ${t("quickWet")}`,
-                      quick_pup: `🧷 ${t("quickPup")}`,
-                      sleep: `🌙 ${t("sleep")}`,
-                      breastfeed: `🤱 ${t("recordBreastfeed")}`,
-                      bottle: `🍼 ${t("recordBottle")}`,
-                      diaper: `🧷 ${t("recordDiaper")}`,
-                      pumping: `🫙 ${t("pumping")}`,
-                      mpasi: `🥣 ${t("recordMpasi")}`,
-                      medicine: `💊 ${t("recordMedicine")}`,
-                    };
-                    return (
-                      <label className="quick-log-checkbox-chip" key={action}>
-                        <input
-                          type="checkbox"
-                          name="quickLogActions"
-                          value={action}
-                          defaultChecked={activeActions.includes(action)}
-                        />
-                        <span>{labelMap[action]}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-                <label>
-                  {t("quickBottleShortcuts")}
-                  <input
-                    name="quickBottleMl"
-                    defaultValue={familyDetails.quickBottleMl.join(",")}
-                    required
-                  />
-                </label>
-                <button
-                  className="portal-primary"
-                  disabled={busy}
-                  type="submit"
-                >
-                  {t("save")}
-                </button>
-              </form>
-            </div>
-
-            <div className="settings-card" id="settings-members">
-              <div className="portal-section">
-                <div className="settings-section-head">
-                  <span
-                    className="quick-activity-icon is-dbf"
-                    aria-hidden="true"
-                  >
-                    👨‍👩‍👧
-                  </span>
-                  <h3>{t("familyMembers")}</h3>
-                </div>
-                <ul className="portal-member-list">
-                  {familyDetails.members.map((member) => (
-                    <li key={member.id}>
-                      <span>{member.displayName}</span>
-                      <span className="portal-role">
-                        {t(member.role)}
-                        {member.isMe ? ` · ${t("you")}` : ""}
-                      </span>
-                      {!member.isMe &&
-                        member.role === "caregiver" &&
-                        isParentRole(familyDetails.role) && (
-                          <button
-                            className="portal-inline-button"
-                            disabled={busy}
-                            onClick={() =>
-                              void runAction(() => removeMember(member.id))
-                            }
-                            type="button"
-                          >
-                            {t("removeMember")}
-                          </button>
-                        )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              {isParentRole(familyDetails.role) && (
-                <InvitesSection
-                  invites={invites}
-                  inviteCode={inviteCode}
-                  inviteFormOpen={inviteFormOpen}
-                  setInviteFormOpen={setInviteFormOpen}
-                  busy={busy}
-                  onSubmitForm={submit}
-                  onCreateInvite={createInvite}
-                  onRevokeInvite={revokeInvite}
-                  onCopyInvite={copyInvite}
-                />
-              )}
-              <div className="portal-section">
-                <JoinFamilyPanel onJoined={joinFamily} />
-              </div>
-            </div>
-
-            {view === "settings" && (
-              <div className="settings-card">
-                <section className="portal-section">
-                  <h3>{t("myProfile")}</h3>
-                  <form
-                    className="portal-form portal-nested-form"
-                    key={displayNameDraft}
-                    onSubmit={(event) =>
-                      void submit(event, () =>
-                        saveDisplayName(new FormData(event.currentTarget)),
-                      )
-                    }
-                  >
-                    <label>
-                      {t("displayName")}
-                      <input
-                        defaultValue={displayNameDraft}
-                        maxLength={40}
-                        name="displayName"
-                        required
-                      />
-                    </label>
-                    <div className="portal-actions">
-                      <button
-                        className="portal-primary"
-                        disabled={busy}
-                        type="submit"
-                      >
-                        {t("saveProfile")}
-                      </button>
-                      <button
-                        className="portal-secondary"
-                        disabled={busy}
-                        onClick={() => void runAction(revokeAllSessions)}
-                        type="button"
-                      >
-                        {t("logOutAllDevices")}
-                      </button>
-                    </div>
-                  </form>
-                </section>
-              </div>
+            {(view !== "settings" || settingsTab === "routines") && (
+              <FamilyQuickLogCard
+                familyDetails={familyDetails}
+                busy={busy}
+                onSubmitForm={submit}
+                onUpdateBottleShortcuts={updateBottleShortcuts}
+              />
             )}
 
-            <div className="settings-card" id="settings-preferences">
-              {isParentRole(familyDetails.role) && (
-                <div className="portal-family-management">
-                  <div className="settings-section-head">
-                    <span
-                      className="quick-activity-icon is-sleep"
-                      aria-hidden="true"
-                    >
-                      🏡
-                    </span>
-                    <h3>{t("familySettings")}</h3>
-                  </div>
-                  <form
-                    className="portal-form portal-nested-form"
-                    key={`family-${familyDetails.id}-${familyDetails.version}`}
-                    onSubmit={(event) =>
-                      void submit(event, () =>
-                        updateFamily(new FormData(event.currentTarget)),
-                      )
-                    }
-                  >
-                    <label>
-                      {t("familyName")}
-                      <input
-                        name="familyName"
-                        defaultValue={familyDetails.name}
-                        required
-                        maxLength={60}
-                      />
-                    </label>
-                    <label>
-                      {t("timezone")}
-                      <select
-                        name="timezone"
-                        defaultValue={familyDetails.timezone}
-                        required
-                      >
-                        {familyDetails.timezones.map((timezone) => (
-                          <option key={timezone} value={timezone}>
-                            {timezone.replaceAll("_", " ")}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      {t("pumpingMode")}
-                      <select
-                        name="pumpingSideMode"
-                        defaultValue={familyDetails.pumpingSideMode}
-                      >
-                        <option value="combined">{t("combined")}</option>
-                        <option value="separate">{t("separate")}</option>
-                      </select>
-                    </label>
-                    <label>
-                      {t("defaultChild")}
-                      <select
-                        name="defaultChildId"
-                        defaultValue={familyDetails.defaultChildId ?? ""}
-                      >
-                        <option value="">{t("defaultChildFirst")}</option>
-                        {familyDetails.children.map((child) => (
-                          <option key={child.id} value={child.id}>
-                            {child.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <button
-                      className="portal-primary"
-                      disabled={busy}
-                      type="submit"
-                    >
-                      {t("saveFamily")}
-                    </button>
-                  </form>
-                  <label className="portal-role-field">
-                    {t("myRole")}
-                    <select
-                      value={familyDetails.role}
-                      onChange={(event) =>
-                        void runAction(() =>
-                          changeMyRole(event.target.value as "mom" | "dad"),
-                        )
-                      }
-                    >
-                      <option value="mom">{t("mom")}</option>
-                      <option value="dad">{t("dad")}</option>
-                    </select>
-                  </label>
-                  <section
-                    className="portal-section ai-consent-settings"
-                    aria-labelledby="ai-consent-title"
-                  >
-                    <h4 id="ai-consent-title">{t("aiConsentHeading")}</h4>
-                    <p>{t("aiConsentExplanation")}</p>
-                    <form
-                      key={`${familyDetails.id}:${familyDetails.aiConsent}`}
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        const form = new FormData(event.currentTarget);
-                        void runAction(() =>
-                          updateAiConsent(form.get("enabled") === "on"),
-                        );
-                      }}
-                    >
-                      <label className="ai-consent-label">
-                        <input
-                          name="enabled"
-                          type="checkbox"
-                          defaultChecked={familyDetails.aiConsent}
-                        />
-                        {t("aiConsentToggle")}
-                      </label>
-                      <button
-                        className="portal-secondary"
-                        disabled={busy}
-                        type="submit"
-                      >
-                        {t("saveAiConsent")}
-                      </button>
-                    </form>
-                  </section>
-                </div>
-              )}
-            </div>
+            {(view !== "settings" || settingsTab === "members") && (
+              <MembersSection
+                familyDetails={familyDetails}
+                invites={invites}
+                inviteCode={inviteCode}
+                inviteFormOpen={inviteFormOpen}
+                setInviteFormOpen={setInviteFormOpen}
+                busy={busy}
+                onSubmitForm={submit}
+                runAction={runAction}
+                onRemoveMember={removeMember}
+                onCreateInvite={createInvite}
+                onRevokeInvite={revokeInvite}
+                onCopyInvite={copyInvite}
+                onJoinFamily={joinFamily}
+              />
+            )}
 
-            <div className="settings-card settings-account-card">
-              <div className="portal-actions">
-                {families.length > 1 && (
-                  <button
-                    className="portal-secondary"
-                    onClick={() => setPhase("families")}
-                    type="button"
-                  >
-                    {t("switchFamily")}
-                  </button>
-                )}
-                <button
-                  className="portal-secondary"
-                  disabled={busy}
-                  onClick={() => void signOut()}
-                  type="button"
-                >
-                  {t("signOut")}
-                </button>
-                <button
-                  className="portal-secondary"
-                  disabled={busy}
-                  onClick={() => void runAction(leaveFamily)}
-                  type="button"
-                >
-                  {t("leaveFamily")}
-                </button>
-              </div>
-            </div>
+            {view === "settings" && settingsTab === "account" && (
+              <ProfileCard
+                displayNameDraft={displayNameDraft}
+                busy={busy}
+                onSubmitForm={submit}
+                runAction={runAction}
+                onSaveDisplayName={saveDisplayName}
+                onRevokeAllSessions={revokeAllSessions}
+              />
+            )}
 
-            {(isParentRole(familyDetails.role) || view === "settings") && (
-              <div className="settings-card settings-danger-card">
-                {isParentRole(familyDetails.role) && (
-                  <section className="portal-section">
-                    <h3>{t("deleteFamily")}</h3>
-                    {!deleteFamilyOpen ? (
-                      <button
-                        className="portal-inline-button"
-                        disabled={busy}
-                        onClick={() => {
-                          setConfirmDeleteFamilyName("");
-                          setDeleteFamilyOpen(true);
-                        }}
-                        type="button"
-                      >
-                        {t("deleteFamily")}
-                      </button>
-                    ) : (
-                      <form
-                        className="portal-form portal-nested-form"
-                        onSubmit={(event) =>
-                          void submit(event, () =>
-                            deleteFamily(confirmDeleteFamilyName),
-                          )
-                        }
-                      >
-                        <label>
-                          {t("confirmFamilyName")}
-                          <input
-                            autoComplete="off"
-                            onChange={(event) =>
-                              setConfirmDeleteFamilyName(event.target.value)
-                            }
-                            placeholder={familyDetails.name}
-                            required
-                            value={confirmDeleteFamilyName}
-                          />
-                        </label>
-                        <div className="portal-actions">
-                          <button
-                            className="portal-danger-button"
-                            disabled={busy || !confirmDeleteFamilyName.trim()}
-                            type="submit"
-                          >
-                            {t("deleteFamily")}
-                          </button>
-                          <button
-                            className="portal-inline-button"
-                            onClick={() => setDeleteFamilyOpen(false)}
-                            type="button"
-                          >
-                            {t("cancel")}
-                          </button>
-                        </div>
-                      </form>
-                    )}
-                  </section>
-                )}
-                {view === "settings" && (
-                  <section className="portal-section portal-danger-zone">
-                    <h3>{t("deleteAccount")}</h3>
-                    <p className="portal-muted">
-                      {t("deleteAccountExplanation")}
-                    </p>
-                    <form
-                      className="portal-form"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        const form = new FormData(event.currentTarget);
-                        void deleteAccount(String(form.get("password") ?? ""));
-                      }}
-                    >
-                      <label>
-                        {t("password")}
-                        <input
-                          autoComplete="current-password"
-                          name="password"
-                          required
-                          type="password"
-                        />
-                      </label>
-                      <label className="ai-consent-label">
-                        <input
-                          name="confirmDeleteAccount"
-                          required
-                          type="checkbox"
-                        />
-                        {t("confirmDeleteAccount")}
-                      </label>
-                      <button
-                        className="portal-danger-button"
-                        disabled={busy}
-                        type="submit"
-                      >
-                        {t("deleteAccount")}
-                      </button>
-                    </form>
-                  </section>
-                )}
-              </div>
+            {(view !== "settings" || settingsTab === "account") && (
+              <FamilySettingsSection
+                familyDetails={familyDetails}
+                busy={busy}
+                onSubmitForm={submit}
+                runAction={runAction}
+                onUpdateFamily={updateFamily}
+                onChangeMyRole={changeMyRole}
+                onUpdateAiConsent={updateAiConsent}
+              />
+            )}
+
+            {(view !== "settings" || settingsTab === "account") && (
+              <AccountSection
+                view={view}
+                familyDetails={familyDetails}
+                familiesCount={families.length}
+                busy={busy}
+                deleteFamilyOpen={deleteFamilyOpen}
+                setDeleteFamilyOpen={setDeleteFamilyOpen}
+                confirmDeleteFamilyName={confirmDeleteFamilyName}
+                setConfirmDeleteFamilyName={setConfirmDeleteFamilyName}
+                onSubmitForm={submit}
+                runAction={runAction}
+                onSwitchFamily={() => setPhase("families")}
+                onSignOut={signOut}
+                onLeaveFamily={leaveFamily}
+                onDeleteFamily={deleteFamily}
+                onDeleteAccount={deleteAccount}
+              />
             )}
           </div>
         )}
@@ -1385,25 +1164,18 @@ export function FamilyPortal({
           view === "account" ||
           phase === "families" ||
           phase === "new-family") && (
-          <div className="portal-section">
-            <h3>{t("deletedFamilies")}</h3>
-            <ul className="portal-child-list">
-              {deletedFamilies.map((item) => (
-                <li key={item.id}>
-                  <span>{item.name}</span>
-                  <button
-                    className="portal-inline-button"
-                    disabled={busy}
-                    onClick={() => void runAction(() => restoreFamily(item))}
-                    type="button"
-                  >
-                    {t("restoreFamily")}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
+          <DeletedFamiliesList
+            deletedFamilies={deletedFamilies}
+            busy={busy}
+            runAction={runAction}
+            onRestoreFamily={restoreFamily}
+          />
         )}
+      <ConfirmDialog
+        state={confirmState}
+        busy={busy}
+        onClose={() => setConfirmState(null)}
+      />
     </section>
   );
 }

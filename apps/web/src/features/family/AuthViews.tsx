@@ -1,6 +1,70 @@
+import { useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+
+function PasswordInput({
+  autoComplete,
+  name,
+  minLength = 8,
+  maxLength = 128,
+}: {
+  autoComplete: string;
+  name: string;
+  minLength?: number;
+  maxLength?: number;
+}) {
+  const { t } = useTranslation();
+  const [visible, setVisible] = useState(false);
+
+  return (
+    <div className="password-field">
+      <input
+        autoComplete={autoComplete}
+        maxLength={maxLength}
+        minLength={minLength}
+        name={name}
+        required
+        type={visible ? "text" : "password"}
+      />
+      <button
+        aria-label={visible ? t("hidePassword") : t("showPassword")}
+        aria-pressed={visible}
+        className="password-toggle-button"
+        onClick={() => setVisible((prev) => !prev)}
+        type="button"
+      >
+        {visible ? (
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M3 3l18 18M10.58 10.58a2 2 0 1 0 2.84 2.84M9.88 5.09A10.94 10.94 0 0 1 12 4.9c5.05 0 9.27 3.11 10.5 7.1a11.05 11.05 0 0 1-3.16 4.78M6.61 6.61A11.08 11.08 0 0 0 1.5 12c1.23 3.99 5.45 7.1 10.5 7.1 1.55 0 3.03-.3 4.38-.85"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        ) : (
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M1.5 12C2.73 8.01 6.95 4.9 12 4.9S21.27 8.01 22.5 12c-1.23 3.99-5.45 7.1-10.5 7.1S2.73 15.99 1.5 12Z"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinejoin="round"
+            />
+            <circle
+              cx="12"
+              cy="12"
+              r="3"
+              stroke="currentColor"
+              strokeWidth="1.8"
+            />
+          </svg>
+        )}
+      </button>
+    </div>
+  );
+}
 
 export function SignedOutAuthCard({
   authMode,
@@ -125,33 +189,10 @@ export function SignedOutAuthCard({
             }
           >
             {authMode === "sign-up" && (
-              <>
-                <label>
-                  {t("name")}
-                  <input autoComplete="name" name="name" required />
-                </label>
-                <label className="portal-check">
-                  <input required type="checkbox" />
-                  <span>
-                    {t("termsConsent")}{" "}
-                    <Link className="portal-inline-link" to="/terms">
-                      {t("termsOfService")}
-                    </Link>
-                    {" · "}
-                    <Link className="portal-inline-link" to="/privacy">
-                      {t("privacyPolicy")}
-                    </Link>
-                  </span>
-                </label>
-                <label className="portal-check">
-                  <input required type="checkbox" />
-                  <span>{t("adultConsent")}</span>
-                </label>
-                <label className="portal-check">
-                  <input required type="checkbox" />
-                  <span>{t("caregiverConsent")}</span>
-                </label>
-              </>
+              <label>
+                {t("name")}
+                <input autoComplete="name" name="name" required />
+              </label>
             )}
             <label>
               {t("email")}
@@ -173,17 +214,38 @@ export function SignedOutAuthCard({
             </label>
             <label>
               {t("password")}
-              <input
+              <PasswordInput
                 autoComplete={
                   authMode === "sign-up" ? "new-password" : "current-password"
                 }
-                maxLength={128}
-                minLength={8}
                 name="password"
-                required
-                type="password"
               />
             </label>
+            {authMode === "sign-up" && (
+              <div className="auth-consent-group">
+                <label className="portal-check">
+                  <input required type="checkbox" />
+                  <span>
+                    {t("termsConsent")}{" "}
+                    <Link className="portal-inline-link" to="/terms">
+                      {t("termsOfService")}
+                    </Link>
+                    {" · "}
+                    <Link className="portal-inline-link" to="/privacy">
+                      {t("privacyPolicy")}
+                    </Link>
+                  </span>
+                </label>
+                <label className="portal-check">
+                  <input required type="checkbox" />
+                  <span>{t("adultConsent")}</span>
+                </label>
+                <label className="portal-check">
+                  <input required type="checkbox" />
+                  <span>{t("caregiverConsent")}</span>
+                </label>
+              </div>
+            )}
             <button className="portal-primary" disabled={busy} type="submit">
               {busy
                 ? t("loading")
@@ -256,25 +318,11 @@ export function ResetPasswordCard({
         >
           <label>
             {t("newPassword")}
-            <input
-              autoComplete="new-password"
-              minLength={8}
-              maxLength={128}
-              name="newPassword"
-              required
-              type="password"
-            />
+            <PasswordInput autoComplete="new-password" name="newPassword" />
           </label>
           <label>
             {t("confirmPassword")}
-            <input
-              autoComplete="new-password"
-              minLength={8}
-              maxLength={128}
-              name="confirmPassword"
-              required
-              type="password"
-            />
+            <PasswordInput autoComplete="new-password" name="confirmPassword" />
           </label>
           <button className="portal-primary" disabled={busy} type="submit">
             {busy ? t("loading") : t("resetPassword")}

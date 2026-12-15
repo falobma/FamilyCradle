@@ -96,7 +96,9 @@ function App() {
   });
   const [nightStart, setNightStart] = useState("19:00");
   const [nightEnd, setNightEnd] = useState("06:00");
-  const [dimScreen, setDimScreen] = useState(false);
+  const [dimScreen, setDimScreen] = useState(
+    () => readStorage("familycradle.dimScreen") === "1",
+  );
   const [signedIn, setSignedIn] = useState(false);
   const menuRef = useRef<HTMLDetailsElement>(null);
   const [resetToken] = useState(() =>
@@ -428,6 +430,7 @@ function App() {
     <FamilyPortal
       view={portalView}
       onOpenSettings={() => void navigate("/settings")}
+      onOpenToday={() => void navigate("/today")}
       resetToken={resetToken}
       onReturnToSignIn={() => {
         void navigate("/account", { replace: true });
@@ -484,6 +487,15 @@ function App() {
               >
                 {t("healthNav")}
               </Link>
+              <Link
+                className="today-nav-button desktop-nav-item"
+                to="/settings"
+                aria-current={
+                  location.pathname === "/settings" ? "page" : undefined
+                }
+              >
+                {t("account")}
+              </Link>
             </>
           )}
           <button
@@ -492,15 +504,35 @@ function App() {
             aria-pressed={dimScreen}
             aria-label={t("dimScreen")}
             title={t("dimScreen")}
-            onClick={() => setDimScreen((value) => !value)}
+            onClick={() =>
+              setDimScreen((value) => {
+                const next = !value;
+                writeStorage("familycradle.dimScreen", next ? "1" : "0");
+                return next;
+              })
+            }
           >
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5Z"
+              <circle
+                cx="12"
+                cy="12"
+                r="4.5"
                 stroke="currentColor"
                 strokeWidth="1.8"
-                strokeLinejoin="round"
               />
+              <path
+                d="M12 3v2M12 19v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M3 12h2M19 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                opacity={dimScreen ? "0.4" : "1"}
+              />
+              {dimScreen && (
+                <path
+                  d="M12 7.5a4.5 4.5 0 0 0 0 9V7.5Z"
+                  fill="currentColor"
+                />
+              )}
             </svg>
           </button>
           <details className="topbar-menu" ref={menuRef}>

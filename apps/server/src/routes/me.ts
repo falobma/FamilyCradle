@@ -2,7 +2,6 @@ import { UpdateMeSchema } from "@familycradle/shared";
 import { and, eq, isNull } from "drizzle-orm";
 import { Router } from "express";
 import type { Request, Response } from "express";
-import type { createDatabase } from "../db/client.js";
 import {
   child,
   family,
@@ -10,8 +9,8 @@ import {
   user,
   userProfile,
 } from "../db/schema.js";
-
-type Database = ReturnType<typeof createDatabase>["db"];
+import { sendError } from "./_shared.js";
+import type { Database } from "./_shared.js";
 
 function sessionUser(response: Response) {
   const session = response.locals.session as
@@ -23,15 +22,6 @@ function sessionUser(response: Response) {
     name: typeof session?.user?.name === "string" ? session.user.name : "",
     email: typeof session?.user?.email === "string" ? session.user.email : "",
   };
-}
-
-function sendError(
-  response: Response,
-  status: number,
-  code: string,
-  message: string,
-) {
-  response.status(status).json({ error: { code, message } });
 }
 
 function isValidTimezone(value: string) {

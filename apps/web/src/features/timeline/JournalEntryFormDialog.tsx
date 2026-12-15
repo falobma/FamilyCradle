@@ -1,0 +1,1440 @@
+import { useEffect, useRef, useState } from "react";
+import type { FormEvent, RefObject } from "react";
+import { useTranslation } from "react-i18next";
+import { enqueueMutation } from "../../lib/offlineCache";
+import type { FoodCatalogItem } from "./journalFormatting";
+import {
+  api,
+  breastfeedEditedStart,
+  breastfeedManualDuration,
+  formatElapsed,
+  incrementBreastfeedMinutes,
+  localDateTimeInput,
+  sleepDurationBetween,
+  sleepLocations,
+  sleepMethods,
+  sleepQualities,
+  types,
+  uuidV7,
+} from "./journalHelpers";
+import type { Child, Entry } from "./journalHelpers";
+import { PumpingAmount } from "./PumpingAmount";
+
+type ActivityKind = (typeof types)[number];
+
+type JournalEntryFormDialogProps = {
+  dialogRef: RefObject<HTMLDialogElement | null>;
+  open: boolean;
+  kind: ActivityKind | null;
+  editingEntry: Entry | null;
+  familyId: string;
+  childrenList: Child[];
+  selectedChildren: string[];
+  entries: Entry[];
+  labels: Record<string, string>;
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
+  clock: number;
+  onRefreshClock: () => void;
+  quickBottleMl: number[];
+  pumpingSideMode: "combined" | "separate";
+  nextSide: "left" | "right";
+  sleepCategoryDefault: "nap" | "night";
+  mpasiUnderSixMonths: boolean;
+  breastfeedSummary: (entry: Entry) => string;
+  isRetryableApiError: (error: unknown) => boolean;
+  onSaved: (message: string) => Promise<void>;
+  onOfflineQueued: () => Promise<void>;
+  onClose: () => void;
+};
+
+export function JournalEntryFormDialog(props: JournalEntryFormDialogProps) {
+  const { dialogRef, open, kind, editingEntry, onClose } = props;
+
+  return (
+    <dialog
+      aria-labelledby="journal-form-title"
+      className="journal-detail-dialog journal-form-dialog"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      ref={dialogRef}
+    >
+      {kind && open && (
+        <JournalEntryFormInner
+          key={`${kind}-${editingEntry?.id ?? "new"}`}
+          {...props}
+          kind={kind}
+        />
+      )}
+    </dialog>
+  );
+}
+
+function JournalEntryFormInner({
+  kind,
+  editingEntry,
+  familyId,
+  childrenList,
+  selectedChildren,
+  entries,
+  labels,
+  busy,
+  setBusy,
+  clock,
+  onRefreshClock,
+  quickBottleMl,
+  pumpingSideMode,
+  nextSide,
+  sleepCategoryDefault,
+  mpasiUnderSixMonths,
+  breastfeedSummary,
+  isRetryableApiError,
+  onSaved,
+  onOfflineQueued,
+  onClose,
+}: Omit<JournalEntryFormDialogProps, "dialogRef" | "open" | "kind"> & {
+  kind: ActivityKind;
+}) {
+  const { t } = useTranslation();
+
+  const [formMessage, setFormMessage] = useState("");
+  const [noteOpen, setNoteOpen] = useState(() => Boolean(editingEntry?.note));
+  const [timeValue, setTimeValue] = useState(() =>
+    editingEntry
+      ? localDateTimeInput(new Date(editingEntry.startedAt))
+      : localDateTimeInput(),
+  );
+  const [sleepMode, setSleepMode] = useState<"running" | "completed">(() =>
+    editingEntry?.endedAt ? "completed" : "running",
+  );
+  const [sleepEndTime, setSleepEndTime] = useState(() =>
+    editingEntry?.endedAt
+      ? localDateTimeInput(new Date(editingEntry.endedAt))
+      : "",
+  );
+  const [sleepEndError, setSleepEndError] = useState(false);
+  const [sleepDetailsOpen, setSleepDetailsOpen] = useState(() =>
+    Boolean(
+      editingEntry?.note ||
+      editingEntry?.details.location ||
+      editingEntry?.details.fallAsleepMethod ||
+      editingEntry?.details.quality,
+    ),
+  );
+  const sleepEndRef = useRef<HTMLInputElement>(null);
+
+  const [breastfeedMode, setBreastfeedMode] = useState<"manual" | "timer">(
+    () =>
+      editingEntry &&
+      editingEntry.details.leftSec === undefined &&
+      editingEntry.details.rightSec === undefined
+        ? "timer"
+        : "manual",
+  );
+  const [leftMinutes, setLeftMinutes] = useState(() =>
+    String(Number(editingEntry?.details.leftSec ?? 0) / 60),
+  );
+  const [rightMinutes, setRightMinutes] = useState(() =>
+    String(Number(editingEntry?.details.rightSec ?? 0) / 60),
+  );
+  const [lastSide, setLastSide] = useState(() =>
+    editingEntry?.details.lastSide === "left" ||
+    editingEntry?.details.lastSide === "right"
+      ? editingEntry.details.lastSide
+      : "",
+  );
+  const [breastfeedDurationError, setBreastfeedDurationError] = useState(false);
+  const breastfeedDurationRef = useRef<HTMLInputElement>(null);
+
+  const [pumpingMode, setPumpingMode] = useState<"combined" | "separate">(
+    () =>
+      (editingEntry?.details.sideMode as "combined" | "separate") ??
+      pumpingSideMode,
+  );
+  const [diaperColor, setDiaperColor] = useState(() =>
+    String(editingEntry?.details.color ?? ""),
+  );
+  const [foodCatalog, setFoodCatalog] = useState<FoodCatalogItem[]>([]);
+  const [selectedFoodIds, setSelectedFoodIds] = useState<string[]>(() =>
+    kind === "mpasi" && editingEntry
+      ? ((editingEntry.details.foodIds as string[] | undefined) ?? [])
+      : [],
+  );
+
+  const mpasiChildId =
+    editingEntry?.childId ?? selectedChildren[0] ?? childrenList[0]?.id;
+  useEffect(() => {
+    if (kind !== "mpasi" || !mpasiChildId) return;
+    let active = true;
+    void api<{ items: FoodCatalogItem[] }>(
+      `/api/children/${mpasiChildId}/foods`,
+    )
+      .then((result) => {
+        if (active) setFoodCatalog(result.items);
+      })
+      .catch(() => {
+        if (active) setFoodCatalog([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [kind, mpasiChildId]);
+
+  const sleepDurationMs = sleepDurationBetween(timeValue, sleepEndTime);
+
+  const needsDiaperColorWarning = (() => {
+    if (diaperColor === "merah" || diaperColor === "pucat_putih") return true;
+    if (diaperColor !== "hitam") return false;
+    const date = timeValue.slice(0, 10);
+    const childIds = editingEntry?.childId
+      ? [editingEntry.childId]
+      : selectedChildren;
+    return childrenList.some((child) => {
+      if (!childIds.includes(child.id)) return false;
+      const ageDays =
+        (Date.parse(`${date}T00:00:00Z`) -
+          Date.parse(`${child.dateOfBirth}T00:00:00Z`)) /
+        86_400_000;
+      return ageDays >= 4;
+    });
+  })();
+
+  async function updateFoodReaction(foodId: string, reactionStatus: string) {
+    try {
+      await api(`/api/foods/${foodId}`, "PATCH", { reactionStatus });
+      setFoodCatalog((current) =>
+        current.map((food) =>
+          food.id === foodId ? { ...food, reactionStatus } : food,
+        ),
+      );
+    } catch {
+      setFormMessage(t("requestError"));
+    }
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (kind !== "pumping" && selectedChildren.length === 0) {
+      setFormMessage(t("selectChild"));
+      return;
+    }
+    const form = new FormData(event.currentTarget);
+    const time = String(form.get("time") ?? "");
+    const parsedStartedAt = new Date(time);
+    if (!time || Number.isNaN(parsedStartedAt.valueOf())) {
+      setFormMessage(t("requestError"));
+      return;
+    }
+    const startedAt =
+      kind === "breastfeed" &&
+      editingEntry &&
+      Array.isArray(editingEntry.details.segments)
+        ? breastfeedEditedStart(editingEntry.startedAt, time)
+        : parsedStartedAt.toISOString();
+    const data = (name: string) => String(form.get(name) ?? "");
+    if (kind === "sleep" && sleepMode === "completed") {
+      if (sleepDurationBetween(time, sleepEndTime) === null) {
+        setSleepEndError(true);
+        sleepEndRef.current?.focus();
+        return;
+      }
+    }
+    let details: Record<string, unknown> = {};
+    let amountMl: number | undefined;
+    let endedAt: string | undefined;
+    if (kind === "bottle") {
+      amountMl = Number(data("amountMl"));
+      details = {
+        milkType: data("milkType"),
+        ...(data("brand") ? { formulaBrand: data("brand") } : {}),
+        ...(data("leftoverMl")
+          ? { leftoverMl: Number(data("leftoverMl")) }
+          : {}),
+      };
+    }
+    if (
+      kind === "breastfeed" &&
+      !Array.isArray(editingEntry?.details.segments)
+    ) {
+      const leftSec = Number(data("leftMinutes") || 0) * 60;
+      const rightSec = Number(data("rightMinutes") || 0) * 60;
+      const manual = breastfeedMode === "manual";
+      if (
+        manual &&
+        breastfeedManualDuration(leftMinutes, rightMinutes) === null
+      ) {
+        setBreastfeedDurationError(true);
+        breastfeedDurationRef.current?.focus();
+        return;
+      }
+      if (manual)
+        endedAt = new Date(
+          new Date(startedAt).valueOf() + (leftSec + rightSec) * 1000,
+        ).toISOString();
+      const chosenLastSide =
+        manual && (leftSec === 0 || rightSec === 0)
+          ? leftSec > 0
+            ? "left"
+            : "right"
+          : data("lastSide");
+      details = {
+        ...(chosenLastSide ? { lastSide: chosenLastSide } : {}),
+        ...(manual ? { leftSec, rightSec } : {}),
+      };
+    }
+    if (kind === "diaper")
+      details = {
+        kind: data("diaperKind"),
+        ...(data("pupAmount") ? { pupAmount: data("pupAmount") } : {}),
+        ...(data("consistency") ? { consistency: data("consistency") } : {}),
+        ...(data("color") ? { color: data("color") } : {}),
+        ...(data("rash") ? { rash: true } : {}),
+      };
+    if (kind === "sleep") {
+      details = {
+        category: data("category"),
+        ...(data("location") ? { location: data("location") } : {}),
+        ...(data("fallAsleepMethod")
+          ? { fallAsleepMethod: data("fallAsleepMethod") }
+          : {}),
+        ...(data("quality") ? { quality: data("quality") } : {}),
+      };
+      if (data("endTime")) endedAt = new Date(data("endTime")).toISOString();
+    }
+    if (kind === "mpasi")
+      details = {
+        mealType: data("mealType"),
+        texture: data("texture"),
+        foodIds: [],
+        newFoodIds: [],
+        ...(data("portionEaten") ? { portionEaten: data("portionEaten") } : {}),
+        ...(data("spoons") ? { spoons: Number(data("spoons")) } : {}),
+        ...(data("reaction") && data("reaction") !== "none"
+          ? { reaction: { kind: data("reaction"), foodIds: [] } }
+          : {}),
+      };
+    if (kind === "pumping") {
+      const sideMode = data("sideMode") || "combined";
+      const leftMl = Number(data("leftMl") || 0);
+      const rightMl = Number(data("rightMl") || 0);
+      amountMl =
+        sideMode === "separate"
+          ? leftMl + rightMl
+          : Number(data("amountMl") || 0);
+      details = {
+        sideMode,
+        ...(sideMode === "separate" ? { leftMl, rightMl } : {}),
+        ...(typeof editingEntry?.details.pumpedBy === "string"
+          ? { pumpedBy: editingEntry.details.pumpedBy }
+          : {}),
+      };
+      if (data("endTime")) endedAt = new Date(data("endTime")).toISOString();
+    }
+    if (kind === "medicine")
+      details = {
+        name: data("medicine"),
+        dose: Number(data("dose")),
+        unit: data("unit"),
+        ...(data("route") ? { route: data("route") } : {}),
+        ...(data("reason") ? { reason: data("reason") } : {}),
+        ...(data("nextDoseInHours")
+          ? { nextDoseInHours: Number(data("nextDoseInHours")) }
+          : {}),
+      };
+    if (kind === "medicine" && !editingEntry) {
+      const medicineName = String(details.name ?? "")
+        .trim()
+        .toLocaleLowerCase();
+      const duplicate = entries.some((entry) => {
+        if (
+          entry.type !== "medicine" ||
+          !selectedChildren.includes(entry.childId ?? "") ||
+          String(entry.details.name ?? "")
+            .trim()
+            .toLocaleLowerCase() !== medicineName
+        ) {
+          return false;
+        }
+        const ageMs = Date.now() - new Date(entry.startedAt).valueOf();
+        return ageMs >= 0 && ageMs < 2 * 60 * 60 * 1000;
+      });
+      if (duplicate && !window.confirm(t("recentMedicineConfirm"))) return;
+    }
+    if (editingEntry && kind === "mpasi") {
+      details = {
+        ...details,
+        foodIds: selectedFoodIds.length
+          ? selectedFoodIds
+          : editingEntry.details.foodIds,
+        newFoodIds: editingEntry.details.newFoodIds ?? [],
+        ...(details.reaction && typeof details.reaction === "object"
+          ? {
+              reaction: {
+                ...(details.reaction as Record<string, unknown>),
+                foodIds:
+                  (
+                    editingEntry.details.reaction as
+                      { foodIds?: string[] } | undefined
+                  )?.foodIds ?? editingEntry.details.foodIds,
+              },
+            }
+          : {}),
+      };
+    }
+    if (
+      editingEntry &&
+      kind === "breastfeed" &&
+      Array.isArray(editingEntry.details.segments)
+    )
+      details = editingEntry.details;
+    if (editingEntry && kind === "sleep" && editingEntry.details.pauses)
+      details = { ...details, pauses: editingEntry.details.pauses };
+    if (editingEntry?.details.autoStopped === true)
+      details = { ...details, autoStopped: true };
+    if (editingEntry && kind === "pumping" && editingEntry.details.pauses)
+      details = { ...details, pauses: editingEntry.details.pauses };
+
+    setBusy(true);
+    setFormMessage("");
+    try {
+      if (editingEntry) {
+        await api(`/api/logs/${editingEntry.id}`, "PATCH", {
+          version: editingEntry.version,
+          startedAt,
+          ...(endedAt ? { endedAt } : {}),
+          note: data("note") || null,
+          details,
+          ...(amountMl !== undefined ? { amountMl } : {}),
+        });
+        await onSaved(t("recordSaved"));
+        return;
+      }
+      const targets = kind === "pumping" ? [null] : selectedChildren;
+      const baseId = uuidV7();
+      const batchId = targets.length > 1 ? baseId : undefined;
+      const foodNames =
+        kind === "mpasi"
+          ? data("foods")
+              .split(",")
+              .map((name) => name.trim())
+              .filter(Boolean)
+          : [];
+      const payload = {
+        id: baseId,
+        ...(kind === "pumping"
+          ? {}
+          : targets.length > 1
+            ? { childId: targets[0], childIds: targets }
+            : { childId: targets[0] }),
+        type: kind,
+        startedAt,
+        ...(endedAt ? { endedAt } : {}),
+        ...(amountMl !== undefined ? { amountMl } : {}),
+        details:
+          kind === "mpasi"
+            ? { ...details, foodIds: selectedFoodIds, foodNames }
+            : details,
+        note: data("note") || null,
+        ...(batchId ? { batchId } : {}),
+      };
+      try {
+        const result = await api<{
+          allergyWatch?: boolean;
+          commonAllergenNames?: string[];
+          diaperDoctorNote?: boolean;
+        }>(`/api/families/${familyId}/logs`, "POST", payload);
+        const warnings = [
+          ...(result.allergyWatch ? [t("allergyWatch")] : []),
+          ...(result.diaperDoctorNote ? [t("diaperDoctorNote")] : []),
+          ...[...new Set(result.commonAllergenNames ?? [])].map(
+            (name) => `${name} · ${t("commonAllergen")}`,
+          ),
+        ];
+        await onSaved(
+          warnings.length ? warnings.join(" · ") : t("recordSaved"),
+        );
+      } catch (postError) {
+        if (isRetryableApiError(postError)) {
+          const optimisticEntry: Entry = {
+            id: baseId,
+            type: kind,
+            childId: kind === "pumping" ? null : (targets[0] ?? null),
+            startedAt,
+            endedAt: endedAt ?? null,
+            status:
+              kind === "sleep" && sleepMode === "running"
+                ? "running"
+                : "completed",
+            amountMl: amountMl ?? null,
+            details: payload.details,
+            note: payload.note,
+            createdBy: "local",
+            updatedBy: "local",
+            version: 1,
+            durationSec: endedAt
+              ? Math.max(
+                  0,
+                  Math.floor(
+                    (Date.parse(endedAt) - Date.parse(startedAt)) / 1000,
+                  ),
+                )
+              : null,
+          };
+          await enqueueMutation({
+            id: baseId,
+            familyId,
+            url: `/api/families/${familyId}/logs`,
+            method: "POST",
+            body: payload,
+            optimistic: {
+              kind: "log",
+              record: optimisticEntry as unknown as Record<string, unknown>,
+            },
+          });
+          await onOfflineQueued();
+          return;
+        }
+        throw postError;
+      }
+    } catch (error) {
+      setFormMessage(
+        error instanceof Error ? error.message : t("requestError"),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="portal-form journal-sheet"
+      onSubmit={(event) => void save(event)}
+    >
+      <div className="journal-form-header">
+        <h3 id="journal-form-title">{labels[kind]}</h3>
+        <button
+          aria-label={t("close")}
+          className="journal-detail-close"
+          onClick={onClose}
+          type="button"
+        >
+          ×
+        </button>
+      </div>
+      {formMessage && (
+        <p role="status" className="portal-message">
+          {formMessage}
+        </p>
+      )}
+      {kind === "breastfeed" && !editingEntry && (
+        <fieldset className="journal-sleep-choice">
+          <legend>{t("dbfStatusQuestion")}</legend>
+          <div>
+            {(["manual", "timer"] as const).map((mode) => (
+              <label key={mode}>
+                <input
+                  type="radio"
+                  name="breastfeedMode"
+                  checked={breastfeedMode === mode}
+                  onChange={() => {
+                    onRefreshClock();
+                    setBreastfeedMode(mode);
+                    setBreastfeedDurationError(false);
+                  }}
+                />
+                <span>
+                  {t(mode === "manual" ? "dbfFinished" : "dbfOngoing")}
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {kind === "sleep" && !editingEntry && (
+        <fieldset className="journal-sleep-choice">
+          <legend>{t("sleepStatusQuestion")}</legend>
+          <div>
+            {(["running", "completed"] as const).map((mode) => (
+              <label key={mode}>
+                <input
+                  type="radio"
+                  name="sleepMode"
+                  checked={sleepMode === mode}
+                  onChange={() => {
+                    setSleepMode(mode);
+                    setSleepEndError(false);
+                  }}
+                />
+                <span>
+                  {t(mode === "running" ? "sleepOngoing" : "sleepFinished")}
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {!editingEntry &&
+      ((kind === "sleep" && sleepMode === "running") ||
+        (kind === "breastfeed" && breastfeedMode === "timer")) ? (
+        <>
+          <input name="time" type="hidden" value={timeValue} />
+          <p className="journal-sleep-hint">
+            {t(
+              kind === "sleep" ? "sleepServerStartHint" : "dbfServerStartHint",
+            )}
+          </p>
+        </>
+      ) : (
+        <label>
+          {t(
+            kind === "sleep"
+              ? "sleepStartTime"
+              : kind === "breastfeed"
+                ? "dbfStartTime"
+                : "time",
+          )}
+          <input
+            name="time"
+            type="datetime-local"
+            value={timeValue}
+            onChange={(event) => {
+              setTimeValue(event.target.value);
+              setSleepEndError(false);
+            }}
+            required
+          />
+        </label>
+      )}
+      {!editingEntry &&
+        (kind !== "sleep" || sleepMode === "completed") &&
+        (kind !== "breastfeed" || breastfeedMode === "manual") && (
+          <div className="journal-time-chips">
+            {[5, 15, 30].map((minutes) => (
+              <button
+                className={
+                  kind === "sleep" ||
+                  kind === "breastfeed" ||
+                  kind === "pumping"
+                    ? "journal-sleep-shortcut"
+                    : "portal-inline-button"
+                }
+                key={minutes}
+                type="button"
+                onClick={() => {
+                  setTimeValue(
+                    localDateTimeInput(new Date(Date.now() - minutes * 60000)),
+                  );
+                  setSleepEndError(false);
+                }}
+              >
+                {kind === "sleep" || kind === "breastfeed" || kind === "pumping"
+                  ? t("sleepMinutesAgo", { count: minutes })
+                  : `-${minutes}m`}
+              </button>
+            ))}
+          </div>
+        )}
+      {editingEntry?.amountMl !== null &&
+        editingEntry &&
+        kind !== "bottle" &&
+        kind !== "pumping" && (
+          <label>
+            {t("amountMl")}
+            <input
+              name="amountMl"
+              type="number"
+              min="0"
+              max="2000"
+              defaultValue={editingEntry.amountMl ?? 0}
+            />
+          </label>
+        )}
+      {kind === "bottle" && (
+        <>
+          <label>
+            {t("amountMl")}
+            <input
+              name="amountMl"
+              type="number"
+              min="1"
+              max="400"
+              step="1"
+              required
+              defaultValue={editingEntry?.amountMl ?? undefined}
+            />
+          </label>
+          <div className="journal-time-chips">
+            {quickBottleMl.map((ml) => (
+              <button
+                className="portal-inline-button"
+                key={ml}
+                type="button"
+                onClick={(event) => {
+                  const input = event.currentTarget
+                    .closest("form")
+                    ?.querySelector<HTMLInputElement>('input[name="amountMl"]');
+                  if (input) input.value = String(ml);
+                }}
+              >
+                {ml} ml
+              </button>
+            ))}
+          </div>
+          <label>
+            {t("milkType")}
+            <select
+              name="milkType"
+              defaultValue={String(editingEntry?.details.milkType ?? "asip")}
+            >
+              <option value="asip">ASI</option>
+              <option value="formula">{t("formula")}</option>
+              <option value="mixed">{t("mixedMilk")}</option>
+            </select>
+          </label>
+          <label>
+            {t("leftoverMl")}
+            <input
+              name="leftoverMl"
+              type="number"
+              min="0"
+              max="400"
+              defaultValue={
+                editingEntry?.details.leftoverMl != null
+                  ? String(editingEntry.details.leftoverMl)
+                  : ""
+              }
+            />
+          </label>
+          <label>
+            {t("brand")}
+            <input
+              name="brand"
+              maxLength={60}
+              defaultValue={String(editingEntry?.details.formulaBrand ?? "")}
+            />
+          </label>
+        </>
+      )}
+      {kind === "breastfeed" && (
+        <>
+          {Array.isArray(editingEntry?.details.segments) ? (
+            <>
+              <p className="portal-muted">{t("recordedSides")}</p>
+              <p className="journal-sleep-duration">
+                {breastfeedSummary(editingEntry)}
+              </p>
+            </>
+          ) : (
+            <>
+              {breastfeedMode === "manual" ? (
+                <>
+                  <div className="portal-form-row">
+                    {(["left", "right"] as const).map((side) => {
+                      const value =
+                        side === "left" ? leftMinutes : rightMinutes;
+                      const setValue =
+                        side === "left" ? setLeftMinutes : setRightMinutes;
+                      return (
+                        <div key={side}>
+                          <label>
+                            {t(
+                              side === "left" ? "leftMinutes" : "rightMinutes",
+                            )}
+                            <input
+                              ref={
+                                side === "left"
+                                  ? breastfeedDurationRef
+                                  : undefined
+                              }
+                              name={`${side}Minutes`}
+                              type="number"
+                              min="0"
+                              max="120"
+                              step="1"
+                              value={value}
+                              onChange={(event) => {
+                                setValue(event.target.value);
+                                setBreastfeedDurationError(false);
+                              }}
+                              aria-invalid={breastfeedDurationError}
+                              aria-describedby={
+                                breastfeedDurationError
+                                  ? "dbf-duration-error"
+                                  : undefined
+                              }
+                              required
+                            />
+                          </label>
+                          <div className="journal-dbf-increments">
+                            {[5, 10].map((minutes) => {
+                              const next = incrementBreastfeedMinutes(
+                                value,
+                                minutes,
+                              );
+                              return (
+                                <button
+                                  key={minutes}
+                                  type="button"
+                                  className="journal-sleep-shortcut"
+                                  disabled={next === null}
+                                  aria-label={t("dbfAddMinutesForSide", {
+                                    count: minutes,
+                                    side: t(side),
+                                  })}
+                                  onClick={() => {
+                                    if (next !== null) setValue(next);
+                                    setBreastfeedDurationError(false);
+                                  }}
+                                >
+                                  {t("dbfAddMinutes", { count: minutes })}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {breastfeedDurationError ? (
+                    <p
+                      id="dbf-duration-error"
+                      className="journal-sleep-error"
+                      role="alert"
+                    >
+                      {t("invalidDuration")}
+                    </p>
+                  ) : (
+                    <p className="journal-sleep-duration">
+                      {t("dbfTotalMinutes", {
+                        count:
+                          Number(leftMinutes || 0) + Number(rightMinutes || 0),
+                      })}
+                    </p>
+                  )}
+                  {breastfeedManualDuration(leftMinutes, rightMinutes) !==
+                    null &&
+                    new Date(timeValue).valueOf() +
+                      (Number(leftMinutes) + Number(rightMinutes)) * 60000 >
+                      clock && (
+                      <p className="journal-sleep-hint" role="status">
+                        {t("dbfFutureEndHint")}
+                      </p>
+                    )}
+                  {Number(leftMinutes) > 0 && Number(rightMinutes) > 0 && (
+                    <label>
+                      {t("lastSideOptional")}
+                      <select
+                        name="lastSide"
+                        value={lastSide}
+                        onChange={(event) => setLastSide(event.target.value)}
+                      >
+                        <option value="">{t("chooseLastSide")}</option>
+                        <option value="left">{t("left")}</option>
+                        <option value="right">{t("right")}</option>
+                      </select>
+                    </label>
+                  )}
+                </>
+              ) : (
+                <fieldset
+                  className="journal-sleep-choice"
+                  key={selectedChildren.join(":")}
+                >
+                  <legend>{t("startSide")}</legend>
+                  <div>
+                    {(["left", "right"] as const).map((side) => (
+                      <label key={side}>
+                        <input
+                          type="radio"
+                          name="lastSide"
+                          value={side}
+                          defaultChecked={
+                            selectedChildren.length === 1 && side === nextSide
+                          }
+                          required
+                        />
+                        <span>{t(side)}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="journal-sleep-hint">
+                    {selectedChildren.length === 1
+                      ? t("dbfSuggestedSide", { side: t(nextSide) })
+                      : t("dbfSharedSideHint")}
+                  </p>
+                </fieldset>
+              )}
+            </>
+          )}
+        </>
+      )}
+      {kind === "diaper" && (
+        <>
+          <label>
+            {t("diaperKind")}
+            <select
+              name="diaperKind"
+              defaultValue={String(editingEntry?.details.kind ?? "wet")}
+            >
+              {["wet", "pup", "mixed", "dry"].map((v) => (
+                <option key={v} value={v}>
+                  {t(`diaperKind_${v}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="portal-form-row">
+            <label>
+              {t("pupAmount")}
+              <select
+                name="pupAmount"
+                defaultValue={String(editingEntry?.details.pupAmount ?? "")}
+              >
+                <option value="">—</option>
+                {["banyak", "sedang", "sedikit", "cepirit"].map((v) => (
+                  <option key={v} value={v}>
+                    {t(`pupAmount_${v}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t("consistency")}
+              <select
+                name="consistency"
+                defaultValue={String(editingEntry?.details.consistency ?? "")}
+              >
+                <option value="">—</option>
+                {["cair", "lembek", "normal", "keras", "berbiji"].map((v) => (
+                  <option key={v} value={v}>
+                    {t(`consistency_${v}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label>
+            {t("color")}
+            <select
+              name="color"
+              onChange={(event) => setDiaperColor(event.currentTarget.value)}
+              value={diaperColor}
+            >
+              <option value="">—</option>
+              {[
+                "kuning",
+                "hijau",
+                "coklat",
+                "hitam",
+                "merah",
+                "pucat_putih",
+                "lainnya",
+              ].map((v) => (
+                <option key={v} value={v}>
+                  {t(`diaperColor_${v}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {needsDiaperColorWarning && (
+            <p className="portal-message portal-error" role="note">
+              {t("diaperColorWarning")}
+            </p>
+          )}
+          <label>
+            <input
+              type="checkbox"
+              name="rash"
+              defaultChecked={editingEntry?.details.rash === true}
+            />
+            {t("rash")}
+          </label>
+        </>
+      )}
+      {kind === "sleep" && (
+        <>
+          <fieldset className="journal-sleep-choice">
+            <legend>{t("sleepCategory")}</legend>
+            <div>
+              {(["nap", "night"] as const).map((category) => (
+                <label key={category}>
+                  <input
+                    type="radio"
+                    name="category"
+                    value={category}
+                    defaultChecked={
+                      (editingEntry?.details.category ??
+                        sleepCategoryDefault) === category
+                    }
+                  />
+                  <span>{t(category)}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {sleepMode === "completed" && (
+            <>
+              <label>
+                {t("sleepEndTime")}
+                <input
+                  ref={sleepEndRef}
+                  name="endTime"
+                  type="datetime-local"
+                  value={sleepEndTime}
+                  onChange={(event) => {
+                    setSleepEndTime(event.target.value);
+                    setSleepEndError(false);
+                  }}
+                  aria-invalid={sleepEndError}
+                  aria-describedby={
+                    sleepEndError ? "sleep-end-error" : undefined
+                  }
+                  required
+                />
+              </label>
+              {sleepEndError && (
+                <p
+                  id="sleep-end-error"
+                  className="journal-sleep-error"
+                  role="alert"
+                >
+                  {t("sleepEndAfterStart")}
+                </p>
+              )}
+              {sleepDurationMs !== null && (
+                <p className="journal-sleep-duration">
+                  {t(
+                    editingEntry?.details.pauses
+                      ? "sleepDurationWithPauses"
+                      : "duration",
+                  )}
+                  :{" "}
+                  <strong>
+                    {formatElapsed(Math.floor(sleepDurationMs / 1000))}
+                  </strong>
+                </p>
+              )}
+            </>
+          )}
+          <details
+            className="journal-sleep-details"
+            open={sleepDetailsOpen}
+            onToggle={(event) => setSleepDetailsOpen(event.currentTarget.open)}
+          >
+            <summary>{t("sleepExtraDetails")}</summary>
+            <div>
+              <label>
+                {t("location")}
+                <select
+                  name="location"
+                  defaultValue={String(editingEntry?.details.location ?? "")}
+                >
+                  <option value="">—</option>
+                  {sleepLocations.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {t(label)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {t("fallAsleepMethod")}
+                <select
+                  name="fallAsleepMethod"
+                  defaultValue={String(
+                    editingEntry?.details.fallAsleepMethod ?? "",
+                  )}
+                >
+                  <option value="">—</option>
+                  {sleepMethods.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {t(label)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {t("quality")}
+                <select
+                  name="quality"
+                  defaultValue={String(editingEntry?.details.quality ?? "")}
+                >
+                  <option value="">—</option>
+                  {sleepQualities.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {t(label)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {t("note")}
+                <textarea
+                  name="note"
+                  maxLength={500}
+                  defaultValue={editingEntry?.note ?? ""}
+                />
+              </label>
+            </div>
+          </details>
+        </>
+      )}
+      {kind === "mpasi" && (
+        <>
+          {mpasiUnderSixMonths && (
+            <p className="portal-message">{t("mpasiUnderSixMonths")}</p>
+          )}
+          <fieldset className="journal-food-catalog">
+            <legend>{t("foods")}</legend>
+            {foodCatalog.length === 0 && <p>{t("noFoods")}</p>}
+            {foodCatalog.map((food) => (
+              <div
+                key={food.id}
+                className={`journal-food-row${
+                  food.reactionStatus === "confirmed_avoid"
+                    ? " journal-food-avoid"
+                    : ""
+                }`}
+              >
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={selectedFoodIds.includes(food.id)}
+                    onChange={(event) =>
+                      setSelectedFoodIds((current) =>
+                        event.target.checked
+                          ? [...new Set([...current, food.id])]
+                          : current.filter((id) => id !== food.id),
+                      )
+                    }
+                  />
+                  <span>{food.name}</span>
+                  {food.isCommonAllergen && (
+                    <span className="journal-chip">{t("commonAllergen")}</span>
+                  )}
+                  {food.reactionStatus === "confirmed_avoid" && (
+                    <span className="journal-chip">{t("confirmedAvoid")}</span>
+                  )}
+                </label>
+                <select
+                  aria-label={`${food.name} — ${t("reactionStatus")}`}
+                  value={food.reactionStatus}
+                  onChange={(event) =>
+                    void updateFoodReaction(food.id, event.target.value)
+                  }
+                >
+                  <option value="none">{t("reactionNone")}</option>
+                  <option value="suspected">{t("reactionSuspected")}</option>
+                  <option value="confirmed_avoid">
+                    {t("reactionConfirmedAvoid")}
+                  </option>
+                </select>
+              </div>
+            ))}
+          </fieldset>
+          {!editingEntry && (
+            <label>
+              {t("newFoods")}
+              <input name="foods" placeholder={t("foodsPlaceholder")} />
+            </label>
+          )}
+          {foodCatalog.some(
+            (food) =>
+              selectedFoodIds.includes(food.id) &&
+              food.reactionStatus === "confirmed_avoid",
+          ) && <p className="portal-message">{t("avoidWarning")}</p>}
+          <label>
+            {t("mealType")}
+            <select
+              name="mealType"
+              defaultValue={String(editingEntry?.details.mealType ?? "sarapan")}
+            >
+              {["sarapan", "makan_siang", "makan_malam", "selingan"].map(
+                (v) => (
+                  <option key={v} value={v}>
+                    {t(`mealType_${v}`)}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
+          <label>
+            {t("texture")}
+            <select
+              name="texture"
+              defaultValue={String(
+                editingEntry?.details.texture ?? "puree_halus",
+              )}
+            >
+              {[
+                "puree_halus",
+                "saring_lumat",
+                "cincang_halus",
+                "cincang_kasar",
+                "finger_food",
+                "makanan_keluarga",
+              ].map((v) => (
+                <option key={v} value={v}>
+                  {t(`texture_${v}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="portal-form-row">
+            <label>
+              {t("portionEaten")}
+              <select
+                name="portionEaten"
+                defaultValue={String(editingEntry?.details.portionEaten ?? "")}
+              >
+                <option value="">—</option>
+                {[
+                  "habis",
+                  "sebagian_besar",
+                  "setengah",
+                  "sedikit",
+                  "menolak",
+                ].map((v) => (
+                  <option key={v} value={v}>
+                    {t(`portion_${v}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t("spoons")}
+              <input
+                name="spoons"
+                type="number"
+                min="0.1"
+                step="0.1"
+                defaultValue={
+                  editingEntry?.details.spoons != null
+                    ? String(editingEntry.details.spoons)
+                    : ""
+                }
+              />
+            </label>
+          </div>
+          <label>
+            {t("reaction")}
+            <select
+              name="reaction"
+              defaultValue={String(
+                (
+                  editingEntry?.details.reaction as
+                    { kind?: string } | undefined
+                )?.kind ?? "none",
+              )}
+            >
+              <option value="none">{t("reactionKind_none")}</option>
+              {["ruam", "muntah", "diare", "bengkak", "gatal", "lainnya"].map(
+                (v) => (
+                  <option key={v} value={v}>
+                    {t(`reactionKind_${v}`)}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
+        </>
+      )}
+      {kind === "pumping" && (
+        <>
+          <fieldset className="journal-sleep-choice">
+            <legend>{t("sideMode")}</legend>
+            <div>
+              {(["combined", "separate"] as const).map((mode) => (
+                <label key={mode}>
+                  <input
+                    type="radio"
+                    name="sideMode"
+                    value={mode}
+                    checked={pumpingMode === mode}
+                    onChange={() => setPumpingMode(mode)}
+                  />
+                  <span>{t(mode)}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {pumpingMode === "combined" ? (
+            <PumpingAmount
+              name="amountMl"
+              label={t("amountMl")}
+              maximum={2000}
+              initialValue={editingEntry?.amountMl ?? 0}
+            />
+          ) : (
+            <div className="portal-form-row">
+              <PumpingAmount
+                name="leftMl"
+                label={t("leftMl")}
+                maximum={1000}
+                initialValue={Number(editingEntry?.details.leftMl ?? 0)}
+              />
+              <PumpingAmount
+                name="rightMl"
+                label={t("rightMl")}
+                maximum={1000}
+                initialValue={Number(editingEntry?.details.rightMl ?? 0)}
+              />
+            </div>
+          )}
+          {!editingEntry && (
+            <label>
+              {t("endTimeOptional")}
+              <input name="endTime" type="datetime-local" />
+            </label>
+          )}
+        </>
+      )}
+      {kind === "medicine" && (
+        <>
+          <label>
+            {t("medicineName")}
+            <input
+              name="medicine"
+              maxLength={60}
+              required
+              defaultValue={String(editingEntry?.details.name ?? "")}
+            />
+          </label>
+          <div className="portal-form-row">
+            <label>
+              {t("dose")}
+              <input
+                name="dose"
+                type="number"
+                min="0.01"
+                step="any"
+                required
+                defaultValue={
+                  editingEntry?.details.dose != null
+                    ? String(editingEntry.details.dose)
+                    : ""
+                }
+              />
+            </label>
+            <label>
+              {t("unit")}
+              <select
+                name="unit"
+                defaultValue={String(editingEntry?.details.unit ?? "ml")}
+              >
+                {[
+                  "ml",
+                  "mg",
+                  "tetes",
+                  "tablet",
+                  "sachet",
+                  "puff",
+                  "oles",
+                  "lainnya",
+                ].map((v) => (
+                  <option key={v} value={v}>
+                    {t(`medUnit_${v}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label>
+            {t("route")}
+            <select
+              name="route"
+              defaultValue={String(editingEntry?.details.route ?? "")}
+            >
+              <option value="">—</option>
+              {[
+                "oral",
+                "tetes_hidung",
+                "tetes_mata",
+                "tetes_telinga",
+                "oles",
+                "supositoria",
+                "inhalasi",
+                "lainnya",
+              ].map((v) => (
+                <option key={v} value={v}>
+                  {t(`medRoute_${v}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t("reason")}
+            <input
+              name="reason"
+              maxLength={100}
+              defaultValue={String(editingEntry?.details.reason ?? "")}
+            />
+          </label>
+          <label>
+            {t("nextDoseHours")}
+            <input
+              name="nextDoseInHours"
+              type="number"
+              min="1"
+              max="48"
+              defaultValue={
+                editingEntry?.details.nextDoseInHours != null
+                  ? String(editingEntry.details.nextDoseInHours)
+                  : ""
+              }
+            />
+          </label>
+        </>
+      )}
+      {kind !== "sleep" &&
+        (noteOpen ? (
+          <label>
+            {t("note")}
+            <textarea
+              className={
+                kind === "breastfeed" || kind === "pumping"
+                  ? "journal-dbf-note-input"
+                  : undefined
+              }
+              name="note"
+              maxLength={500}
+              defaultValue={editingEntry?.note ?? ""}
+            />
+          </label>
+        ) : (
+          <button
+            className={
+              kind === "breastfeed" || kind === "pumping"
+                ? "portal-secondary journal-dbf-note"
+                : "portal-inline-button"
+            }
+            type="button"
+            onClick={() => setNoteOpen(true)}
+          >
+            + {t("note")}
+          </button>
+        ))}
+      <div className="portal-actions">
+        <button className="portal-primary" disabled={busy} type="submit">
+          {t(
+            kind === "sleep" && !editingEntry && sleepMode === "running"
+              ? "sleepStartTimer"
+              : kind === "breastfeed" &&
+                  !editingEntry &&
+                  breastfeedMode === "timer"
+                ? "dbfStartTimer"
+                : "save",
+          )}
+        </button>
+        <button className="portal-secondary" type="button" onClick={onClose}>
+          {t("cancel")}
+        </button>
+      </div>
+    </form>
+  );
+}

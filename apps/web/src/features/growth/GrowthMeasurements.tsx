@@ -1,65 +1,26 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  CreateGrowthTargetSchema,
-  parseLocalizedDecimal,
-} from "@familycradle/shared";
+import { CreateGrowthTargetSchema } from "@familycradle/shared";
 import { healthApi, HealthRequestError } from "../../lib/healthApi";
 import { encodeGrowthPhoto } from "../../lib/growth-photo";
 import type { GrowthTarget } from "../../lib/growth-trends";
+import {
+  daysAgoDate,
+  localDate,
+  measurementFields,
+  numericValue,
+} from "./growthHelpers";
+import type { Child, GrowthData } from "./growthHelpers";
+import { GrowthMeasurementForm } from "./GrowthMeasurementForm";
+import {
+  GrowthEditMeasurementForm,
+  GrowthPhotoDialog,
+} from "./GrowthMeasurementModal";
+import { GrowthTargetsSection } from "./GrowthTargetsSection";
+import { PediatricianReportSection } from "./PediatricianReportSection";
 
 const GrowthTrends = lazy(() => import("./GrowthTrends"));
-
-type Child = {
-  id: string;
-  name: string;
-  dateOfBirth: string;
-  sex: "male" | "female";
-};
-type GrowthData = {
-  birthPoint: {
-    weightG: number;
-    lengthMm: number | null;
-    headCircMm: number | null;
-  };
-  items: Array<{
-    id: string;
-    version: number;
-    measuredAt: string;
-    createdAt: string;
-    weightG: number | null;
-    lengthMm: number | null;
-    headCircMm: number | null;
-    place: "home" | "posyandu" | "clinic_doctor" | "hospital" | "other" | null;
-    note: string | null;
-    hasPhoto: boolean;
-    createdByName: string;
-    updatedByName: string;
-    previousWeightDeltaG: number | null;
-    daysSincePrevious: number | null;
-    averageWeightDeltaGPerDay: number | null;
-  }>;
-  targets: GrowthTarget[];
-};
-
-function localDate() {
-  const date = new Date();
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-function daysAgoDate(days: number) {
-  const date = new Date(Date.now() - days * 86_400_000);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-function numericValue(value: FormDataEntryValue | null, label: string) {
-  const raw = String(value ?? "").trim();
-  if (!raw) return null;
-  const parsed = parseLocalizedDecimal(raw);
-  if (parsed === null || parsed <= 0) throw new Error(`${label}: ${raw}`);
-  return parsed;
-}
 
 export function GrowthMeasurements({
   child,
@@ -192,23 +153,6 @@ function ChildGrowthMeasurements({
     };
   }, [path, revision, retry, editing]);
 
-  function measurementFields(form: FormData) {
-    const weightKg = numericValue(form.get("weightKg"), t("weightKg"));
-    const lengthCm = numericValue(form.get("lengthCm"), t("lengthCm"));
-    const headCm = numericValue(form.get("headCm"), t("headCircumference"));
-    if (weightKg === null && lengthCm === null && headCm === null) {
-      throw new Error(t("growthNeedsMeasurement"));
-    }
-    return {
-      measuredAt: form.get("measuredAt"),
-      weightG: weightKg === null ? null : Math.round(weightKg * 1000),
-      lengthMm: lengthCm === null ? null : Math.round(lengthCm * 10),
-      headCircMm: headCm === null ? null : Math.round(headCm * 10),
-      place: form.get("place") || null,
-      note: String(form.get("note") ?? "").trim() || null,
-    };
-  }
-
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formElement = event.currentTarget;
@@ -219,7 +163,7 @@ function ChildGrowthMeasurements({
     try {
       payload = {
         id: crypto.randomUUID(),
-        ...measurementFields(form),
+        ...measurementFields(form, t),
       };
     } catch (validationError) {
       setError(
@@ -280,7 +224,7 @@ function ChildGrowthMeasurements({
     let payload: ReturnType<typeof measurementFields> & { version: number };
     try {
       payload = {
-        ...measurementFields(new FormData(event.currentTarget)),
+        ...measurementFields(new FormData(event.currentTarget), t),
         version: editing.version,
       };
     } catch (validationError) {
@@ -555,111 +499,17 @@ function ChildGrowthMeasurements({
   }
 
   const measurementForm = (
-    <form className="health-form" onSubmit={(event) => void save(event)}>
-      {showTrends && (
-        <>
-          <div className="journal-form-header">
-            <h3 id={measurementDialogTitleId}>{t("addMeasurement")}</h3>
-            <button
-              aria-label={t("close")}
-              className="journal-detail-close"
-              disabled={busy}
-              onClick={closeMeasurement}
-              type="button"
-            >
-              ×
-            </button>
-          </div>
-          {error && (
-            <p className="portal-message portal-error" role="alert">
-              {error}
-            </p>
-          )}
-        </>
-      )}
-      <label>
-        {t("measurementDate")}
-        <input
-          defaultValue={localDate()}
-          max={localDate()}
-          min={child.dateOfBirth}
-          name="measuredAt"
-          required
-          type="date"
-        />
-      </label>
-      <label>
-        {t("weightKg")}
-        <input
-          inputMode="decimal"
-          name="weightKg"
-          placeholder="7,45"
-          type="text"
-        />
-      </label>
-      <label>
-        {t("lengthCm")}
-        <input
-          inputMode="decimal"
-          name="lengthCm"
-          placeholder="65,0"
-          type="text"
-        />
-      </label>
-      <label>
-        {t("headCircumference")}
-        <input
-          inputMode="decimal"
-          name="headCm"
-          placeholder="42,0"
-          type="text"
-        />
-      </label>
-      <label>
-        {t("measurementPlace")}
-        <select defaultValue="home" name="place">
-          <option value="home">{t("home")}</option>
-          <option value="posyandu">Posyandu</option>
-          <option value="clinic_doctor">{t("clinic")}</option>
-          <option value="hospital">{t("hospital")}</option>
-          <option value="other">{t("other")}</option>
-        </select>
-      </label>
-      <label>
-        {t("note")}
-        <textarea maxLength={500} name="note" />
-      </label>
-      <label>
-        {t("growthPhotoChoose")}
-        <input
-          type="file"
-          accept="image/*"
-          disabled={busy}
-          onChange={(event) => {
-            setSelectedPhoto(event.currentTarget.files?.[0] ?? null);
-          }}
-        />
-      </label>
-      <small>{t("growthPhotoHint")}</small>
-      {selectedPhoto && (
-        <small>{t("growthPhotoSelected", { name: selectedPhoto.name })}</small>
-      )}
-      <div className="health-actions">
-        <button className="portal-primary" disabled={busy}>
-          {t("saveMeasurement")}
-        </button>
-        {showTrends && (
-          <button
-            className="portal-secondary"
-            disabled={busy}
-            onClick={closeMeasurement}
-            type="button"
-          >
-            {t("cancel")}
-          </button>
-        )}
-      </div>
-    </form>
+    <GrowthMeasurementForm
+      child={child}
+      showTrends={showTrends}
+      measurementDialogTitleId={measurementDialogTitleId}
+      busy={busy}
+      error={error}
+      selectedPhoto={selectedPhoto}
+      onSelectPhoto={setSelectedPhoto}
+      onClose={closeMeasurement}
+      onSubmit={save}
+    />
   );
 
   return (
@@ -687,107 +537,23 @@ function ChildGrowthMeasurements({
         </div>
       )}
       {showTrends && reportOpen && (
-        <form
-          className="health-form report-form"
-          onSubmit={(event) => void downloadReport(event)}
-        >
-          <div className="report-form-header">
-            <h4>{t("doctorSummary")}</h4>
-            <p className="portal-muted">{t("reportSubtitle")}</p>
-          </div>
-          <div
-            className="report-presets"
-            role="group"
-            aria-label={t("doctorSummary")}
-          >
-            {([7, 14, 30] as const).map((days) => (
-              <button
-                key={days}
-                type="button"
-                className="portal-inline-button"
-                aria-pressed={reportRangeDays === days}
-                onClick={() => applyReportPreset(days)}
-              >
-                {t(`reportRange${days}`)}
-              </button>
-            ))}
-          </div>
-          <div className="portal-form-row">
-            <label>
-              {t("reportFrom")}
-              <input
-                name="from"
-                type="date"
-                value={reportFrom}
-                onChange={(event) => {
-                  setReportFrom(event.target.value);
-                  setReportRangeDays(null);
-                }}
-                required
-              />
-            </label>
-            <label>
-              {t("reportTo")}
-              <input
-                name="to"
-                type="date"
-                value={reportTo}
-                onChange={(event) => {
-                  setReportTo(event.target.value);
-                  setReportRangeDays(null);
-                }}
-                required
-              />
-            </label>
-          </div>
-          <fieldset className="report-sections">
-            <legend>{t("reportSections")}</legend>
-            <div className="report-section-chips">
-              {(
-                [
-                  "feeding",
-                  "sleep",
-                  "diaper",
-                  "medicine",
-                  "growth",
-                  "vaccines",
-                ] as const
-              ).map((section) => (
-                <label className="report-section-chip" key={section}>
-                  <input
-                    defaultChecked
-                    name="sections"
-                    type="checkbox"
-                    value={section}
-                  />
-                  <span>{t(`reportSection_${section}`)}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-          <label>
-            {t("noteForDoctor")}
-            <textarea maxLength={1000} name="note" />
-          </label>
-          <small>{t("reportNotePrivacy")}</small>
-          <div className="health-actions">
-            <button
-              className="portal-primary"
-              disabled={reportBusy}
-              type="submit"
-            >
-              {reportBusy ? t("loading") : t("downloadPdf")}
-            </button>
-            <button
-              className="portal-secondary"
-              disabled={reportBusy}
-              onClick={() => setReportOpen(false)}
-              type="button"
-            >
-              {t("cancel")}
-            </button>
-          </div>
-        </form>
+        <PediatricianReportSection
+          reportBusy={reportBusy}
+          reportRangeDays={reportRangeDays}
+          reportFrom={reportFrom}
+          reportTo={reportTo}
+          onApplyPreset={applyReportPreset}
+          onFromChange={(value) => {
+            setReportFrom(value);
+            setReportRangeDays(null);
+          }}
+          onToChange={(value) => {
+            setReportTo(value);
+            setReportRangeDays(null);
+          }}
+          onClose={() => setReportOpen(false)}
+          onSubmit={downloadReport}
+        />
       )}
       {error && !editing && !measurementOpen && (
         <p className="portal-message portal-error" role="alert">
@@ -919,120 +685,24 @@ function ChildGrowthMeasurements({
                     </div>
                   )}
                   {historyOnly && editing?.id === item.id && (
-                    <form
-                      className="health-form"
-                      onSubmit={(event) => void updateMeasurement(event)}
-                    >
-                      {error && (
-                        <p className="portal-message portal-error" role="alert">
-                          {error}
-                        </p>
-                      )}
-                      {conflict && (
-                        <button
-                          className="portal-secondary"
-                          type="button"
-                          onClick={() => {
-                            setEditing(null);
-                            setConflict(false);
-                            setRetry((value) => value + 1);
-                          }}
-                        >
-                          {t("growthReloadDiscard")}
-                        </button>
-                      )}
-                      <label>
-                        {t("measurementDate")}
-                        <input
-                          name="measuredAt"
-                          type="date"
-                          defaultValue={editing.measuredAt}
-                          min={child.dateOfBirth}
-                          max={localDate()}
-                          required
-                        />
-                      </label>
-                      <label>
-                        {t("weightKg")}
-                        <input
-                          name="weightKg"
-                          type="text"
-                          inputMode="decimal"
-                          defaultValue={
-                            editing.weightG === null
-                              ? ""
-                              : editing.weightG / 1000
-                          }
-                        />
-                      </label>
-                      <label>
-                        {t("lengthCm")}
-                        <input
-                          name="lengthCm"
-                          type="text"
-                          inputMode="decimal"
-                          defaultValue={
-                            editing.lengthMm === null
-                              ? ""
-                              : editing.lengthMm / 10
-                          }
-                        />
-                      </label>
-                      <label>
-                        {t("headCircumference")}
-                        <input
-                          name="headCm"
-                          type="text"
-                          inputMode="decimal"
-                          defaultValue={
-                            editing.headCircMm === null
-                              ? ""
-                              : editing.headCircMm / 10
-                          }
-                        />
-                      </label>
-                      <label>
-                        {t("measurementPlace")}
-                        <select name="place" defaultValue={editing.place ?? ""}>
-                          <option value="">
-                            {t("growthPlaceUnspecified")}
-                          </option>
-                          <option value="home">{t("home")}</option>
-                          <option value="posyandu">Posyandu</option>
-                          <option value="clinic_doctor">{t("clinic")}</option>
-                          <option value="hospital">{t("hospital")}</option>
-                          <option value="other">{t("other")}</option>
-                        </select>
-                      </label>
-                      <label>
-                        {t("note")}
-                        <textarea
-                          name="note"
-                          maxLength={500}
-                          defaultValue={editing.note ?? ""}
-                        />
-                      </label>
-                      <div className="health-actions">
-                        <button
-                          className="portal-primary"
-                          disabled={busy || conflict}
-                        >
-                          {t("save")}
-                        </button>
-                        <button
-                          className="portal-secondary"
-                          type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            setEditing(null);
-                            setError("");
-                            setConflict(false);
-                          }}
-                        >
-                          {t("cancel")}
-                        </button>
-                      </div>
-                    </form>
+                    <GrowthEditMeasurementForm
+                      child={child}
+                      editing={editing}
+                      busy={busy}
+                      error={error}
+                      conflict={conflict}
+                      onDiscardConflict={() => {
+                        setEditing(null);
+                        setConflict(false);
+                        setRetry((value) => value + 1);
+                      }}
+                      onCancel={() => {
+                        setEditing(null);
+                        setError("");
+                        setConflict(false);
+                      }}
+                      onSubmit={updateMeasurement}
+                    />
                   )}
                   {item.note && <small>{item.note}</small>}
                   {item.hasPhoto && (
@@ -1054,125 +724,25 @@ function ChildGrowthMeasurements({
             )}
           </ul>
           {showTrends && (
-            <details>
-              <summary>{t("growthTargets")}</summary>
-              <p>{t("growthTargetInstructions")}</p>
-              <form
-                className="health-form"
-                onSubmit={(event) => void saveTarget(event)}
-              >
-                <label>
-                  {t("growthTargetDate")}
-                  <input
-                    name="targetDate"
-                    type="date"
-                    min={child.dateOfBirth}
-                    required
-                  />
-                </label>
-                <label>
-                  {t("growthWeightMin")}
-                  <input
-                    name="weightMin"
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="5,0"
-                  />
-                </label>
-                <label>
-                  {t("growthWeightMax")}
-                  <input
-                    name="weightMax"
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="6,0"
-                  />
-                </label>
-                <label>
-                  {t("growthLengthMin")}
-                  <input
-                    name="lengthMin"
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="55,0"
-                  />
-                </label>
-                <label>
-                  {t("growthLengthMax")}
-                  <input
-                    name="lengthMax"
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="60,0"
-                  />
-                </label>
-                <button className="portal-primary" disabled={busy}>
-                  {t("growthTargetSave")}
-                </button>
-              </form>
-              {data.targets.length > 0 && (
-                <ul className="health-list">
-                  {data.targets.map((target) => (
-                    <li key={target.id}>
-                      <strong>{target.targetDate}</strong>
-                      {target.weightMinG !== null &&
-                        target.weightMaxG !== null && (
-                          <span>
-                            {t("weightKg")}: {target.weightMinG / 1000}–
-                            {target.weightMaxG / 1000}
-                          </span>
-                        )}
-                      {target.lengthMinMm !== null &&
-                        target.lengthMaxMm !== null && (
-                          <span>
-                            {t("lengthCm")}: {target.lengthMinMm / 10}–
-                            {target.lengthMaxMm / 10}
-                          </span>
-                        )}
-                      <button
-                        className="portal-secondary"
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void removeTarget(target)}
-                      >
-                        {t("growthTargetRemove")}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </details>
+            <GrowthTargetsSection
+              child={child}
+              targets={data.targets}
+              busy={busy}
+              onSaveTarget={saveTarget}
+              onRemoveTarget={removeTarget}
+            />
           )}
         </>
       )}
-      <dialog
-        ref={photoDialogRef}
-        className="journal-detail-dialog"
-        aria-labelledby={photoDialogTitleId}
+      <GrowthPhotoDialog
+        dialogRef={photoDialogRef}
+        titleId={photoDialogTitleId}
+        openPhotoId={openPhotoId}
+        photoPath={path}
+        photoError={photoError}
+        onPhotoError={() => setPhotoError(true)}
         onClose={() => setOpenPhotoId(null)}
-      >
-        {openPhotoId && (
-          <div className="growth-photo-dialog">
-            <h3 id={photoDialogTitleId}>{t("growthPhotoTitle")}</h3>
-            {photoError ? (
-              <p role="alert">{t("growthPhotoLoadError")}</p>
-            ) : (
-              <img
-                src={`${path}/${openPhotoId}/photo`}
-                alt={t("growthPhotoAlt")}
-                onError={() => setPhotoError(true)}
-              />
-            )}
-            <button
-              type="button"
-              className="portal-secondary"
-              onClick={() => setOpenPhotoId(null)}
-            >
-              {t("close")}
-            </button>
-          </div>
-        )}
-      </dialog>
+      />
     </div>
   );
 }

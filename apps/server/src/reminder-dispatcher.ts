@@ -3,7 +3,6 @@ import {
   dateInTimeZone,
   isAllowedPushEndpoint,
 } from "@familycradle/shared";
-import * as webPush from "web-push";
 import { and, eq, gte, isNull, sql } from "drizzle-orm";
 import type { createDatabase } from "./db/client.js";
 import type { Environment } from "./config.js";
@@ -104,6 +103,7 @@ export async function dispatchReminders(
   ) {
     return { status: "disabled", sent: 0, skipped: 0 };
   }
+  const webPush = await import("web-push");
   webPush.setVapidDetails(
     environment.VAPID_SUBJECT,
     environment.VAPID_PUBLIC_KEY,

@@ -1,0 +1,476 @@
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import { ActivityIcon } from "../../components/ActivityIcon";
+import { formatElapsed } from "./journalHelpers";
+import type { Child, Entry } from "./journalHelpers";
+import type { TodayHealthSummary } from "./journalFormatting";
+
+type GlanceCategory =
+  | "bottle"
+  | "sleep"
+  | "breastfeed"
+  | "diaper"
+  | "pumping"
+  | "medicine";
+
+export function TodayGlanceSummary({
+  visible,
+  childrenList,
+  labels,
+  dayEntries,
+  currentHealthSummary,
+  bottleMl,
+  latestBottle,
+  latestSleep,
+  latestCompletedSleep,
+  sleepTotal,
+  latestBreastfeed,
+  wetCount,
+  pupCount,
+  latestPup,
+  pumpTotal,
+  pumpingCount,
+  nextMedicine,
+  nextMedicineAt,
+  handoverEntries,
+  formatTime,
+  formatTimeAgo,
+  breastfeedSummary,
+  detailSummary,
+  onSelectEntry,
+}: {
+  visible: boolean;
+  childrenList: Child[];
+  labels: Record<string, string>;
+  dayEntries: Entry[];
+  currentHealthSummary: TodayHealthSummary | null;
+  bottleMl: number;
+  latestBottle: Entry | undefined;
+  latestSleep: Entry | undefined;
+  latestCompletedSleep: Entry | undefined;
+  sleepTotal: number;
+  latestBreastfeed: Entry | undefined;
+  wetCount: number;
+  pupCount: number;
+  latestPup: Entry | undefined;
+  pumpTotal: number;
+  pumpingCount: number;
+  nextMedicine: Entry | undefined;
+  nextMedicineAt: Date | null;
+  handoverEntries: Entry[];
+  formatTime: (value: string | Date) => string;
+  formatTimeAgo: (value: string | Date) => string;
+  breastfeedSummary: (entry: Entry) => string;
+  detailSummary: (entry: Entry) => string;
+  onSelectEntry: (entryId: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [activeCategory, setActiveCategory] = useState<GlanceCategory | null>(
+    null,
+  );
+  const historyDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = historyDialogRef.current;
+    if (!dialog) return;
+    if (activeCategory && !dialog.open) dialog.showModal();
+    else if (!activeCategory && dialog.open) dialog.close();
+  }, [activeCategory]);
+
+  const categoryEntries = activeCategory
+    ? [...dayEntries]
+        .filter((entry) => entry.type === activeCategory)
+        .sort(
+          (a, b) =>
+            new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime(),
+        )
+    : [];
+
+  function getCategoryTitle(category: GlanceCategory): string {
+    switch (category) {
+      case "bottle":
+        return currentHealthSummary ? t("milkTargetTitle") : t("bottleTotal");
+      case "sleep":
+        return currentHealthSummary ? t("wakeWindowTitle") : t("sleep");
+      case "breastfeed":
+        return t("recordBreastfeed");
+      case "diaper":
+        return t("diaperKind");
+      case "pumping":
+        return t("pumping");
+      case "medicine":
+        return t("medicineName");
+    }
+  }
+
+  function handleSelectFromHistory(entryId: string) {
+    setActiveCategory(null);
+    onSelectEntry(entryId);
+  }
+
+  return (
+    <>
+      {visible && (
+        <section className="today-bento" aria-label={t("todayAtAGlance")}>
+          <span className="today-section-label">{t("todayAtAGlance")}</span>
+          <div className="today-bento-primary">
+            <button
+              className="today-bento-card"
+              onClick={() => setActiveCategory("bottle")}
+              type="button"
+            >
+              <div className="today-bento-head">
+                <span
+                  className="quick-activity-icon is-bottle"
+                  aria-hidden="true"
+                >
+                  <ActivityIcon kind="bottle" size={20} />
+                </span>
+                <div className="today-bento-head-text">
+                  <h3>
+                    {currentHealthSummary
+                      ? t("milkTargetTitle")
+                      : t("bottleTotal")}
+                  </h3>
+                  <small>
+                    {latestBottle
+                      ? `${t("lastEntry")}: ${formatTime(latestBottle.startedAt)} · ${formatTimeAgo(latestBottle.startedAt)}`
+                      : t("noEntries")}
+                  </small>
+                </div>
+                <span className="today-card-chevron" aria-hidden="true">
+                  ›
+                </span>
+              </div>
+              {currentHealthSummary ? (
+                currentHealthSummary.milkTarget.targetMl === null ? (
+                  <strong className="today-bento-metric">
+                    {t("feedingFrequency", {
+                      count: currentHealthSummary.milkTarget.feedingCountToday,
+                    })}
+                  </strong>
+                ) : (
+                  <>
+                    <strong className="today-bento-metric">
+                      {currentHealthSummary.milkTarget.consumedMlToday} /{" "}
+                      {currentHealthSummary.milkTarget.targetMl} ml
+                    </strong>
+                    <div
+                      aria-label={t("milkTargetTitle")}
+                      aria-valuemax={100}
+                      aria-valuemin={0}
+                      aria-valuenow={Math.min(
+                        100,
+                        Math.max(
+                          0,
+                          currentHealthSummary.milkTarget.progressPercent ?? 0,
+                        ),
+                      )}
+                      className={`health-progress ${
+                        (currentHealthSummary.milkTarget.progressPercent ?? 0) <
+                        50
+                          ? "neutral"
+                          : (currentHealthSummary.milkTarget.progressPercent ??
+                                0) < 100
+                            ? "amber"
+                            : "complete"
+                      }`}
+                      role="meter"
+                    >
+                      <span
+                        style={{
+                          width: `${Math.min(100, Math.max(0, currentHealthSummary.milkTarget.progressPercent ?? 0))}%`,
+                        }}
+                      />
+                    </div>
+                  </>
+                )
+              ) : (
+                <strong className="today-bento-metric">{bottleMl} ml</strong>
+              )}
+            </button>
+
+            <button
+              className="today-bento-card"
+              onClick={() => setActiveCategory("sleep")}
+              type="button"
+            >
+              <div className="today-bento-head">
+                <span
+                  className="quick-activity-icon is-sleep"
+                  aria-hidden="true"
+                >
+                  <ActivityIcon kind="sleep" size={20} />
+                </span>
+                <div className="today-bento-head-text">
+                  <h3>
+                    {currentHealthSummary ? t("wakeWindowTitle") : t("sleep")}
+                  </h3>
+                  <small>
+                    {latestSleep?.status === "running"
+                      ? t("timerRunning")
+                      : `${latestCompletedSleep?.endedAt ? `${t("awakeFor")} ${formatTimeAgo(latestCompletedSleep.endedAt)} · ` : ""}${t("sleep")}: ${formatElapsed(sleepTotal)}`}
+                  </small>
+                </div>
+                <span className="today-card-chevron" aria-hidden="true">
+                  ›
+                </span>
+              </div>
+              {currentHealthSummary ? (
+                <>
+                  {currentHealthSummary.wakeWindow.suggestedStart &&
+                  currentHealthSummary.wakeWindow.suggestedEnd ? (
+                    <strong className="today-bento-metric">
+                      {formatTime(
+                        currentHealthSummary.wakeWindow.suggestedStart,
+                      )}{" "}
+                      –{" "}
+                      {formatTime(currentHealthSummary.wakeWindow.suggestedEnd)}
+                    </strong>
+                  ) : (
+                    <strong className="today-bento-metric">
+                      {currentHealthSummary.wakeWindow.windowMinMinutes}–
+                      {currentHealthSummary.wakeWindow.windowMaxMinutes} min
+                    </strong>
+                  )}
+                  <span className="today-bento-sub">
+                    {t("wakeWindowRange", {
+                      min: currentHealthSummary.wakeWindow.windowMinMinutes,
+                      max: currentHealthSummary.wakeWindow.windowMaxMinutes,
+                    })}
+                  </span>
+                </>
+              ) : (
+                <strong className="today-bento-metric">
+                  {formatElapsed(sleepTotal)}
+                </strong>
+              )}
+            </button>
+          </div>
+
+          <div className="today-mini-stats">
+            <button
+              className="today-mini-stat"
+              onClick={() => setActiveCategory("breastfeed")}
+              type="button"
+            >
+              <span className="today-mini-label">
+                <span>
+                  <ActivityIcon kind="breastfeed" size={14} />{" "}
+                  {t("recordBreastfeed")}
+                </span>
+                <span className="today-card-chevron" aria-hidden="true">
+                  ›
+                </span>
+              </span>
+              <strong>
+                {latestBreastfeed ? breastfeedSummary(latestBreastfeed) : "—"}
+              </strong>
+              <small>
+                {latestBreastfeed
+                  ? `${formatTime(latestBreastfeed.startedAt)} · ${formatTimeAgo(latestBreastfeed.startedAt)}`
+                  : t("noEntries")}
+              </small>
+            </button>
+            <button
+              className="today-mini-stat"
+              onClick={() => setActiveCategory("diaper")}
+              type="button"
+            >
+              <span className="today-mini-label">
+                <span>
+                  <ActivityIcon kind="diaper" size={14} /> {t("diaperKind")}
+                </span>
+                <span className="today-card-chevron" aria-hidden="true">
+                  ›
+                </span>
+              </span>
+              <strong>
+                {t("wet")}: {wetCount} · {t("pup")}: {pupCount}
+              </strong>
+              <small>
+                {latestPup
+                  ? `${t("lastPup")}: ${formatTime(latestPup.startedAt)} · ${formatTimeAgo(latestPup.startedAt)}`
+                  : t("noEntries")}
+              </small>
+            </button>
+            <button
+              className="today-mini-stat"
+              onClick={() => setActiveCategory("pumping")}
+              type="button"
+            >
+              <span className="today-mini-label">
+                <span>
+                  <ActivityIcon kind="pumping" size={14} /> {t("pumping")}
+                </span>
+                <span className="today-card-chevron" aria-hidden="true">
+                  ›
+                </span>
+              </span>
+              <strong>{pumpTotal} ml</strong>
+              <small>
+                {pumpingCount} {t("sessions")}
+              </small>
+            </button>
+            {nextMedicine && (
+              <button
+                className="today-mini-stat"
+                onClick={() => setActiveCategory("medicine")}
+                type="button"
+              >
+                <span className="today-mini-label">
+                  <span>
+                    <ActivityIcon kind="medicine" size={14} />{" "}
+                    {t("medicineName")}
+                  </span>
+                  <span className="today-card-chevron" aria-hidden="true">
+                    ›
+                  </span>
+                </span>
+                <strong>{String(nextMedicine.details.name)}</strong>
+                <small>
+                  {t("nextDoseAt")}:{" "}
+                  {nextMedicineAt ? formatTime(nextMedicineAt) : "—"}
+                </small>
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      <dialog
+        aria-labelledby="glance-history-dialog-title"
+        className="journal-detail-dialog glance-history-dialog"
+        onClose={() => setActiveCategory(null)}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setActiveCategory(null);
+        }}
+        ref={historyDialogRef}
+      >
+        {activeCategory && (
+          <div className="journal-detail">
+            <header className="journal-detail-header">
+              <div>
+                <p className="portal-kicker">
+                  <ActivityIcon kind={activeCategory} size={15} />{" "}
+                  {t("todayAtAGlance")}
+                </p>
+                <h2 id="glance-history-dialog-title">
+                  {getCategoryTitle(activeCategory)}
+                </h2>
+                <p>
+                  {categoryEntries.length} {t("sessions")}
+                </p>
+              </div>
+              <button
+                aria-label={t("close")}
+                className="journal-detail-close"
+                onClick={() => setActiveCategory(null)}
+                type="button"
+              >
+                ×
+              </button>
+            </header>
+
+            <div className="glance-history-body">
+              {categoryEntries.length > 0 ? (
+                <ul className="journal-history-list">
+                  {categoryEntries.map((entry) => (
+                    <li key={entry.id}>
+                      <button
+                        className="journal-entry-card"
+                        onClick={() => handleSelectFromHistory(entry.id)}
+                        type="button"
+                      >
+                        <span
+                          className="journal-entry-type"
+                          data-type={entry.type}
+                        >
+                          <ActivityIcon kind={entry.type} size={15} />
+                          {labels[entry.type] ?? entry.type}
+                        </span>
+                        <span className="journal-entry-content">
+                          <strong>
+                            {detailSummary(entry) || t("recordDetails")}
+                          </strong>
+                          <span>
+                            {entry.childId
+                              ? (childrenList.find(
+                                  (child) => child.id === entry.childId,
+                                )?.name ?? t("familyLevel"))
+                              : t("familyLevel")}
+                            {" · "}
+                            {t("loggedBy")} {entry.createdByDisplayName ?? ""}
+                          </span>
+                        </span>
+                        <span className="journal-entry-time">
+                          {formatTime(entry.startedAt)}
+                        </span>
+                        <span
+                          className="journal-entry-chevron"
+                          aria-hidden="true"
+                        >
+                          ›
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="portal-muted glance-history-empty">
+                  {t("noEntries")}
+                </p>
+              )}
+            </div>
+
+            <footer className="journal-detail-actions">
+              <Link
+                className="portal-inline-button"
+                onClick={() => setActiveCategory(null)}
+                to="/timeline"
+              >
+                {t("viewAllTimeline")} →
+              </Link>
+              <button
+                className="portal-secondary"
+                onClick={() => setActiveCategory(null)}
+                type="button"
+              >
+                {t("close")}
+              </button>
+            </footer>
+          </div>
+        )}
+      </dialog>
+
+      <details className="journal-handover" hidden={!visible}>
+        <summary>
+          <strong>{t("handoverTitle")}</strong>
+          <span>{t("handoverHelp")}</span>
+        </summary>
+        {handoverEntries.length > 0 ? (
+          <ul>
+            {handoverEntries.map((entry) => (
+              <li key={entry.id}>
+                <span>
+                  <strong>{labels[entry.type] ?? entry.type}</strong>
+                  {entry.childId && childrenList.length > 1
+                    ? ` · ${childrenList.find((child) => child.id === entry.childId)?.name ?? ""}`
+                    : ""}
+                  {`: ${detailSummary(entry) || t("recordDetails")}`}
+                </span>
+                <small>
+                  {formatTime(entry.startedAt)}
+                  {` · ${t("loggedBy")} ${entry.createdByDisplayName ?? ""}`}
+                </small>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="portal-muted">{t("noEntries")}</p>
+        )}
+      </details>
+    </>
+  );
+}

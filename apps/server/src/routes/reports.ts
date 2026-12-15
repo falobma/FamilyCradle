@@ -1,10 +1,8 @@
 import { createHash } from "node:crypto";
-import PDFDocument from "pdfkit";
 import { and, eq, gte, isNull, lt, lte, sql } from "drizzle-orm";
 import { Router } from "express";
 import type { Request, Response } from "express";
 import { z } from "zod";
-import type { createDatabase } from "../db/client.js";
 import {
   apiRateLimit,
   child,
@@ -16,8 +14,12 @@ import {
   userProfile,
 } from "../db/schema.js";
 import { familyDate } from "../health/rules.js";
+import {
+  sendError as sendApiError,
+  sessionUserId as userId,
+} from "./_shared.js";
+import type { Database } from "./_shared.js";
 
-type Database = ReturnType<typeof createDatabase>["db"];
 const ReportSchema = z.strictObject({
   from: z.iso.date(),
   to: z.iso.date(),
@@ -31,12 +33,6 @@ const ReportSchema = z.strictObject({
     .default(["feeding", "sleep", "diaper", "medicine", "growth", "vaccines"]),
 });
 
-function userId(response: Response) {
-  const session = response.locals.session as
-    { user?: { id?: unknown } } | undefined;
-  return typeof session?.user?.id === "string" ? session.user.id : null;
-}
-
 const DAILY_PDF_LIMIT = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -46,20 +42,19 @@ function sendError(
   message: string,
   code?: string,
 ) {
-  response.status(status).json({
-    error: {
-      code:
-        code ??
-        (status === 401
-          ? "UNAUTHENTICATED"
-          : status === 404
-            ? "NOT_FOUND"
-            : status === 429
-              ? "RATE_LIMITED"
-              : "VALIDATION_ERROR"),
-      message,
-    },
-  });
+  sendApiError(
+    response,
+    status,
+    code ??
+      (status === 401
+        ? "UNAUTHENTICATED"
+        : status === 404
+          ? "NOT_FOUND"
+          : status === 429
+            ? "RATE_LIMITED"
+            : "VALIDATION_ERROR"),
+    message,
+  );
 }
 
 async function reserveDailyPdfQuota(
@@ -278,6 +273,7 @@ export function createReportRouter(db: Database) {
           'attachment; filename="FamilyCradle-doctor-summary.pdf"',
         );
         response.setHeader("Cache-Control", "private, no-store");
+        const { default: PDFDocument } = await import("pdfkit");
         const document = new PDFDocument({
           size: "A4",
           margin: 48,
