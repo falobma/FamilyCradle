@@ -143,6 +143,17 @@ describe("FamilyPortal", () => {
             {
               childId: "child-1",
               childName: "Kala",
+              kind: "feed_interval",
+              enabled: false,
+              intervalHours: 3,
+              quietStart: "22:00",
+              quietEnd: "06:00",
+              ignoreQuietHours: false,
+              hideDetails: true,
+            },
+            {
+              childId: "child-1",
+              childName: "Kala",
               kind: "medicine",
               enabled: true,
               intervalHours: null,
@@ -189,10 +200,9 @@ describe("FamilyPortal", () => {
       ).toBe(true),
     );
 
-    const ignoreCheckbox = screen.getByLabelText(
-      "Keep sending medicine reminders during quiet hours",
-    );
-    await user.click(ignoreCheckbox);
+    expect(screen.queryByText(/Medicine schedule/)).not.toBeInTheDocument();
+    const enabledCheckbox = screen.getByLabelText("Enabled");
+    await user.click(enabledCheckbox);
     const saveButtons = screen.getAllByRole("button", { name: "Save" });
     await user.click(saveButtons[0]!);
 
@@ -202,8 +212,15 @@ describe("FamilyPortal", () => {
           (call) =>
             call.url === "/api/reminders" &&
             call.method === "PUT" &&
-            (call.body as { settings: Array<{ ignoreQuietHours: boolean }> })
-              .settings[0]?.ignoreQuietHours === true,
+            (
+              call.body as {
+                settings: Array<{
+                  enabled: boolean;
+                  childName?: string;
+                }>;
+              }
+            ).settings[0]?.enabled === true &&
+            !("childName" in (call.body as { settings: Array<object> }).settings[0]!),
         ),
       ).toBe(true),
     );

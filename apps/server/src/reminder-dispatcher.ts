@@ -1,9 +1,15 @@
-import { isAllowedPushEndpoint } from "@familycradle/shared";
+import {
+  computeCareSchedulePlan,
+  dateInTimeZone,
+  isAllowedPushEndpoint,
+} from "@familycradle/shared";
 import * as webPush from "web-push";
 import { and, eq, gte, isNull, sql } from "drizzle-orm";
 import type { createDatabase } from "./db/client.js";
 import type { Environment } from "./config.js";
 import {
+  careSchedule,
+  careScheduleCheck,
   child,
   childVaccine,
   family,
@@ -165,7 +171,12 @@ export async function dispatchReminders(
     }
 
     const lookbackIso = new Date(nowMs - 72 * hour).toISOString();
-    const [recentEntries, familyPumpingEntries] = await Promise.all([
+    const [
+      recentEntries,
+      familyPumpingEntries,
+      sharedSchedule,
+      recentScheduleChecks,
+    ] = await Promise.all([
       db
         .select()
         .from(logEntry)
@@ -195,59 +206,231 @@ export async function dispatchReminders(
             .orderBy(sql`${logEntry.startedAt} DESC`)
             .limit(50)
         : Promise.resolve([]),
+      setting.kind === "feed_interval"
+        ? db
+            .select()
+            .from(careSchedule)
+            .where(
+              and(
+                eq(careSchedule.familyId, setting.familyId),
+                eq(careSchedule.childId, setting.childId),
+                eq(careSchedule.kind, "feeding"),
+              ),
+            )
+            .get()
+        : setting.kind === "pump_interval"
+          ? db
+              .select()
+              .from(careSchedule)
+              .where(
+                and(
+                  eq(careSchedule.familyId, setting.familyId),
+                  isNull(careSchedule.childId),
+                  eq(careSchedule.kind, "pumping"),
+                ),
+              )
+              .get()
+          : Promise.resolve(undefined),
+      setting.kind === "feed_interval"
+        ? db
+            .select()
+            .from(careScheduleCheck)
+            .where(
+              and(
+                eq(careScheduleCheck.familyId, setting.familyId),
+                eq(careScheduleCheck.childId, setting.childId),
+                eq(careScheduleCheck.kind, "feeding"),
+                isNull(careScheduleCheck.deletedAt),
+                gte(careScheduleCheck.checkedAt, lookbackIso),
+              ),
+            )
+            .orderBy(sql`${careScheduleCheck.checkedAt} DESC`)
+            .limit(50)
+        : setting.kind === "pump_interval"
+          ? db
+              .select()
+              .from(careScheduleCheck)
+              .where(
+                and(
+                  eq(careScheduleCheck.familyId, setting.familyId),
+                  isNull(careScheduleCheck.childId),
+                  eq(careScheduleCheck.kind, "pumping"),
+                  isNull(careScheduleCheck.deletedAt),
+                  gte(careScheduleCheck.checkedAt, lookbackIso),
+                ),
+              )
+              .orderBy(sql`${careScheduleCheck.checkedAt} DESC`)
+              .limit(50)
+          : Promise.resolve([]),
     ]);
     const candidates: Candidate[] = [];
     const when = localParts(now, familyTimezone);
     const detail = (id: string, en: string) => (locale === "id" ? id : en);
-    const url = "/account";
+    const url = "/today";
+    const formatSlotClock = (utcMs: number) => {
+      const parts = localParts(new Date(utcMs), userTz);
+      return `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
+    };
 
     if (setting.kind === "feed_interval") {
-      const lastFeed = recentEntries.find(
-        (entry) =>
-          ["bottle", "breastfeed"].includes(entry.type) &&
-          entry.status === "completed",
-      );
       const sleeping = recentEntries.some(
         (entry) =>
           entry.type === "sleep" &&
           ["running", "paused"].includes(entry.status),
       );
-      const interval = (setting.intervalHours ?? 3) * hour;
-      const lastFeedEnd = lastFeed
-        ? Date.parse(lastFeed.endedAt ?? lastFeed.startedAt)
-        : 0;
-      if (lastFeed && !sleeping && nowMs - lastFeedEnd >= interval) {
-        candidates.push({
-          kind: "feed_interval",
-          refId: `${setting.childId}:${lastFeed.id}`,
-          title: "FamilyCradle",
-          body: detail(
-            `Sudah sekitar ${setting.intervalHours ?? 3} jam sejak catatan susu terakhir${childName ? ` untuk ${childName}` : ""}.`,
-            `It has been about ${setting.intervalHours ?? 3} hours since the last feeding record${childName ? ` for ${childName}` : ""}.`,
-          ),
-          url,
+      if (sharedSchedule?.enabled) {
+        const allFeedEvents = [
+          ...recentEntries
+            .filter(
+              (entry) =>
+                ["bottle", "breastfeed"].includes(entry.type) &&
+                entry.status === "completed",
+            )
+            .map((entry) => ({
+              id: entry.id,
+              source: "log" as const,
+              actualAt: entry.startedAt,
+            })),
+          ...recentScheduleChecks.map((check) => ({
+            id: check.id,
+            source: "check" as const,
+            actualAt: check.checkedAt,
+          })),
+        ];
+        const todayEvents = allFeedEvents.filter(
+          (event) =>
+            dateInTimeZone(Date.parse(event.actualAt), familyTimezone) ===
+            when.date,
+        );
+        const previousEvents = allFeedEvents
+          .filter(
+            (event) =>
+              dateInTimeZone(Date.parse(event.actualAt), familyTimezone) <
+              when.date,
+          )
+          .sort((a, b) => Date.parse(b.actualAt) - Date.parse(a.actualAt));
+        const plan = computeCareSchedulePlan({
+          config: sharedSchedule,
+          dayDate: when.date,
+          familyTimezone,
+          todayEvents,
+          previousDayLastEventAt: previousEvents[0]?.actualAt ?? null,
+          nowMs,
         });
+        if (
+          !sleeping &&
+          !plan.isComplete &&
+          plan.nextSlot &&
+          plan.nextSlot.status === "overdue"
+        ) {
+          const clockLabel = formatSlotClock(plan.nextSlot.timeMs);
+          candidates.push({
+            kind: "feed_interval",
+            refId: `${setting.childId}:schedule:${when.date}:${plan.nextSlot.index}:${plan.nextSlot.timeIso}`,
+            title: "FamilyCradle",
+            body: detail(
+              `Waktunya jadwal menyusu #${plan.nextSlot.index}${childName ? ` untuk ${childName}` : ""} (${clockLabel}).`,
+              `Feeding #${plan.nextSlot.index} is due${childName ? ` for ${childName}` : ""} (scheduled ${clockLabel}).`,
+            ),
+            url,
+          });
+        }
+      } else {
+        const lastFeed = recentEntries.find(
+          (entry) =>
+            ["bottle", "breastfeed"].includes(entry.type) &&
+            entry.status === "completed",
+        );
+        const interval = (setting.intervalHours ?? 3) * hour;
+        const lastFeedStart = lastFeed ? Date.parse(lastFeed.startedAt) : 0;
+        if (lastFeed && !sleeping && nowMs - lastFeedStart >= interval) {
+          candidates.push({
+            kind: "feed_interval",
+            refId: `${setting.childId}:${lastFeed.id}`,
+            title: "FamilyCradle",
+            body: detail(
+              `Sudah sekitar ${setting.intervalHours ?? 3} jam sejak catatan susu terakhir${childName ? ` untuk ${childName}` : ""}.`,
+              `It has been about ${setting.intervalHours ?? 3} hours since the last feeding record${childName ? ` for ${childName}` : ""}.`,
+            ),
+            url,
+          });
+        }
       }
-    } else if (setting.kind === "pump_interval" && role === "mom") {
-      const lastPump = familyPumpingEntries.find(
-        (entry) =>
-          entry.createdBy === setting.userId && entry.status === "completed",
-      );
-      const interval = (setting.intervalHours ?? 3) * hour;
-      const lastPumpEnd = lastPump
-        ? Date.parse(lastPump.endedAt ?? lastPump.startedAt)
-        : 0;
-      if (lastPump && nowMs - lastPumpEnd >= interval) {
-        candidates.push({
-          kind: "pump_interval",
-          refId: `${setting.childId}:${lastPump.id}`,
-          title: "FamilyCradle",
-          body: detail(
-            `Sudah sekitar ${setting.intervalHours ?? 3} jam sejak catatan pumping Anda${childName ? ` untuk ${childName}` : ""}.`,
-            `It has been about ${setting.intervalHours ?? 3} hours since your last pumping record${childName ? ` for ${childName}` : ""}.`,
-          ),
-          url,
+    } else if (
+      setting.kind === "pump_interval" &&
+      (sharedSchedule?.enabled || role === "mom")
+    ) {
+      if (sharedSchedule?.enabled) {
+        const allPumpEvents = [
+          ...familyPumpingEntries
+            .filter((entry) => entry.status === "completed")
+            .map((entry) => ({
+              id: entry.id,
+              source: "log" as const,
+              actualAt: entry.startedAt,
+            })),
+          ...recentScheduleChecks.map((check) => ({
+            id: check.id,
+            source: "check" as const,
+            actualAt: check.checkedAt,
+          })),
+        ];
+        const todayEvents = allPumpEvents.filter(
+          (event) =>
+            dateInTimeZone(Date.parse(event.actualAt), familyTimezone) ===
+            when.date,
+        );
+        const previousEvents = allPumpEvents
+          .filter(
+            (event) =>
+              dateInTimeZone(Date.parse(event.actualAt), familyTimezone) <
+              when.date,
+          )
+          .sort((a, b) => Date.parse(b.actualAt) - Date.parse(a.actualAt));
+        const plan = computeCareSchedulePlan({
+          config: sharedSchedule,
+          dayDate: when.date,
+          familyTimezone,
+          todayEvents,
+          previousDayLastEventAt: previousEvents[0]?.actualAt ?? null,
+          nowMs,
         });
+        if (
+          !plan.isComplete &&
+          plan.nextSlot &&
+          plan.nextSlot.status === "overdue"
+        ) {
+          const clockLabel = formatSlotClock(plan.nextSlot.timeMs);
+          candidates.push({
+            kind: "pump_interval",
+            refId: `${setting.familyId}:pump-schedule:${when.date}:${plan.nextSlot.index}:${plan.nextSlot.timeIso}`,
+            title: "FamilyCradle",
+            body: detail(
+              `Waktunya jadwal pumping #${plan.nextSlot.index} (${clockLabel}).`,
+              `Pumping session #${plan.nextSlot.index} is due (scheduled ${clockLabel}).`,
+            ),
+            url,
+          });
+        }
+      } else {
+        const lastPump = familyPumpingEntries.find(
+          (entry) =>
+            entry.createdBy === setting.userId && entry.status === "completed",
+        );
+        const interval = (setting.intervalHours ?? 3) * hour;
+        const lastPumpStart = lastPump ? Date.parse(lastPump.startedAt) : 0;
+        if (lastPump && nowMs - lastPumpStart >= interval) {
+          candidates.push({
+            kind: "pump_interval",
+            refId: `${setting.childId}:${lastPump.id}`,
+            title: "FamilyCradle",
+            body: detail(
+              `Sudah sekitar ${setting.intervalHours ?? 3} jam sejak catatan pumping Anda${childName ? ` untuk ${childName}` : ""}.`,
+              `It has been about ${setting.intervalHours ?? 3} hours since your last pumping record${childName ? ` for ${childName}` : ""}.`,
+            ),
+            url,
+          });
+        }
       }
     } else if (setting.kind === "medicine") {
       for (const entry of recentEntries) {

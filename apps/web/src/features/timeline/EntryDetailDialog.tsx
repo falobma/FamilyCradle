@@ -1,7 +1,8 @@
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { LiveTimer } from "../../components/LiveTimer";
-import { actionIcons, formatElapsed, types } from "./journalHelpers";
+import { formatElapsed, types } from "./journalHelpers";
+import { ActivityIcon } from "../../components/ActivityIcon";
 import type { Child, Entry, HistoryItem } from "./journalHelpers";
 
 export function EntryDetailDialog({
@@ -63,9 +64,7 @@ export function EntryDetailDialog({
           <header className="journal-detail-header">
             <div>
               <p className="portal-kicker">
-                <span aria-hidden="true">
-                  {actionIcons[selectedEntry.type] ?? "✨"}{" "}
-                </span>
+                <ActivityIcon kind={selectedEntry.type} size={15} />{" "}
                 {labels[selectedEntry.type] ?? selectedEntry.type}
               </p>
               <h2 id="journal-entry-detail-title">

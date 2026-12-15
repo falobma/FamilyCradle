@@ -16,6 +16,7 @@ import { createSyncRouter } from "./routes/sync.js";
 import { createInternalJobHandlers } from "./routes/internal.js";
 import { createReportRouter } from "./routes/reports.js";
 import { createReminderRouter } from "./routes/reminders.js";
+import { createScheduleRouter } from "./routes/schedules.js";
 import { createMeRouter } from "./routes/me.js";
 
 loadEnvironmentFile();
@@ -44,6 +45,7 @@ apiRouter.use(
 apiRouter.use(createSyncRouter(database.db));
 apiRouter.use(createReportRouter(database.db));
 apiRouter.use(createReminderRouter(database.db, environment));
+apiRouter.use(createScheduleRouter(database.db));
 apiRouter.use(createMeRouter(database.db));
 const app = createApp({
   appOrigin: environment.APP_URL,

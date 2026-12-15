@@ -176,7 +176,20 @@ export function createReminderRouter(db: Database, environment: Environment) {
       }
       const parsed = SettingsSchema.safeParse(request.body);
       if (!parsed.success) {
-        error(response, 400, "VALIDATION_ERROR", "Invalid reminder settings.");
+        const detail = parsed.error.issues
+          .map((issue) => {
+            const path = issue.path.length ? `${issue.path.join(".")}: ` : "";
+            return `${path}${issue.message}`;
+          })
+          .join("; ");
+        error(
+          response,
+          400,
+          "VALIDATION_ERROR",
+          detail
+            ? `Invalid reminder settings (${detail}).`
+            : "Invalid reminder settings.",
+        );
         return;
       }
       const { familyId, settings } = parsed.data;

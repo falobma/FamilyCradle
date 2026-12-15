@@ -10,6 +10,7 @@ import {
 } from "react-router";
 import { FamilyPortal } from "./features/family/FamilyPortal";
 import { PrivacyPage, TermsPage } from "./features/legal/LegalPages";
+import { clearOfflineCache, loadSessionSnapshot } from "./lib/offlineCache";
 
 const languages = [
   { code: "id", label: "ID" },
@@ -214,9 +215,34 @@ function App() {
   }, [i18n]);
 
   useEffect(() => {
+    let active = true;
+    let hadCachedSession = false;
+
+    void loadSessionSnapshot().then((cached) => {
+      if (!active || !cached?.user) return;
+      hadCachedSession = true;
+      setSignedIn(true);
+      if (location.pathname === "/" || location.pathname === "/account") {
+        void navigate("/today", { replace: true });
+      }
+    });
+
     void fetch("/api/auth/get-session", { credentials: "same-origin" })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((session: { user?: unknown } | null) => {
+      .then(async (response) => {
+        if (!active) return;
+        if (response.status === 401) {
+          await clearOfflineCache();
+          setSignedIn(false);
+          return;
+        }
+        if (!response.ok) {
+          // Server cold-starting or temporarily unavailable (5xx): keep cached session if available.
+          if (!hadCachedSession) setSignedIn(false);
+          return;
+        }
+        const session = (await response.json().catch(() => null)) as {
+          user?: unknown;
+        } | null;
         const isSignedIn = Boolean(session?.user);
         setSignedIn(isSignedIn);
         if (isSignedIn) {
@@ -224,11 +250,17 @@ function App() {
           if (location.pathname === "/" || location.pathname === "/account") {
             void navigate("/today", { replace: true });
           }
+        } else {
+          await clearOfflineCache();
         }
       })
       .catch(() => {
-        setSignedIn(false);
+        if (!active) return;
+        if (!hadCachedSession) setSignedIn(false);
       });
+    return () => {
+      active = false;
+    };
     // Check session once on initial mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -617,6 +649,28 @@ function App() {
           </div>
           <p>{t("footer")}</p>
         </footer>
+      )}
+
+      {signedIn && (
+        <button
+          type="button"
+          className="desktop-log-fab"
+          aria-label={t("pickActivityTitle")}
+          onClick={() => {
+            if (location.pathname !== "/today") {
+              void navigate("/today?quick=open");
+            } else {
+              window.dispatchEvent(
+                new Event("familycradle:open-quick-picker"),
+              );
+            }
+          }}
+        >
+          <span className="desktop-log-fab-plus" aria-hidden="true">
+            +
+          </span>
+          <span>{t("pickActivityTitle")}</span>
+        </button>
       )}
 
       {signedIn && (

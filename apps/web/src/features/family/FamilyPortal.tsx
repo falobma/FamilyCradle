@@ -8,11 +8,21 @@ import {
 } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { QUICK_LOG_ACTIONS } from "@familycradle/shared";
+import type { QuickLogAction } from "@familycradle/shared";
 import { ResetPasswordCard, SignedOutAuthCard } from "./AuthViews";
 import { ChildrenSection } from "./ChildrenSection";
 import { InvitesSection } from "./InvitesSection";
 import { JoinFamilyPanel } from "./JoinFamilyPanel";
-import { ReminderSettings } from "./ReminderSettings";
+import { ScheduleSettings } from "./ScheduleSettings";
+import {
+  clearOfflineCache,
+  isRetryableFailure,
+  loadFamilySnapshot,
+  loadSessionSnapshot,
+  saveFamilySnapshot,
+  saveSessionSnapshot,
+} from "../../lib/offlineCache";
 import {
   ApiRequestError,
   apiRequest,
@@ -104,54 +114,111 @@ export function FamilyPortal({
   const normalizeFamilyDetails = (details: FamilyDetails): FamilyDetails =>
     details.role ? details : { ...details, role: details.myRole };
 
-  const selectFamily = useCallback(async (familyId: string) => {
-    await apiRequest(`/api/families/${familyId}/select`, "POST", {});
-    const details = await apiRequest<FamilyDetails>(
-      `/api/families/${familyId}`,
-    );
-    const normalized = normalizeFamilyDetails(details);
-    setFamilyDetails(normalized);
-    if (isParentRole(normalized.role)) {
-      const activeInvites = await apiRequest<{
-        items: Array<FamilyInvite & { status: string }>;
-      }>(`/api/families/${familyId}/invites`);
-      setInvites(
-        activeInvites.items.filter((invite) => invite.status === "active"),
+  const selectFamily = useCallback(
+    async (
+      familyId: string,
+      sessionUser?: User | null,
+      knownFamilies?: FamilySummary[],
+    ) => {
+      await apiRequest(`/api/families/${familyId}/select`, "POST", {});
+      const details = await apiRequest<FamilyDetails>(
+        `/api/families/${familyId}`,
       );
-    } else {
-      setInvites([]);
-    }
-    setPhase("family");
-  }, []);
+      const normalized = normalizeFamilyDetails(details);
+      setFamilyDetails(normalized);
+      void saveFamilySnapshot(familyId, { familyDetails: normalized });
+      const activeUser = sessionUser ?? user;
+      const familyList = knownFamilies ?? families;
+      if (activeUser) {
+        void saveSessionSnapshot({
+          user: activeUser,
+          families: familyList,
+          activeFamilyId: familyId,
+        });
+      }
+      if (isParentRole(normalized.role)) {
+        const activeInvites = await apiRequest<{
+          items: Array<FamilyInvite & { status: string }>;
+        }>(`/api/families/${familyId}/invites`);
+        setInvites(
+          activeInvites.items.filter((invite) => invite.status === "active"),
+        );
+      } else {
+        setInvites([]);
+      }
+      setPhase("family");
+    },
+    [families, user],
+  );
 
-  const loadFamilies = useCallback(async () => {
-    const [result, deleted] = await Promise.all([
-      apiRequest<{ items: FamilySummary[] }>("/api/families"),
-      apiRequest<{
-        items: Array<FamilySummary & { purgeAfter: string | null }>;
-      }>("/api/families/deleted"),
-    ]);
-    setFamilies(result.items);
-    setDeletedFamilies(deleted.items);
-    if (result.items.length === 0) {
-      setFamilyDetails(null);
-      setInvites([]);
-      setPhase("new-family");
-    } else if (result.items.length === 1 && result.items[0]) {
-      await selectFamily(result.items[0].id);
-    } else {
-      setPhase("families");
-    }
-  }, [selectFamily]);
+  const loadFamilies = useCallback(
+    async (sessionUser?: User | null) => {
+      const [result, deleted] = await Promise.all([
+        apiRequest<{ items: FamilySummary[] }>("/api/families"),
+        apiRequest<{
+          items: Array<FamilySummary & { purgeAfter: string | null }>;
+        }>("/api/families/deleted"),
+      ]);
+      setFamilies(result.items);
+      setDeletedFamilies(deleted.items);
+      if (result.items.length === 0) {
+        setFamilyDetails(null);
+        setInvites([]);
+        setPhase("new-family");
+        if (sessionUser ?? user) {
+          void saveSessionSnapshot({
+            user: (sessionUser ?? user)!,
+            families: [],
+            activeFamilyId: null,
+          });
+        }
+      } else if (result.items.length === 1 && result.items[0]) {
+        await selectFamily(result.items[0].id, sessionUser, result.items);
+      } else {
+        setPhase("families");
+        if (sessionUser ?? user) {
+          void saveSessionSnapshot({
+            user: (sessionUser ?? user)!,
+            families: result.items,
+            activeFamilyId: null,
+          });
+        }
+      }
+    },
+    [selectFamily, user],
+  );
 
   const initialize = useCallback(async () => {
-    setPhase("loading");
     setError("");
+    let hydratedFromCache = false;
+    const cachedSession = await loadSessionSnapshot();
+    if (cachedSession?.user && cachedSession.activeFamilyId) {
+      const cachedFamily = await loadFamilySnapshot(
+        cachedSession.activeFamilyId,
+      );
+      if (cachedFamily?.familyDetails) {
+        hydratedFromCache = true;
+        setUser(cachedSession.user);
+        setDisplayNameDraft(cachedSession.user.name);
+        setFamilies(cachedSession.families);
+        setFamilyDetails(
+          normalizeFamilyDetails(cachedFamily.familyDetails as FamilyDetails),
+        );
+        setPhase("family");
+        onSessionChange?.(true);
+      }
+    }
+    if (!hydratedFromCache) {
+      setPhase("loading");
+    }
     try {
       const session = await apiRequest<{ user?: User } | null>(
         "/api/auth/get-session",
       );
       if (!session?.user) {
+        await clearOfflineCache();
+        setUser(null);
+        setFamilyDetails(null);
         onSessionChange?.(false);
         setPhase("signed-out");
         return;
@@ -166,8 +233,17 @@ export function FamilyPortal({
         })
         .catch(() => {});
       onSessionChange?.(true);
-      await loadFamilies();
+      await loadFamilies(session.user);
     } catch (requestError) {
+      const status =
+        requestError instanceof ApiRequestError ? requestError.status : null;
+      if (hydratedFromCache && isRetryableFailure(status)) {
+        // Server is cold-starting or device is offline: stay in cached family view.
+        return;
+      }
+      if (status === 401) {
+        await clearOfflineCache();
+      }
       setError(
         requestError instanceof Error
           ? requestError.message
@@ -371,6 +447,21 @@ export function FamilyPortal({
     setNotice(t("childRestored"));
   }
 
+  async function permanentDeleteChild(item: Child) {
+    if (
+      !familyDetails ||
+      !window.confirm(t("confirmPermanentDeleteChild", { name: item.name }))
+    ) {
+      return;
+    }
+    await apiRequest(`/api/children/${item.id}/permanent`, "DELETE");
+    const updated = await apiRequest<FamilyDetails>(
+      `/api/families/${familyDetails.id}`,
+    );
+    setFamilyDetails(normalizeFamilyDetails(updated));
+    setNotice(t("childDeleted"));
+  }
+
   async function updateFamily(form: FormData) {
     if (!familyDetails) return;
     await apiRequest(`/api/families/${familyDetails.id}`, "PATCH", {
@@ -407,8 +498,15 @@ export function FamilyPortal({
     ) {
       throw new Error(t("invalidBottleShortcuts"));
     }
+    const quickLogActions = form
+      .getAll("quickLogActions")
+      .map((value) => String(value))
+      .filter((value): value is QuickLogAction =>
+        (QUICK_LOG_ACTIONS as readonly string[]).includes(value),
+      );
     await apiRequest(`/api/families/${familyDetails.id}`, "PATCH", {
       quickBottleMl: values.map((value) => Number(value.trim())),
+      quickLogActions,
     });
     await selectFamily(familyDetails.id);
     setNotice(t("familySaved"));
@@ -476,6 +574,7 @@ export function FamilyPortal({
   async function revokeAllSessions() {
     await apiRequest("/api/auth/revoke-sessions", "POST", {});
     await apiRequest("/api/auth/sign-out", "POST", {}).catch(() => undefined);
+    await clearOfflineCache();
     setUser(null);
     setFamilies([]);
     setDeletedFamilies([]);
@@ -539,6 +638,7 @@ export function FamilyPortal({
     setError("");
     try {
       await apiRequest("/api/auth/sign-out", "POST", {});
+      await clearOfflineCache();
       setUser(null);
       setFamilies([]);
       setDeletedFamilies([]);
@@ -578,6 +678,7 @@ export function FamilyPortal({
             : t("requestError");
         throw new Error(message);
       }
+      await clearOfflineCache();
       setUser(null);
       setFamilies([]);
       setDeletedFamilies([]);
@@ -747,6 +848,9 @@ export function FamilyPortal({
                 children={familyDetails.children}
                 pumpingSideMode={familyDetails.pumpingSideMode}
                 quickBottleMl={familyDetails.quickBottleMl}
+                quickLogActions={
+                  familyDetails.quickLogActions ?? [...QUICK_LOG_ACTIONS]
+                }
                 defaultChildId={familyDetails.defaultChildId}
                 familyTimezone={familyDetails.timezone}
                 members={familyDetails.members}
@@ -795,9 +899,21 @@ export function FamilyPortal({
                 </div>
                 <span className="portal-role">{t(familyDetails.role)}</span>
               </div>
+              {view === "settings" && (
+                <nav
+                  className="settings-jump-bar"
+                  aria-label={t("familySettings")}
+                >
+                  <a href="#settings-children">👶 {t("children")}</a>
+                  <a href="#settings-schedules">⏰ {t("schedulesTitle")}</a>
+                  <a href="#settings-quick-log">⚡ {t("quickStartTitle")}</a>
+                  <a href="#settings-members">👨‍👩‍👧 {t("familyMembers")}</a>
+                  <a href="#settings-preferences">⚙️ {t("familySettings")}</a>
+                </nav>
+              )}
             </div>
 
-            <div className="settings-card">
+            <div className="settings-card" id="settings-children">
               <ChildrenSection
                 familyDetails={familyDetails}
                 busy={busy}
@@ -812,13 +928,97 @@ export function FamilyPortal({
                 onUpdateChild={updateChildName}
                 onDeleteChild={deleteChild}
                 onRestoreChild={restoreChild}
+                onPermanentDeleteChild={permanentDeleteChild}
                 onReorderChild={reorderChild}
               />
             </div>
 
-            <div className="settings-card">
+            {view === "settings" && (
+              <div className="settings-card" id="settings-schedules">
+                <ScheduleSettings
+                  familyId={familyDetails.id}
+                  role={familyDetails.role}
+                />
+              </div>
+            )}
+
+            <div className="settings-card" id="settings-quick-log">
+              <div className="settings-section-head">
+                <span className="quick-activity-icon is-mpasi" aria-hidden="true">
+                  ⚡
+                </span>
+                <div>
+                  <h3>{t("quickLogSettingsTitle")}</h3>
+                  <p className="portal-muted">{t("quickLogSettingsDesc")}</p>
+                </div>
+              </div>
+              <form
+                className="portal-form settings-flat-form"
+                key={`bottle-${familyDetails.id}-${familyDetails.version}-${familyDetails.quickBottleMl.join(",")}-${(familyDetails.quickLogActions ?? QUICK_LOG_ACTIONS).join(",")}`}
+                onSubmit={(event) =>
+                  void submit(event, () =>
+                    updateBottleShortcuts(new FormData(event.currentTarget)),
+                  )
+                }
+              >
+                <div className="quick-log-checkbox-grid">
+                  {QUICK_LOG_ACTIONS.map((action) => {
+                    const activeActions =
+                      familyDetails.quickLogActions ?? [...QUICK_LOG_ACTIONS];
+                    const labelMap: Record<QuickLogAction, string> = {
+                      bottle_shortcuts: `🍼 ${t("quickLogAction_bottle_shortcuts")}`,
+                      quick_wet: `💧 ${t("quickWet")}`,
+                      quick_pup: `🧷 ${t("quickPup")}`,
+                      sleep: `🌙 ${t("sleep")}`,
+                      breastfeed: `🤱 ${t("recordBreastfeed")}`,
+                      bottle: `🍼 ${t("recordBottle")}`,
+                      diaper: `🧷 ${t("recordDiaper")}`,
+                      pumping: `🫙 ${t("pumping")}`,
+                      mpasi: `🥣 ${t("recordMpasi")}`,
+                      medicine: `💊 ${t("recordMedicine")}`,
+                    };
+                    return (
+                      <label className="quick-log-checkbox-chip" key={action}>
+                        <input
+                          type="checkbox"
+                          name="quickLogActions"
+                          value={action}
+                          defaultChecked={activeActions.includes(action)}
+                        />
+                        <span>{labelMap[action]}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <label>
+                  {t("quickBottleShortcuts")}
+                  <input
+                    name="quickBottleMl"
+                    defaultValue={familyDetails.quickBottleMl.join(",")}
+                    required
+                  />
+                </label>
+                <button
+                  className="portal-primary"
+                  disabled={busy}
+                  type="submit"
+                >
+                  {t("save")}
+                </button>
+              </form>
+            </div>
+
+            <div className="settings-card" id="settings-members">
               <div className="portal-section">
-                <h3>{t("familyMembers")}</h3>
+                <div className="settings-section-head">
+                  <span
+                    className="quick-activity-icon is-dbf"
+                    aria-hidden="true"
+                  >
+                    👨‍👩‍👧
+                  </span>
+                  <h3>{t("familyMembers")}</h3>
+                </div>
                 <ul className="portal-member-list">
                   {familyDetails.members.map((member) => (
                     <li key={member.id}>
@@ -904,14 +1104,21 @@ export function FamilyPortal({
                     </div>
                   </form>
                 </section>
-                <ReminderSettings familyId={familyDetails.id} />
               </div>
             )}
 
-            <div className="settings-card">
+            <div className="settings-card" id="settings-preferences">
               {isParentRole(familyDetails.role) && (
                 <div className="portal-family-management">
-                  <h3>{t("familySettings")}</h3>
+                  <div className="settings-section-head">
+                    <span
+                      className="quick-activity-icon is-sleep"
+                      aria-hidden="true"
+                    >
+                      🏡
+                    </span>
+                    <h3>{t("familySettings")}</h3>
+                  </div>
                   <form
                     className="portal-form portal-nested-form"
                     key={`family-${familyDetails.id}-${familyDetails.version}`}
@@ -1025,31 +1232,6 @@ export function FamilyPortal({
                   </section>
                 </div>
               )}
-              <form
-                className="portal-form portal-nested-form"
-                key={`bottle-${familyDetails.id}-${familyDetails.version}-${familyDetails.quickBottleMl.join(",")}`}
-                onSubmit={(event) =>
-                  void submit(event, () =>
-                    updateBottleShortcuts(new FormData(event.currentTarget)),
-                  )
-                }
-              >
-                <label>
-                  {t("quickBottleShortcuts")}
-                  <input
-                    name="quickBottleMl"
-                    defaultValue={familyDetails.quickBottleMl.join(",")}
-                    required
-                  />
-                </label>
-                <button
-                  className="portal-primary"
-                  disabled={busy}
-                  type="submit"
-                >
-                  {t("save")}
-                </button>
-              </form>
             </div>
 
             <div className="settings-card settings-account-card">

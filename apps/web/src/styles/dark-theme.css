@@ -461,3 +461,282 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+
+:root[data-theme="dark"] .schedule-setup-banner,
+:root[data-theme="dark"] .schedule-card,
+:root[data-theme="dark"] .schedule-slot-button,
+:root[data-theme="dark"] .schedule-gear-button,
+:root[data-theme="dark"] .schedule-extra-chip,
+:root[data-theme="dark"] .schedule-mode-tab,
+:root[data-theme="dark"] .schedule-settings-fields select,
+:root[data-theme="dark"] .schedule-settings-fields input {
+  background-color: var(--surface-card);
+  border-color: var(--border-subtle);
+  color: var(--color-cocoa-900);
+}
+:root[data-theme="dark"] .schedule-slot.is-done .schedule-slot-button {
+  background-color: rgb(34 84 61 / 28%);
+  border-color: rgb(72 187 120 / 40%);
+}
+:root[data-theme="dark"] .schedule-slot.is-overdue .schedule-slot-button {
+  background-color: rgb(146 64 14 / 24%);
+  border-color: rgb(245 158 11 / 50%);
+}
+:root[data-theme="dark"] .schedule-status-banner.is-next {
+  background-color: rgb(34 84 61 / 32%);
+  color: var(--color-cocoa-900);
+}
+:root[data-theme="dark"] .schedule-status-banner.is-overdue {
+  background-color: rgb(146 64 14 / 35%);
+  color: #fde68a;
+}
+:root[data-theme="dark"] .schedule-status-banner.is-complete {
+  background-color: rgb(22 101 52 / 40%);
+  color: #bbf7d0;
+}
+:root[data-theme="dark"] .schedule-progress-pill,
+:root[data-theme="dark"] .schedule-preview-chip {
+  background-color: var(--surface-soft);
+  color: var(--color-cocoa-900);
+}
+:root[data-theme="dark"] .schedule-checkbox {
+  background-color: var(--surface-soft);
+  border-color: var(--border-subtle);
+}
+:root[data-theme="dark"] .schedule-checkbox.is-checked {
+  background-color: #2f855a;
+  border-color: #2f855a;
+}
+:root[data-theme="dark"] .schedule-mode-tab.is-active {
+  background-color: var(--color-cocoa-800);
+  border-color: var(--color-cocoa-800);
+  color: var(--surface-page, #111827);
+}
+
+:root[data-theme="dark"] .portal-danger-inline {
+  color: #fca5a5;
+  border-color: rgb(252 165 165 / 35%);
+}
+:root[data-theme="dark"] .schedule-push-controls input[type="time"] {
+  background-color: var(--surface-card);
+  border-color: var(--border-subtle);
+  color: var(--color-cocoa-900);
+}
+:root[data-theme="dark"] .quick-log-checkbox-chip {
+  background-color: var(--surface-card);
+  border-color: var(--border-subtle);
+  color: var(--color-cocoa-900);
+}
+:root[data-theme="dark"] .growth-measurement-dialog .journal-form-header,
+:root[data-theme="dark"] .growth-measurement-dialog .health-actions {
+  background-color: var(--surface-card);
+  border-color: var(--border-subtle);
+}
+:root[data-theme="dark"] .quick-log-checkbox-chip {
+  background-color: var(--surface-card);
+  border-color: var(--border-subtle);
+  color: var(--color-cocoa-900);
+}
+
+:root[data-theme="dark"] .journal-sync-pill {
+  background-color: rgb(146 64 14 / 35%);
+  color: #fde68a;
+}
+
+:root[data-theme="dark"] .today-quick-panel,
+:root[data-theme="dark"] .today-bento-card,
+:root[data-theme="dark"] .today-mini-stat,
+:root[data-theme="dark"] .quick-activity-tile,
+:root[data-theme="dark"] .quick-instant-pill,
+:root[data-theme="dark"] .schedule-next-hero,
+:root[data-theme="dark"] .journal-today-jump {
+  background-color: var(--surface-card);
+  border-color: var(--border-subtle);
+  color: var(--color-cocoa-900);
+}
+:root[data-theme="dark"] .quick-instant-pill.is-milk {
+  background-color: rgb(229 152 102 / 14%);
+  border-color: rgb(229 152 102 / 32%);
+}
+:root[data-theme="dark"] .quick-instant-pill.is-diaper {
+  background-color: rgb(107 166 205 / 14%);
+  border-color: rgb(107 166 205 / 32%);
+}
+:root[data-theme="dark"] .schedule-next-hero.is-overdue {
+  background-color: rgb(146 64 14 / 24%);
+  border-color: rgb(245 158 11 / 50%);
+}
+:root[data-theme="dark"] .schedule-status-pill.is-next {
+  background-color: rgb(34 84 61 / 35%);
+  color: #bbf7d0;
+}
+:root[data-theme="dark"] .schedule-status-pill.is-overdue {
+  background-color: rgb(146 64 14 / 38%);
+  color: #fde68a;
+}
+:root[data-theme="dark"] .schedule-icon-badge,
+:root[data-theme="dark"] .quick-activity-icon {
+  background-color: var(--surface-soft);
+}
+
+:root[data-theme="dark"] .timeline-empty,
+:root[data-theme="dark"] .timeline-deleted-drawer {
+  background-color: var(--surface-card);
+  border-color: var(--border-subtle);
+}
+:root[data-theme="dark"] .timeline-filters .portal-inline-button[aria-pressed="true"] {
+  background-color: var(--surface-soft);
+  border-color: var(--color-cocoa-700);
+  color: var(--color-cocoa-900);
+}
+:root[data-theme="dark"] .timeline-filters .timeline-all-chip[aria-pressed="true"] {
+  background-color: var(--color-cocoa-800);
+  border-color: var(--color-cocoa-800);
+  color: var(--surface-page, #111827);
+}
+:root[data-theme="dark"] .timeline-day-stats > span {
+  background-color: var(--surface-soft);
+  color: var(--color-cocoa-900);
+}
+:root[data-theme="dark"] .timeline-day-stats .timeline-day-count {
+  background-color: transparent;
+  color: var(--color-cocoa-700);
+}
+:root[data-theme="dark"] .timeline-rail-item:not(:last-child)::before {
+  background-color: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .settings-jump-bar {
+  border-top-color: var(--border-subtle);
+}
+:root[data-theme="dark"] .settings-jump-bar a,
+:root[data-theme="dark"] .settings-deleted-drawer {
+  background-color: var(--surface-card);
+  border-color: var(--border-subtle);
+  color: var(--color-cocoa-900);
+}
+:root[data-theme="dark"] .settings-jump-bar a:hover {
+  background-color: var(--surface-soft);
+}
+
+:root[data-theme="dark"] .quick-log-checkbox-chip:has(input:checked) {
+  background: rgb(34 84 61 / 32%);
+  border-color: rgb(72 187 120 / 50%);
+  color: var(--color-cocoa-900);
+}
+:root[data-theme="dark"] .quick-log-checkbox-chip input[type="checkbox"],
+:root[data-theme="dark"] .schedule-toggle-label input[type="checkbox"],
+:root[data-theme="dark"] .schedule-overnight-toggle input[type="checkbox"] {
+  background-color: var(--surface-soft);
+  border-color: var(--border-subtle);
+}
+:root[data-theme="dark"] .quick-log-checkbox-chip input[type="checkbox"]:checked,
+:root[data-theme="dark"] .schedule-toggle-label input[type="checkbox"]:checked,
+:root[data-theme="dark"] .schedule-overnight-toggle input[type="checkbox"]:checked {
+  background-color: #2f855a;
+  border-color: #2f855a;
+}
+:root[data-theme="dark"] .schedule-slot.is-done .schedule-slot-button {
+  background: rgb(34 84 61 / 28%);
+  border-color: rgb(72 187 120 / 40%);
+}
+:root[data-theme="dark"] .schedule-slot.is-done .schedule-slot-tag {
+  background: rgb(72 187 120 / 20%);
+  color: #bbf7d0;
+}
+:root[data-theme="dark"] .schedule-slot.is-next .schedule-slot-button {
+  background: var(--surface-card);
+  border-color: rgb(110 185 138 / 55%);
+}
+:root[data-theme="dark"] .schedule-slot.is-overdue .schedule-slot-button {
+  background: rgb(146 64 14 / 24%);
+  border-color: rgb(245 158 11 / 50%);
+}
+
+:root[data-theme="dark"] .quick-instant-pill.is-timer {
+  background-color: rgb(167 139 250 / 16%);
+  border-color: rgb(167 139 250 / 35%);
+}
+:root[data-theme="dark"] .quick-tile-hint {
+  background-color: var(--surface-soft);
+  color: var(--color-cocoa-900);
+}
+:root[data-theme="dark"] .timeline-search-input,
+:root[data-theme="dark"] .timeline-date-input {
+  background-color: var(--surface-card);
+  border-color: var(--border-subtle);
+  color: var(--color-cocoa-900);
+}
+:root[data-theme="dark"] .health-grid > .health-card:nth-child(n) {
+  background-color: var(--surface-card);
+}
+:root[data-theme="dark"] .health-list input[type="checkbox"],
+:root[data-theme="dark"] .health-checkpoint-row input[type="checkbox"],
+:root[data-theme="dark"] .health-optional-vaccines input[type="checkbox"] {
+  background-color: var(--surface-soft);
+  border-color: var(--border-subtle);
+}
+:root[data-theme="dark"] .health-list > li:has(input[type="checkbox"]:checked) {
+  background: rgb(34 84 61 / 28%);
+  border-color: rgb(72 187 120 / 40%);
+}
+
+:root[data-theme="dark"] .desktop-log-fab {
+  background: var(--color-cocoa-800);
+  color: var(--surface-page, #111827);
+  border-color: var(--border-subtle);
+  box-shadow: 0 14px 32px rgb(3 7 18 / 48%);
+}
+:root[data-theme="dark"] .desktop-log-fab-plus {
+  background: rgb(0 0 0 / 16%);
+}
+
+
+:root[data-theme="dark"] .topbar {
+  background: var(--surface-glass-dark);
+  border-bottom-color: var(--border-subtle);
+}
+
+@media (max-width: 760px) {
+  :root[data-theme="dark"] .bottom-nav {
+    background: var(--surface-glass-dark);
+    border-top-color: var(--border-subtle);
+  }
+}
+
+/* Accessibility: reduced motion, reduced transparency, high contrast */
+@media (prefers-reduced-motion: reduce) {
+  body {
+    transition: none !important;
+  }
+  dialog[open].journal-detail-dialog,
+  dialog[open].journal-sheet-dialog,
+  dialog[open].schedule-check-dialog {
+    animation: backdrop-fade 160ms ease !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .topbar,
+  .bottom-nav {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background: var(--color-cocoa-50) !important;
+  }
+  :root[data-theme="dark"] .topbar,
+  :root[data-theme="dark"] .bottom-nav {
+    background: var(--color-night-bg) !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .topbar,
+  .bottom-nav,
+  .schedule-card,
+  .today-bento-card,
+  .journal-entry-card,
+  .schedule-slot-button {
+    border-width: 2px;
+  }
+}

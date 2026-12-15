@@ -32,6 +32,14 @@
   --color-night-bg: #1e1814;
   --color-night-surface: #2a221c;
   --color-night-text: #e8d9c8;
+  --status-success-bg: #dcfce7;
+  --status-success-text: #166534;
+  --status-success-border: #86efac;
+  --status-warning-bg: #fef3c7;
+  --status-warning-text: #92400e;
+  --status-warning-border: #f59e0b;
+  --surface-glass-light: rgb(251 247 242 / 78%);
+  --surface-glass-dark: rgb(30 24 20 / 78%);
   --font-display: "Fredoka", ui-rounded, system-ui, sans-serif;
   --font-sans: "Nunito", system-ui, sans-serif;
   --radius-card: 1.25rem;

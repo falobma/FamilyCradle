@@ -654,11 +654,31 @@
   justify-self: start;
 }
 .growth-measurement-dialog {
+  max-height: min(90vh, 90dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 .growth-measurement-dialog .health-form {
-  padding: 1.25rem;
+  padding: 0 1.25rem;
+}
+.growth-measurement-dialog .journal-form-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0 -1.25rem;
+  padding: 1.1rem 1.25rem 0.75rem;
+  background: white;
+  border-bottom: 1px solid var(--color-cocoa-100, #efe7dc);
+}
+.growth-measurement-dialog .health-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 0.25rem -1.25rem 0;
+  padding: 0.85rem 1.25rem calc(1rem + env(safe-area-inset-bottom));
+  background: white;
+  border-top: 1px solid var(--color-cocoa-100, #efe7dc);
 }
 .health-inline-form {
   margin-top: 0.7rem;
@@ -737,4 +757,73 @@
 .health-milestone-group > h5 {
   margin: 0;
   color: var(--color-cocoa-800);
+}
+
+
+/* Cohesive editorial polish for Health & Milestone checklists */
+.health-grid > .health-card:nth-child(1),
+.health-grid > .health-card:nth-child(2),
+.health-grid > .health-card:nth-child(3),
+.health-grid > .health-card:nth-child(4) {
+  background: rgb(255 255 255 / 84%);
+}
+.health-grid > .health-card:nth-child(1) {
+  border-top: 3px solid var(--color-peach-400, #e59866);
+}
+.health-grid > .health-card:nth-child(2) {
+  border-top: 3px solid #a78bfa;
+}
+.health-grid > .health-card:nth-child(3) {
+  border-top: 3px solid #5ea378;
+}
+.health-grid > .health-card:nth-child(4) {
+  border-top: 3px solid var(--color-sky-400, #6ba6cd);
+}
+.health-list input[type="checkbox"],
+.health-checkpoint-row input[type="checkbox"],
+.health-optional-vaccines input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--color-cocoa-300, #c8b6a6);
+  border-radius: 999px;
+  background: white;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+.health-list input[type="checkbox"]::after,
+.health-checkpoint-row input[type="checkbox"]::after,
+.health-optional-vaccines input[type="checkbox"]::after {
+  content: "✓";
+  color: white;
+  font-size: 0.74rem;
+  font-weight: 900;
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+.health-list input[type="checkbox"]:checked,
+.health-checkpoint-row input[type="checkbox"]:checked,
+.health-optional-vaccines input[type="checkbox"]:checked {
+  background: #2f855a;
+  border-color: #2f855a;
+}
+.health-list input[type="checkbox"]:checked::after,
+.health-checkpoint-row input[type="checkbox"]:checked::after,
+.health-optional-vaccines input[type="checkbox"]:checked::after {
+  opacity: 1;
+  transform: scale(1);
+}
+.health-list > li:has(input[type="checkbox"]:checked) {
+  background: linear-gradient(135deg, #f4fbf6, #eaf6ee);
+  border-color: #b7dfc4;
 }

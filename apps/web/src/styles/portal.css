@@ -674,3 +674,74 @@
     grid-template-columns: 1fr;
   }
 }
+
+
+/* Redesigned Settings — cohesive section headers, jump bar & drawers */
+.settings-jump-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid rgb(110 76 52 / 10%);
+}
+.settings-jump-bar a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 36px;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid rgb(110 76 52 / 14%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 78%);
+  color: var(--color-cocoa-800);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+.settings-jump-bar a:hover {
+  background: white;
+  border-color: var(--color-cocoa-400, #a3866c);
+}
+
+.settings-section-head {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-bottom: 0.35rem;
+}
+.settings-section-head h3 {
+  margin: 0;
+}
+.settings-section-head p {
+  margin: 0.15rem 0 0;
+  font-size: 0.85rem;
+}
+
+.settings-flat-form {
+  margin-top: 0.25rem;
+}
+
+.settings-deleted-drawer {
+  margin-top: 0.85rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px dashed var(--color-cocoa-200);
+  border-radius: 0.95rem;
+  background: rgb(255 255 255 / 55%);
+}
+.settings-deleted-drawer summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  cursor: pointer;
+  list-style: none;
+}
+.settings-deleted-drawer summary::-webkit-details-marker {
+  display: none;
+}
+.settings-deleted-drawer .portal-child-list {
+  margin-top: 0.65rem;
+}

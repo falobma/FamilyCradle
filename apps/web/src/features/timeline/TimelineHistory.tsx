@@ -1,11 +1,49 @@
 import { useTranslation } from "react-i18next";
-import { actionIcons, types } from "./journalHelpers";
+import { localDate, types } from "./journalHelpers";
+import { ActivityIcon } from "../../components/ActivityIcon";
 import type { Child, Entry } from "./journalHelpers";
+
+const iconToneByType: Record<string, string> = {
+  bottle: "is-bottle",
+  breastfeed: "is-dbf",
+  diaper: "is-diaper",
+  sleep: "is-sleep",
+  mpasi: "is-mpasi",
+  pumping: "is-pumping",
+  medicine: "is-medicine",
+};
+
+function computeDayQuickTotals(entries: Entry[]) {
+  let bottleMl = 0;
+  let pumpMl = 0;
+  let diaperCount = 0;
+  let dbfCount = 0;
+  for (const entry of entries) {
+    if (entry.type === "bottle") {
+      bottleMl += Math.max(
+        0,
+        (entry.amountMl ?? 0) - Number(entry.details.leftoverMl ?? 0),
+      );
+    } else if (entry.type === "pumping") {
+      pumpMl += entry.amountMl ?? 0;
+    } else if (entry.type === "diaper") {
+      diaperCount += 1;
+    } else if (entry.type === "breastfeed") {
+      dbfCount += 1;
+    }
+  }
+  return { bottleMl, pumpMl, diaperCount, dbfCount };
+}
 
 export function TimelineHistory({
   visible,
   selectedTypes,
   onToggleType,
+  onSelectAllTypes,
+  searchQuery = "",
+  onSearchChange,
+  dateFilter = "",
+  onDateFilterChange,
   newestFirst,
   onToggleOrder,
   historyGroups,
@@ -19,10 +57,16 @@ export function TimelineHistory({
   formatDateTime,
   onSelectEntry,
   onRestoreEntry,
+  onPermanentDeleteEntry,
 }: {
   visible: boolean;
   selectedTypes: string[];
   onToggleType: (type: string) => void;
+  onSelectAllTypes?: () => void;
+  searchQuery?: string;
+  onSearchChange?: (value: string) => void;
+  dateFilter?: string;
+  onDateFilterChange?: (value: string) => void;
   newestFirst: boolean;
   onToggleOrder: () => void;
   historyGroups: Array<{ date: string; entries: Entry[] }>;
@@ -36,13 +80,70 @@ export function TimelineHistory({
   formatDateTime: (value: string | Date) => string;
   onSelectEntry: (id: string) => void;
   onRestoreEntry: (entry: Entry) => Promise<void>;
+  onPermanentDeleteEntry: (entry: Entry) => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const allSelected = selectedTypes.length === types.length;
+  const todayDate = localDate();
+  const yesterdayObj = new Date();
+  yesterdayObj.setDate(yesterdayObj.getDate() - 1);
+  const yesterdayDate = localDate(yesterdayObj);
+
+  const dayBadge = (dateStr: string) => {
+    if (dateStr === todayDate) return t("today");
+    if (dateStr === yesterdayDate) return t("timelineYesterday");
+    return null;
+  };
 
   return (
     <>
-      <div className="journal-filters" hidden={!visible}>
-        <div>
+      <div className="journal-filters timeline-filters" hidden={!visible}>
+        {(onSearchChange || onDateFilterChange) && (
+          <div className="timeline-search-row">
+            {onSearchChange && (
+              <input
+                type="search"
+                className="timeline-search-input"
+                aria-label={t("timelineSearchLabel")}
+                placeholder={t("timelineSearchPlaceholder")}
+                value={searchQuery}
+                onChange={(event) => onSearchChange(event.target.value)}
+              />
+            )}
+            {onDateFilterChange && (
+              <input
+                type="date"
+                className="timeline-date-input"
+                aria-label={t("selectDate")}
+                value={dateFilter}
+                onChange={(event) => onDateFilterChange(event.target.value)}
+              />
+            )}
+            {(searchQuery || dateFilter) && (
+              <button
+                type="button"
+                className="portal-inline-button"
+                onClick={() => {
+                  onSearchChange?.("");
+                  onDateFilterChange?.("");
+                }}
+              >
+                {t("timelineClearSearch")}
+              </button>
+            )}
+          </div>
+        )}
+        <div className="timeline-filter-chips">
+          {onSelectAllTypes && (
+            <button
+              className="portal-inline-button timeline-all-chip"
+              aria-pressed={allSelected}
+              type="button"
+              onClick={onSelectAllTypes}
+            >
+              {t("growthFilterAll")}
+            </button>
+          )}
           {types.map((type) => (
             <button
               className="portal-inline-button"
@@ -51,105 +152,179 @@ export function TimelineHistory({
               type="button"
               onClick={() => onToggleType(type)}
             >
-              <span aria-hidden="true">{actionIcons[type] ?? "✨"} </span>
+              <ActivityIcon kind={type} size={16} />
               {labels[type]}
             </button>
           ))}
         </div>
         <button
-          className="portal-inline-button"
+          className="portal-inline-button timeline-sort-button"
           type="button"
           onClick={onToggleOrder}
         >
-          {newestFirst ? t("oldestFirst") : t("newestFirst")}
+          <span aria-hidden="true">↕ </span>
+          {newestFirst ? t("newestFirst") : t("oldestFirst")}
         </button>
       </div>
-      <div className="journal-history-groups" hidden={!visible}>
+
+      <div className="journal-history-groups timeline-groups" hidden={!visible}>
         {historyGroups.length === 0 && (
-          <p className="portal-muted">{t("noEntries")}</p>
+          <div className="timeline-empty">
+            <p className="portal-muted">{t("noEntries")}</p>
+          </div>
         )}
-        {historyGroups.map((group) => (
-          <section className="journal-history-day" key={group.date}>
-            <header className="journal-history-day-heading">
-              <h3>
-                {new Date(`${group.date}T12:00:00`).toLocaleDateString(
-                  timeLocale,
-                  {
-                    weekday: "long",
-                    year: "numeric",
-                    month: "long",
-                    day: "numeric",
-                  },
-                )}
-              </h3>
-              <span>{t("recordsCount", { count: group.entries.length })}</span>
-            </header>
-            <ul className="journal-history-list">
-              {group.entries.map((entry) => (
-                <li key={entry.id}>
-                  <button
-                    className="journal-entry-card"
-                    onClick={() => onSelectEntry(entry.id)}
-                    type="button"
-                  >
-                    <span className="journal-entry-type" data-type={entry.type}>
-                      <span aria-hidden="true">
-                        {actionIcons[entry.type] ?? "✨"}
-                      </span>
-                      {labels[entry.type] ?? entry.type}
+        {historyGroups.map((group) => {
+          const totals = computeDayQuickTotals(group.entries);
+          const badge = dayBadge(group.date);
+          return (
+            <section className="journal-history-day timeline-day-card" key={group.date}>
+              <header className="journal-history-day-heading timeline-day-header">
+                <div className="timeline-day-title-row">
+                  {badge && (
+                    <span className="timeline-day-badge">{badge}</span>
+                  )}
+                  <h3>
+                    {new Date(`${group.date}T12:00:00`).toLocaleDateString(
+                      timeLocale,
+                      {
+                        weekday: "long",
+                        year: "numeric",
+                        month: "short",
+                        day: "numeric",
+                      },
+                    )}
+                  </h3>
+                </div>
+                <div className="timeline-day-stats">
+                  {totals.bottleMl > 0 && (
+                    <span className="timeline-stat-chip">
+                      <ActivityIcon kind="bottle" size={14} /> {totals.bottleMl}{" "}
+                      ml
                     </span>
-                    <span className="journal-entry-content">
-                      <strong>
-                        {detailSummary(entry) || t("recordDetails")}
-                      </strong>
-                      <span>
-                        {entry.childId
-                          ? (childrenList.find(
-                              (child) => child.id === entry.childId,
-                            )?.name ?? t("familyLevel"))
-                          : t("familyLevel")}
-                        {" · "}
-                        {t("loggedBy")} {entry.createdByDisplayName ?? ""}
-                      </span>
+                  )}
+                  {totals.dbfCount > 0 && (
+                    <span className="timeline-stat-chip">
+                      <ActivityIcon kind="breastfeed" size={14} />{" "}
+                      {totals.dbfCount}x
                     </span>
-                    <span className="journal-entry-time">
-                      {formatTime(entry.startedAt)}
+                  )}
+                  {totals.diaperCount > 0 && (
+                    <span className="timeline-stat-chip">
+                      <ActivityIcon kind="diaper" size={14} />{" "}
+                      {totals.diaperCount}
                     </span>
-                    <span className="journal-entry-chevron" aria-hidden="true">
-                      ›
+                  )}
+                  {totals.pumpMl > 0 && (
+                    <span className="timeline-stat-chip">
+                      <ActivityIcon kind="pumping" size={14} /> {totals.pumpMl}{" "}
+                      ml
                     </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+                  )}
+                  <span className="timeline-day-count">
+                    {t("recordsCount", { count: group.entries.length })}
+                  </span>
+                </div>
+              </header>
+
+              <ol className="journal-history-list timeline-rail-list">
+                {group.entries.map((entry) => {
+                  const tone = iconToneByType[entry.type] ?? "";
+                  const childName = entry.childId
+                    ? (childrenList.find((child) => child.id === entry.childId)
+                        ?.name ?? t("familyLevel"))
+                    : t("familyLevel");
+                  return (
+                    <li className="timeline-rail-item" key={entry.id}>
+                      <button
+                        className="journal-entry-card timeline-entry-row"
+                        onClick={() => onSelectEntry(entry.id)}
+                        type="button"
+                      >
+                        <span className="timeline-entry-clock">
+                          {formatTime(entry.startedAt)}
+                        </span>
+                        <span className="timeline-rail-node" aria-hidden="true">
+                          <span className={`quick-activity-icon ${tone}`}>
+                            <ActivityIcon kind={entry.type} size={18} />
+                          </span>
+                        </span>
+                        <span className="timeline-entry-body">
+                          <span className="timeline-entry-headline">
+                            <span className="timeline-entry-kind">
+                              {labels[entry.type] ?? entry.type}
+                            </span>
+                            <strong>
+                              {detailSummary(entry) || t("recordDetails")}
+                            </strong>
+                          </span>
+                          <span className="timeline-entry-meta">
+                            {childName}
+                            {" · "}
+                            {t("loggedBy")} {entry.createdByDisplayName ?? ""}
+                          </span>
+                          {entry.note && (
+                            <span className="timeline-entry-note">
+                              “{entry.note}”
+                            </span>
+                          )}
+                        </span>
+                        <span
+                          className="journal-entry-chevron"
+                          aria-hidden="true"
+                        >
+                          ›
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
+          );
+        })}
       </div>
+
       {deletedEntries.length > 0 && (
-        <div className="journal-deleted" hidden={!visible}>
-          <h3>{t("recentlyDeleted")}</h3>
+        <details
+          className="journal-deleted timeline-deleted-drawer"
+          hidden={!visible}
+        >
+          <summary>
+            <strong>{t("recentlyDeleted")}</strong>
+            <span className="schedule-progress-pill">
+              {deletedEntries.length}
+            </span>
+          </summary>
           <ul>
             {deletedEntries.map((entry) => (
               <li key={entry.id}>
-                <span>
-                  <span aria-hidden="true">
-                    {actionIcons[entry.type] ?? "✨"}{" "}
-                  </span>
+                <span className="timeline-deleted-label">
+                  <ActivityIcon kind={entry.type} size={16} />{" "}
                   {labels[entry.type] ?? entry.type} ·{" "}
                   {formatDateTime(entry.startedAt)}
                 </span>
-                <button
-                  className="portal-inline-button"
-                  disabled={busy}
-                  onClick={() => void onRestoreEntry(entry)}
-                  type="button"
-                >
-                  {t("restoreEntry")}
-                </button>
+                <div className="journal-deleted-actions">
+                  <button
+                    className="portal-inline-button"
+                    disabled={busy}
+                    onClick={() => void onRestoreEntry(entry)}
+                    type="button"
+                  >
+                    {t("restoreEntry")}
+                  </button>
+                  <button
+                    className="portal-inline-button portal-danger-inline"
+                    disabled={busy}
+                    onClick={() => void onPermanentDeleteEntry(entry)}
+                    type="button"
+                  >
+                    {t("deletePermanently")}
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
-        </div>
+        </details>
       )}
     </>
   );

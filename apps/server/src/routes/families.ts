@@ -4,12 +4,15 @@ import {
   CreateInviteSchema,
   ChildProfileSchema,
   PreviewInviteSchema,
+  QUICK_LOG_ACTIONS,
+  QuickLogActionSchema,
   RedeemInviteSchema,
   ReorderChildrenSchema,
   UpdateChildProfileSchema,
   UpdateFamilySchema,
   UuidSchema,
 } from "@familycradle/shared";
+import type { QuickLogAction } from "@familycradle/shared";
 import { and, eq, gt, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { Router } from "express";
 import type { Request, Response } from "express";
@@ -114,6 +117,24 @@ function parseQuickBottleMl(value: string): number[] {
     // fall through to the default
   }
   return [60, 90, 120, 150];
+}
+
+function parseQuickLogActions(value: string | null | undefined): QuickLogAction[] {
+  if (typeof value === "string") {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (Array.isArray(parsed)) {
+        const valid = parsed.filter(
+          (item): item is QuickLogAction =>
+            QuickLogActionSchema.safeParse(item).success,
+        );
+        return [...new Set(valid)];
+      }
+    } catch {
+      // fall through to default
+    }
+  }
+  return [...QUICK_LOG_ACTIONS];
 }
 
 function routeParam(request: Request, key: string) {
@@ -527,6 +548,7 @@ export function createFamilyRouter(database: Database) {
       response.json({
         ...access.family,
         quickBottleMl: parseQuickBottleMl(access.family.quickBottleMl),
+        quickLogActions: parseQuickLogActions(access.family.quickLogActions),
         timezones: [
           ...new Set([
             ...Intl.supportedValuesOf("timeZone"),
@@ -596,9 +618,10 @@ export function createFamilyRouter(database: Database) {
         sendError(response, 404, "NOT_FOUND", "Family not found.");
         return;
       }
-      const onlyQuickBottle =
-        Object.keys(body).length === 1 && body.quickBottleMl !== undefined;
-      if (access.member.role === "caregiver" && !onlyQuickBottle) {
+      const onlyQuickConfig = Object.keys(body).every(
+        (key) => key === "quickBottleMl" || key === "quickLogActions",
+      );
+      if (access.member.role === "caregiver" && !onlyQuickConfig) {
         sendError(response, 403, "FORBIDDEN", "Parent permission required.");
         return;
       }
@@ -633,13 +656,20 @@ export function createFamilyRouter(database: Database) {
           if (!target) return null;
         }
         const rev = await bumpFamilyRev(transaction, familyId);
-        const { quickBottleMl, ...rest } = body;
+        const { quickBottleMl, quickLogActions, ...rest } = body;
         const [row] = await transaction
           .update(family)
           .set({
             ...rest,
             ...(quickBottleMl
               ? { quickBottleMl: JSON.stringify(quickBottleMl) }
+              : {}),
+            ...(quickLogActions !== undefined
+              ? {
+                  quickLogActions: JSON.stringify([
+                    ...new Set(quickLogActions),
+                  ]),
+                }
               : {}),
             updatedAt: now,
             updatedBy: userId,
@@ -1762,6 +1792,71 @@ export function createFamilyRouter(database: Database) {
         return;
       }
       response.json(restored);
+    }),
+  );
+
+  router.delete(
+    "/children/:cid/permanent",
+    route(async (request, response) => {
+      const userId = sessionUserId(response);
+      const childId = routeParam(request, "cid");
+      if (!userId) {
+        sendError(response, 401, "UNAUTHENTICATED", "Authentication required.");
+        return;
+      }
+      if (!validParam(childId)) {
+        sendError(response, 400, "VALIDATION_ERROR", "Invalid child ID.");
+        return;
+      }
+      const [current] = await database
+        .select()
+        .from(child)
+        .where(and(eq(child.id, childId), isNotNull(child.deletedAt)));
+      if (!current) {
+        sendError(response, 404, "NOT_FOUND", "Child not found.");
+        return;
+      }
+      const access = await getMembership(database, current.familyId, userId);
+      if (!access) {
+        sendError(response, 404, "NOT_FOUND", "Child not found.");
+        return;
+      }
+      if (access.member.role === "caregiver") {
+        sendError(response, 403, "FORBIDDEN", "Parent permission required.");
+        return;
+      }
+      const now = new Date().toISOString();
+      await database.transaction(async (transaction) => {
+        const rev = await bumpFamilyRev(transaction, current.familyId);
+        await transaction
+          .update(family)
+          .set({
+            defaultChildId: null,
+            updatedAt: now,
+            updatedBy: userId,
+            rev,
+          })
+          .where(
+            and(
+              eq(family.id, current.familyId),
+              eq(family.defaultChildId, childId),
+            ),
+          );
+        await transaction
+          .delete(child)
+          .where(and(eq(child.id, childId), isNotNull(child.deletedAt)));
+        await transaction.insert(auditLog).values({
+          id: createUuidV7(),
+          familyId: current.familyId,
+          actorUserId: userId,
+          entityType: "child",
+          entityId: childId,
+          action: "delete",
+          changes: JSON.stringify({ permanent: true }),
+          at: now,
+        });
+      });
+      response.status(204).end();
     }),
   );
 

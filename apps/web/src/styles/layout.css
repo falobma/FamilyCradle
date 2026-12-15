@@ -46,6 +46,52 @@
   display: none;
 }
 
+.desktop-log-fab {
+  position: fixed;
+  left: 1.5rem;
+  bottom: 1.5rem;
+  z-index: 35;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 48px;
+  padding: 0.55rem 1.15rem 0.55rem 0.7rem;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 9999px;
+  background: var(--color-cocoa-800, #5b4331);
+  color: #fffdfa;
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 800;
+  box-shadow:
+    0 12px 28px rgb(51 36 26 / 24%),
+    inset 0 1px 0 rgb(255 255 255 / 22%);
+  cursor: pointer;
+  transition:
+    transform 150ms ease,
+    box-shadow 150ms ease,
+    background-color 150ms ease;
+}
+
+.desktop-log-fab:hover {
+  transform: translateY(-2px);
+  background: var(--color-cocoa-900, #433022);
+  box-shadow:
+    0 16px 32px rgb(51 36 26 / 30%),
+    inset 0 1px 0 rgb(255 255 255 / 26%);
+}
+
+.desktop-log-fab-plus {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 18%);
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
 .install-banner {
   margin-top: 12px;
   padding: 12px 16px;
@@ -97,10 +143,18 @@
 }
 
 .topbar {
-  height: 88px;
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  height: 76px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  margin-inline: -16px;
+  padding-inline: 16px;
+  background: var(--surface-glass-light);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
   border-bottom: 1px solid rgb(110 76 52 / 10%);
 }
 
@@ -238,7 +292,7 @@ a.today-nav-button {
 .topbar-menu-section-label {
   padding-inline: 6px;
   color: var(--color-cocoa-700);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
 }
 
@@ -254,14 +308,14 @@ a.today-nav-button {
 }
 
 .theme-option {
-  min-height: 34px;
-  padding-inline: 4px;
+  min-height: 36px;
+  padding-inline: 6px;
   border: 0;
   border-radius: var(--radius-pill);
   background: transparent;
   color: var(--color-cocoa-700);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
 }
 
@@ -304,13 +358,13 @@ a.today-nav-button {
 
 .language-option {
   min-width: 38px;
-  min-height: 34px;
+  min-height: 36px;
   border: 0;
   border-radius: var(--radius-pill);
   background: transparent;
   color: var(--color-cocoa-700);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
 }
 

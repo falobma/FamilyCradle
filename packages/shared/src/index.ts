@@ -81,12 +81,21 @@ export const LogEntryDetailsSchemas = {
         .optional(),
       leftSec: z.number().int().min(0).max(7200).optional(),
       rightSec: z.number().int().min(0).max(7200).optional(),
-      lastSide: z.enum(["left", "right"]),
+      lastSide: z.enum(["left", "right"]).optional(),
       autoStopped: z.boolean().optional(),
     })
     .superRefine((value, context) => {
       if (value.segments !== undefined) return;
-      if (value.leftSec === undefined && value.rightSec === undefined) return;
+      if (value.leftSec === undefined && value.rightSec === undefined) {
+        if (!value.lastSide) {
+          context.addIssue({
+            code: "custom",
+            path: ["lastSide"],
+            message: "Choose a starting side to start the breastfeeding timer.",
+          });
+        }
+        return;
+      }
       const total = (value.leftSec ?? 0) + (value.rightSec ?? 0);
       if (total < 1 || total > 7200) {
         context.addIssue({
@@ -350,6 +359,21 @@ export const CreateFamilySchema = z.strictObject({
   timezone: TimezoneSchema.optional(),
 });
 
+export const QUICK_LOG_ACTIONS = [
+  "bottle_shortcuts",
+  "quick_wet",
+  "quick_pup",
+  "sleep",
+  "breastfeed",
+  "bottle",
+  "diaper",
+  "pumping",
+  "mpasi",
+  "medicine",
+] as const;
+export const QuickLogActionSchema = z.enum(QUICK_LOG_ACTIONS);
+export type QuickLogAction = z.infer<typeof QuickLogActionSchema>;
+
 export const UpdateFamilySchema = z
   .strictObject({
     name: FamilyNameSchema.optional(),
@@ -360,6 +384,10 @@ export const UpdateFamilySchema = z
       .array(z.number().int().min(1).max(400))
       .min(1)
       .max(6)
+      .optional(),
+    quickLogActions: z
+      .array(QuickLogActionSchema)
+      .max(QUICK_LOG_ACTIONS.length)
       .optional(),
   })
   .refine((value) => Object.keys(value).length > 0);
@@ -532,3 +560,4 @@ export const ApiErrorSchema = z.strictObject({
 export type ApiError = z.infer<typeof ApiErrorSchema>;
 
 export * from "./health.ts";
+export * from "./schedule.ts";

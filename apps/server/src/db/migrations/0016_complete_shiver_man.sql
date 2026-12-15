@@ -1,0 +1,1 @@
+ALTER TABLE `family` ADD `quick_log_actions` text DEFAULT '["bottle_shortcuts","quick_wet","quick_pup","sleep","breastfeed","bottle","diaper","pumping","mpasi","medicine"]' NOT NULL;

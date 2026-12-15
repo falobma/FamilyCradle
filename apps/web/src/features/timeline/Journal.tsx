@@ -3,14 +3,31 @@ import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import {
   estimateServerClockOffsetMs,
+  QUICK_LOG_ACTIONS,
   timerLimitsMs,
 } from "@familycradle/shared";
+import type { QuickLogAction } from "@familycradle/shared";
 import { ActiveTimersBar } from "./ActiveTimersBar";
 import { EntryDetailDialog } from "./EntryDetailDialog";
 import { PumpingAmount } from "./PumpingAmount";
+import { ScheduleChecklist } from "./ScheduleChecklist";
 import { TimelineHistory } from "./TimelineHistory";
+import { ActivityIcon } from "../../components/ActivityIcon";
+import type {
+  CareScheduleCheckItem,
+  CareScheduleItem,
+} from "../family/familyApi";
 import {
-  actionIcons,
+  enqueueMutation,
+  flushOutbox,
+  isRetryableFailure,
+  listPendingMutations,
+  loadFamilySnapshot,
+  mergeOptimisticRecords,
+  saveFamilySnapshot,
+} from "../../lib/offlineCache";
+import type { OfflineMutation } from "../../lib/offlineCache";
+import {
   api,
   breastfeedEditedStart,
   breastfeedManualDuration,
@@ -59,6 +76,7 @@ export function Journal({
   children,
   pumpingSideMode,
   quickBottleMl,
+  quickLogActions = [...QUICK_LOG_ACTIONS],
   defaultChildId,
   familyTimezone,
   initialTab,
@@ -68,6 +86,7 @@ export function Journal({
   children: Child[];
   pumpingSideMode: "combined" | "separate";
   quickBottleMl: number[];
+  quickLogActions?: QuickLogAction[];
   defaultChildId: string | null;
   familyTimezone: string;
   members: Array<{
@@ -106,6 +125,15 @@ export function Journal({
   }
   const [entries, setEntries] = useState<Entry[]>([]);
   const [deletedEntries, setDeletedEntries] = useState<Entry[]>([]);
+  const [schedules, setSchedules] = useState<CareScheduleItem[]>([]);
+  const [scheduleChecks, setScheduleChecks] = useState<CareScheduleCheckItem[]>(
+    [],
+  );
+  const [pendingMutations, setPendingMutations] = useState<OfflineMutation[]>(
+    [],
+  );
+  const [syncOffline, setSyncOffline] = useState(false);
+  const hydratedCacheRef = useRef(false);
   const [selectedChildrenState, setSelectedChildren] = useState<string[]>(
     () => {
       return defaultChild ? [defaultChild.id] : [];
@@ -182,6 +210,8 @@ export function Journal({
   );
   const [selectedTypes, setSelectedTypes] = useState<string[]>([...types]);
   const [newestFirst, setNewestFirst] = useState(true);
+  const [timelineSearch, setTimelineSearch] = useState("");
+  const [timelineDate, setTimelineDate] = useState("");
   const syncRevision = useRef(0);
   const syncInFlightRef = useRef(false);
   const undoTimeoutRef = useRef<number | null>(null);
@@ -286,6 +316,47 @@ export function Journal({
   );
   const serverNow = clock + serverOffsetMs;
 
+  const isRetryableApiError = useCallback((error: unknown) => {
+    if (error instanceof JournalApiError) {
+      return isRetryableFailure(error.status);
+    }
+    return true;
+  }, []);
+
+  const refreshPending = useCallback(async () => {
+    const items = await listPendingMutations(familyId);
+    setPendingMutations(items);
+  }, [familyId]);
+
+  useEffect(() => {
+    let active = true;
+    hydratedCacheRef.current = false;
+    void Promise.all([
+      loadFamilySnapshot(familyId),
+      listPendingMutations(familyId),
+    ]).then(([snapshot, pending]) => {
+      if (!active) return;
+      setPendingMutations(pending);
+      if (!snapshot) return;
+      hydratedCacheRef.current = true;
+      if (Array.isArray(snapshot.entries)) {
+        setEntries(snapshot.entries as Entry[]);
+      }
+      if (Array.isArray(snapshot.deletedEntries)) {
+        setDeletedEntries(snapshot.deletedEntries as Entry[]);
+      }
+      if (Array.isArray(snapshot.schedules)) {
+        setSchedules(snapshot.schedules as CareScheduleItem[]);
+      }
+      if (Array.isArray(snapshot.checks)) {
+        setScheduleChecks(snapshot.checks as CareScheduleCheckItem[]);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [familyId]);
+
   const refresh = useCallback(async () => {
     const expired = await api<{ stopped: number }>(
       `/api/families/${familyId}/timers/expire`,
@@ -294,7 +365,7 @@ export function Journal({
       observeServerDate,
     );
     if (expired.stopped > 0) setMessage(tRef.current("timersAutoStopped"));
-    const [response, deleted] = await Promise.all([
+    const [response, deleted, schedulesRes, pending] = await Promise.all([
       api<{ items: Entry[] }>(
         `/api/families/${familyId}/logs`,
         "GET",
@@ -307,9 +378,37 @@ export function Journal({
         undefined,
         observeServerDate,
       ),
+      api<{
+        schedules?: CareScheduleItem[];
+        checks?: CareScheduleCheckItem[];
+      }>(
+        `/api/families/${familyId}/schedules`,
+        "GET",
+        undefined,
+        observeServerDate,
+      ).catch(() => ({ schedules: [], checks: [] })),
+      listPendingMutations(familyId),
     ]);
+    const nextSchedules = Array.isArray(schedulesRes?.schedules)
+      ? schedulesRes.schedules
+      : [];
+    const nextChecks = Array.isArray(schedulesRes?.checks)
+      ? schedulesRes.checks
+      : [];
     setEntries(response.items);
     setDeletedEntries(deleted.items);
+    setSchedules(nextSchedules);
+    setScheduleChecks(nextChecks);
+    setPendingMutations(pending);
+    setSyncOffline(false);
+    hydratedCacheRef.current = true;
+    void saveFamilySnapshot(familyId, {
+      entries: response.items,
+      deletedEntries: deleted.items,
+      schedules: nextSchedules,
+      checks: nextChecks,
+      rev: syncRevision.current,
+    });
   }, [familyId, observeServerDate]);
   const sync = useCallback(async () => {
     if (syncInFlightRef.current) return;
@@ -317,6 +416,19 @@ export function Journal({
     let hasMore = true;
     let changed = false;
     try {
+      const queued = await listPendingMutations(familyId);
+      if (queued.length > 0) {
+        const flushed = await flushOutbox({ familyId });
+        if (flushed.flushed > 0) changed = true;
+        if (flushed.dropped.length > 0) {
+          setMessage(flushed.dropped[0]!.message);
+        }
+        await refreshPending();
+        if (flushed.networkError) {
+          setSyncOffline(true);
+          return;
+        }
+      }
       while (hasMore) {
         const previousRevision = syncRevision.current;
         const response = await api<SyncResponse>(
@@ -332,20 +444,29 @@ export function Journal({
         }
         hasMore = response.hasMore;
       }
+      setSyncOffline(false);
     } finally {
       syncInFlightRef.current = false;
       if (changed) await refresh();
     }
-  }, [familyId, observeServerDate, refresh]);
+  }, [familyId, observeServerDate, refresh, refreshPending]);
   useEffect(() => {
     syncRevision.current = 0;
+    const handleSyncError = (error: unknown) => {
+      if (isRetryableApiError(error)) {
+        setSyncOffline(true);
+        if (!hydratedCacheRef.current) {
+          setMessage(tRef.current("requestError"));
+        }
+      } else {
+        setMessage(tRef.current("requestError"));
+      }
+    };
     const poll = () => {
-      if (!document.hidden)
-        void sync().catch(() => setMessage(tRef.current("requestError")));
+      if (!document.hidden) void sync().catch(handleSyncError);
     };
     const onVisibility = () => {
-      if (!document.hidden)
-        void sync().catch(() => setMessage(tRef.current("requestError")));
+      if (!document.hidden) void sync().catch(handleSyncError);
     };
     const initial = window.setTimeout(poll, 0);
     const timer = window.setInterval(poll, 5000);
@@ -359,7 +480,7 @@ export function Journal({
       window.removeEventListener("online", poll);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [sync]);
+  }, [isRetryableApiError, sync]);
   useEffect(() => {
     const deadlines = entries.flatMap((entry) => {
       if (
@@ -527,13 +648,14 @@ export function Journal({
         endedAt = new Date(
           new Date(startedAt).valueOf() + (leftSec + rightSec) * 1000,
         ).toISOString();
+      const chosenLastSide =
+        manual && (leftSec === 0 || rightSec === 0)
+          ? leftSec > 0
+            ? "left"
+            : "right"
+          : data("lastSide");
       details = {
-        lastSide:
-          manual && (leftSec === 0 || rightSec === 0)
-            ? leftSec > 0
-              ? "left"
-              : "right"
-            : data("lastSide"),
+        ...(chosenLastSide ? { lastSide: chosenLastSide } : {}),
         ...(manual ? { leftSec, rightSec } : {}),
       };
     }
@@ -677,11 +799,7 @@ export function Journal({
               .map((name) => name.trim())
               .filter(Boolean)
           : [];
-      const result = await api<{
-        allergyWatch?: boolean;
-        commonAllergenNames?: string[];
-        diaperDoctorNote?: boolean;
-      }>(`/api/families/${familyId}/logs`, "POST", {
+      const payload = {
         id: baseId,
         ...(kind === "pumping"
           ? {}
@@ -698,17 +816,69 @@ export function Journal({
             : details,
         note: data("note") || null,
         ...(batchId ? { batchId } : {}),
-      });
-      const warnings = [
-        ...(result.allergyWatch ? [t("allergyWatch")] : []),
-        ...(result.diaperDoctorNote ? [t("diaperDoctorNote")] : []),
-        ...[...new Set(result.commonAllergenNames ?? [])].map(
-          (name) => `${name} · ${t("commonAllergen")}`,
-        ),
-      ];
-      setMessage(warnings.length ? warnings.join(" · ") : t("recordSaved"));
-      setKind(null);
-      await refresh();
+      };
+      try {
+        const result = await api<{
+          allergyWatch?: boolean;
+          commonAllergenNames?: string[];
+          diaperDoctorNote?: boolean;
+        }>(`/api/families/${familyId}/logs`, "POST", payload);
+        const warnings = [
+          ...(result.allergyWatch ? [t("allergyWatch")] : []),
+          ...(result.diaperDoctorNote ? [t("diaperDoctorNote")] : []),
+          ...[...new Set(result.commonAllergenNames ?? [])].map(
+            (name) => `${name} · ${t("commonAllergen")}`,
+          ),
+        ];
+        setMessage(warnings.length ? warnings.join(" · ") : t("recordSaved"));
+        setKind(null);
+        await refresh();
+      } catch (postError) {
+        if (isRetryableApiError(postError)) {
+          const optimisticEntry: Entry = {
+            id: baseId,
+            type: kind,
+            childId: kind === "pumping" ? null : (targets[0] ?? null),
+            startedAt,
+            endedAt: endedAt ?? null,
+            status:
+              kind === "sleep" && sleepMode === "running"
+                ? "running"
+                : "completed",
+            amountMl: amountMl ?? null,
+            details: payload.details,
+            note: payload.note,
+            createdBy: "local",
+            updatedBy: "local",
+            version: 1,
+            durationSec: endedAt
+              ? Math.max(
+                  0,
+                  Math.floor(
+                    (Date.parse(endedAt) - Date.parse(startedAt)) / 1000,
+                  ),
+                )
+              : null,
+          };
+          await enqueueMutation({
+            id: baseId,
+            familyId,
+            url: `/api/families/${familyId}/logs`,
+            method: "POST",
+            body: payload,
+            optimistic: {
+              kind: "log",
+              record: optimisticEntry as unknown as Record<string, unknown>,
+            },
+          });
+          await refreshPending();
+          setSyncOffline(true);
+          setKind(null);
+          setMessage(t("savedOfflineQueued"));
+          return;
+        }
+        throw postError;
+      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("requestError"));
     } finally {
@@ -858,6 +1028,17 @@ export function Journal({
       minute: "2-digit",
       hour12: false,
     });
+  const formatTimeAgo = (value: string | Date) => {
+    const ms = typeof value === "string" ? Date.parse(value) : value.valueOf();
+    if (!Number.isFinite(ms)) return "";
+    const diffMin = Math.max(0, Math.floor((serverNow - ms) / 60_000));
+    if (diffMin < 1) return t("justNow");
+    if (diffMin < 60) return t("timeAgoMinutes", { minutes: diffMin });
+    const h = Math.floor(diffMin / 60);
+    const m = diffMin % 60;
+    const duration = m > 0 ? `${h}h ${m}m` : `${h}h`;
+    return t("timeAgoHours", { duration });
+  };
   const formatDateTime = (value: string | Date) =>
     new Date(value).toLocaleString(timeLocale, {
       dateStyle: "medium",
@@ -973,26 +1154,29 @@ export function Journal({
       return;
     }
     setBusy(true);
+    const id = uuidV7();
+    const startedAt = new Date().toISOString();
+    const details =
+      type === "bottle"
+        ? { milkType: "asip" }
+        : { kind: amountMl === undefined ? "wet" : "pup" };
+    const payload = {
+      id,
+      childId: selectedChildren[0],
+      ...(selectedChildren.length > 1
+        ? { childIds: selectedChildren, batchId: id }
+        : {}),
+      type,
+      startedAt,
+      ...(type === "bottle" ? { amountMl } : {}),
+      details,
+      source: "quick" as const,
+    };
     try {
-      const id = uuidV7();
       const result = await api<{ items: Entry[] }>(
         `/api/families/${familyId}/logs`,
         "POST",
-        {
-          id,
-          childId: selectedChildren[0],
-          ...(selectedChildren.length > 1
-            ? { childIds: selectedChildren, batchId: id }
-            : {}),
-          type,
-          startedAt: new Date().toISOString(),
-          ...(type === "bottle"
-            ? { amountMl, details: { milkType: "asip" }, source: "quick" }
-            : {
-                details: { kind: amountMl === undefined ? "wet" : "pup" },
-                source: "quick",
-              }),
-        },
+        payload,
       );
       const action = {
         kind: "quick" as const,
@@ -1002,8 +1186,105 @@ export function Journal({
       setMessage(t("quickSaved"));
       await refresh();
       scheduleUndoClear(action);
-    } catch {
-      setMessage(t("requestError"));
+    } catch (error) {
+      if (isRetryableApiError(error)) {
+        const optimisticEntry: Entry = {
+          id,
+          type,
+          childId: selectedChildren[0] ?? null,
+          startedAt,
+          endedAt: startedAt,
+          status: "completed",
+          amountMl: type === "bottle" ? (amountMl ?? null) : null,
+          details,
+          note: null,
+          createdBy: "local",
+          updatedBy: "local",
+          version: 1,
+          durationSec: null,
+        };
+        await enqueueMutation({
+          id,
+          familyId,
+          url: `/api/families/${familyId}/logs`,
+          method: "POST",
+          body: payload,
+          optimistic: {
+            kind: "log",
+            record: optimisticEntry as unknown as Record<string, unknown>,
+          },
+        });
+        await refreshPending();
+        setSyncOffline(true);
+        setMessage(t("savedOfflineQueued"));
+      } else {
+        setMessage(t("requestError"));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function startQuickTimer(type: "sleep" | "breastfeed") {
+    if (selectedChildren.length === 0) {
+      setMessage(t("selectChild"));
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    const id = uuidV7();
+    const startedAt = new Date().toISOString();
+    const payload = {
+      id,
+      childId: selectedChildren[0],
+      ...(selectedChildren.length > 1
+        ? { childIds: selectedChildren, batchId: id }
+        : {}),
+      type,
+      startedAt,
+      details:
+        type === "sleep"
+          ? { category: sleepCategoryDefault }
+          : { lastSide: nextSide },
+      source: "quick" as const,
+    };
+    try {
+      await api(`/api/families/${familyId}/logs`, "POST", payload);
+      setMessage(t("timerStarted"));
+      await refresh();
+    } catch (error) {
+      if (isRetryableApiError(error)) {
+        const optimisticEntry: Entry = {
+          id,
+          type,
+          childId: selectedChildren[0] ?? null,
+          startedAt,
+          endedAt: null,
+          status: "running",
+          amountMl: null,
+          details: payload.details,
+          note: null,
+          createdBy: "local",
+          updatedBy: "local",
+          version: 1,
+          durationSec: null,
+        };
+        await enqueueMutation({
+          id,
+          familyId,
+          url: `/api/families/${familyId}/logs`,
+          method: "POST",
+          body: payload,
+          optimistic: {
+            kind: "log",
+            record: optimisticEntry as unknown as Record<string, unknown>,
+          },
+        });
+        await refreshPending();
+        setSyncOffline(true);
+        setMessage(t("savedOfflineQueued"));
+      } else {
+        setMessage(t("requestError"));
+      }
     } finally {
       setBusy(false);
     }
@@ -1053,8 +1334,31 @@ export function Journal({
       setBusy(false);
     }
   }
+  async function permanentDeleteEntry(entry: Entry) {
+    if (!window.confirm(t("confirmPermanentDelete"))) return;
+    setBusy(true);
+    try {
+      await api(`/api/logs/${entry.id}/permanent`, "DELETE");
+      await refresh();
+    } catch {
+      setMessage(t("requestError"));
+    } finally {
+      setBusy(false);
+    }
+  }
 
-  const dayEntries = entries.filter((entry) => {
+  const displayedEntries = mergeOptimisticRecords(
+    entries,
+    pendingMutations,
+    "log",
+  );
+  const displayedChecks = mergeOptimisticRecords(
+    scheduleChecks,
+    pendingMutations,
+    "schedule-check",
+  );
+
+  const dayEntries = displayedEntries.filter((entry) => {
     const dayStart = new Date(`${selectedDate}T00:00:00`);
     const nextDay = new Date(dayStart);
     nextDay.setDate(nextDay.getDate() + 1);
@@ -1144,6 +1448,26 @@ export function Journal({
   const runningTimers = entries.filter(
     (entry) => entry.status === "running" || entry.status === "paused",
   );
+  const hasRunningSleep = runningTimers.some(
+    (entry) =>
+      entry.type === "sleep" &&
+      (selectedChildren.length === 0 ||
+        (entry.childId !== null && selectedChildren.includes(entry.childId))),
+  );
+  const hasRunningBreastfeed = runningTimers.some(
+    (entry) =>
+      entry.type === "breastfeed" &&
+      (selectedChildren.length === 0 ||
+        (entry.childId !== null && selectedChildren.includes(entry.childId))),
+  );
+  const latestCompletedSleep = entries.find(
+    (entry) =>
+      entry.type === "sleep" &&
+      entry.status === "completed" &&
+      entry.endedAt &&
+      (selectedChildren.length === 0 ||
+        (entry.childId !== null && selectedChildren.includes(entry.childId))),
+  );
   const longRunningTimer = runningTimers.find((entry) => {
     const seconds = elapsed(entry);
     return (
@@ -1171,14 +1495,40 @@ export function Journal({
   const recentTodayEntries = [...dayEntries]
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
     .slice(0, 5);
+  const normalizedSearch = timelineSearch.trim().toLocaleLowerCase();
   const visibleEntries = entries
-    .filter(
-      (entry) =>
-        selectedTypes.includes(entry.type) &&
-        (selectedChildren.length === 0 ||
-          entry.childId === null ||
-          selectedChildren.includes(entry.childId)),
-    )
+    .filter((entry) => {
+      if (!selectedTypes.includes(entry.type)) return false;
+      if (
+        selectedChildren.length > 0 &&
+        entry.childId !== null &&
+        !selectedChildren.includes(entry.childId)
+      ) {
+        return false;
+      }
+      if (
+        timelineDate &&
+        localDate(new Date(entry.startedAt)) !== timelineDate
+      ) {
+        return false;
+      }
+      if (normalizedSearch) {
+        const childName = entry.childId
+          ? (children.find((c) => c.id === entry.childId)?.name ?? "")
+          : "";
+        const haystack = [
+          labels[entry.type] ?? entry.type,
+          detailSummary(entry),
+          entry.note ?? "",
+          childName,
+          entry.createdByDisplayName ?? "",
+        ]
+          .join(" ")
+          .toLocaleLowerCase();
+        if (!haystack.includes(normalizedSearch)) return false;
+      }
+      return true;
+    })
     .sort((a, b) =>
       newestFirst
         ? b.startedAt.localeCompare(a.startedAt)
@@ -1264,9 +1614,31 @@ export function Journal({
           <p className="portal-kicker">
             {t(activeTab === "record" ? "today" : "timelineNav")}
           </p>
-          <h2>{t(activeTab === "record" ? "newRecord" : "timeline")}</h2>
+          <h2>
+            {activeTab === "record"
+              ? selectedChild
+                ? selectedChild.name
+                : t("today")
+              : t("timeline")}
+          </h2>
+          {(syncOffline || pendingMutations.length > 0) && (
+            <p className="journal-sync-pill" role="status">
+              {pendingMutations.length > 0
+                ? t("offlinePendingSync", { count: pendingMutations.length })
+                : t("offlineReconnecting")}
+            </p>
+          )}
         </div>
         <div className="journal-day-picker" hidden={activeTab !== "record"}>
+          {selectedDate !== familyDateInTz(familyTimezone) && (
+            <button
+              className="journal-today-jump"
+              type="button"
+              onClick={() => setSelectedDate(familyDateInTz(familyTimezone))}
+            >
+              {t("backToToday")}
+            </button>
+          )}
           <button
             className="journal-day-button"
             type="button"
@@ -1365,134 +1737,6 @@ export function Journal({
           )}
         </div>
       )}
-      {activeTab === "record" && currentHealthSummary && (
-        <div className="journal-hero-strip">
-          <article className="journal-hero-card">
-            <h3>{t("milkTargetTitle")}</h3>
-            {currentHealthSummary.milkTarget.targetMl === null ? (
-              <strong>
-                {t("feedingFrequency", {
-                  count: currentHealthSummary.milkTarget.feedingCountToday,
-                })}
-              </strong>
-            ) : (
-              <>
-                <strong>
-                  {currentHealthSummary.milkTarget.consumedMlToday} /{" "}
-                  {currentHealthSummary.milkTarget.targetMl} ml
-                </strong>
-                <div
-                  aria-label={t("milkTargetTitle")}
-                  aria-valuemax={100}
-                  aria-valuemin={0}
-                  aria-valuenow={Math.min(
-                    100,
-                    Math.max(
-                      0,
-                      currentHealthSummary.milkTarget.progressPercent ?? 0,
-                    ),
-                  )}
-                  className={`health-progress ${
-                    (currentHealthSummary.milkTarget.progressPercent ?? 0) < 50
-                      ? "neutral"
-                      : (currentHealthSummary.milkTarget.progressPercent ?? 0) <
-                          100
-                        ? "amber"
-                        : "complete"
-                  }`}
-                  role="meter"
-                >
-                  <span
-                    style={{
-                      width: `${Math.min(100, Math.max(0, currentHealthSummary.milkTarget.progressPercent ?? 0))}%`,
-                    }}
-                  />
-                </div>
-              </>
-            )}
-          </article>
-          <article className="journal-hero-card">
-            <h3>{t("wakeWindowTitle")}</h3>
-            {currentHealthSummary.wakeWindow.suggestedStart &&
-            currentHealthSummary.wakeWindow.suggestedEnd ? (
-              <strong>
-                {formatTime(currentHealthSummary.wakeWindow.suggestedStart)} –{" "}
-                {formatTime(currentHealthSummary.wakeWindow.suggestedEnd)}
-              </strong>
-            ) : (
-              <strong>
-                {currentHealthSummary.wakeWindow.windowMinMinutes}–
-                {currentHealthSummary.wakeWindow.windowMaxMinutes} min
-              </strong>
-            )}
-            <span>
-              {t("wakeWindowRange", {
-                min: currentHealthSummary.wakeWindow.windowMinMinutes,
-                max: currentHealthSummary.wakeWindow.windowMaxMinutes,
-              })}
-            </span>
-          </article>
-        </div>
-      )}
-      <div
-        className="journal-quick-actions"
-        hidden={activeTab !== "record" || children.length === 0}
-      >
-        <span>{t("quickStartTitle")}</span>
-        {quickBottleMl.map((ml) => (
-          <button
-            key={ml}
-            className="portal-secondary"
-            disabled={busy}
-            onClick={() => void quickLog("bottle", ml)}
-            type="button"
-          >
-            <span aria-hidden="true">🍼 </span>
-            {t("quickBottleAmount", { amount: ml })}
-          </button>
-        ))}
-        <button
-          className="portal-secondary"
-          disabled={busy}
-          onClick={() => void quickLog("diaper")}
-          type="button"
-        >
-          <span aria-hidden="true">💧 </span>
-          {t("quickWet")}
-        </button>
-        <button
-          className="portal-secondary"
-          disabled={busy}
-          onClick={() => void quickLog("diaper", 1)}
-          type="button"
-        >
-          <span aria-hidden="true">🧷 </span>
-          {t("quickPup")}
-        </button>
-        <button
-          className="portal-secondary"
-          onClick={() => openSheet("sleep", null)}
-          type="button"
-        >
-          <span aria-hidden="true">{actionIcons.sleep} </span>
-          {labels.sleep}
-        </button>
-        <button
-          className="portal-secondary"
-          onClick={() => openSheet("breastfeed", null)}
-          type="button"
-        >
-          <span aria-hidden="true">{actionIcons.breastfeed} </span>
-          {labels.breastfeed}
-        </button>
-        <button
-          className="portal-primary journal-more-button"
-          onClick={() => setPickerOpen(true)}
-          type="button"
-        >
-          {t("moreActivities")}
-        </button>
-      </div>
       <ActiveTimersBar
         runningTimers={runningTimers}
         visible={activeTab === "record"}
@@ -1503,6 +1747,410 @@ export function Journal({
         onStop={stop}
         onTimerAction={timerAction}
       />
+
+      {activeTab === "record" && children.length > 0 && (
+        <ScheduleChecklist
+          familyId={familyId}
+          selectedChild={selectedChild}
+          selectedDate={selectedDate}
+          familyTimezone={familyTimezone}
+          serverNow={serverNow}
+          entries={displayedEntries}
+          schedules={schedules}
+          checks={displayedChecks}
+          quickBottleMl={quickBottleMl}
+          pumpingSideMode={pumpingSideMode}
+          busy={busy}
+          onChanged={refresh}
+          onOfflineQueued={async () => {
+            await refreshPending();
+            setSyncOffline(true);
+            setMessage(t("savedOfflineQueued"));
+          }}
+          onOpenSettings={onOpenSettings}
+          onSelectEntry={(entryId) => setSelectedEntryId(entryId)}
+        />
+      )}
+
+      {activeTab === "record" &&
+        children.length > 0 &&
+        quickLogActions.length > 0 && (
+          <section
+            className="today-quick-panel"
+            aria-label={t("quickStartTitle")}
+          >
+            {(quickLogActions.includes("bottle_shortcuts") ||
+              quickLogActions.includes("quick_wet") ||
+              quickLogActions.includes("quick_pup")) && (
+              <div className="quick-instant-block">
+                <span className="today-section-label">
+                  <span aria-hidden="true">⚡</span> {t("quickInstantTitle")}
+                </span>
+                <div className="quick-instant-row">
+                  {quickLogActions.includes("bottle_shortcuts") &&
+                    quickBottleMl.map((ml) => (
+                      <button
+                        key={ml}
+                        className="quick-instant-pill is-milk"
+                        disabled={busy}
+                        onClick={() => void quickLog("bottle", ml)}
+                        type="button"
+                      >
+                        <ActivityIcon kind="bottle" size={16} />
+                        {t("quickBottleAmount", { amount: ml })}
+                      </button>
+                    ))}
+                  {quickLogActions.includes("quick_wet") && (
+                    <button
+                      className="quick-instant-pill is-diaper"
+                      disabled={busy}
+                      onClick={() => void quickLog("diaper")}
+                      type="button"
+                    >
+                      <ActivityIcon kind="wet" size={16} />
+                      {t("quickWet")}
+                    </button>
+                  )}
+                  {quickLogActions.includes("quick_pup") && (
+                    <button
+                      className="quick-instant-pill is-diaper"
+                      disabled={busy}
+                      onClick={() => void quickLog("diaper", 1)}
+                      type="button"
+                    >
+                      <ActivityIcon kind="pup" size={16} />
+                      {t("quickPup")}
+                    </button>
+                  )}
+                  {quickLogActions.includes("sleep") && !hasRunningSleep && (
+                    <button
+                      className="quick-instant-pill is-timer"
+                      disabled={busy}
+                      onClick={() => void startQuickTimer("sleep")}
+                      type="button"
+                    >
+                      <ActivityIcon kind="sleep" size={16} />
+                      {t("quickStartSleep")}
+                    </button>
+                  )}
+                  {quickLogActions.includes("breastfeed") &&
+                    !hasRunningBreastfeed && (
+                      <button
+                        className="quick-instant-pill is-timer"
+                        disabled={busy}
+                        onClick={() => void startQuickTimer("breastfeed")}
+                        type="button"
+                      >
+                        <ActivityIcon kind="breastfeed" size={16} />
+                        {t("quickStartNursing", { side: t(nextSide) })}
+                      </button>
+                    )}
+                </div>
+              </div>
+            )}
+
+            {(quickLogActions.includes("sleep") ||
+              quickLogActions.includes("breastfeed") ||
+              quickLogActions.includes("bottle") ||
+              quickLogActions.includes("diaper") ||
+              quickLogActions.includes("pumping") ||
+              quickLogActions.includes("mpasi") ||
+              quickLogActions.includes("medicine")) && (
+              <div className="quick-activity-block">
+                <span className="today-section-label">
+                  {t("quickActivitiesTitle")}
+                </span>
+                <div className="quick-activity-grid">
+                  {quickLogActions.includes("sleep") && (
+                    <button
+                      className="quick-activity-tile"
+                      onClick={() => openSheet("sleep", null)}
+                      type="button"
+                    >
+                      <span
+                        className="quick-activity-icon is-sleep"
+                        aria-hidden="true"
+                      >
+                        <ActivityIcon kind="sleep" size={20} />
+                      </span>
+                      <span>{labels.sleep}</span>
+                    </button>
+                  )}
+                  {quickLogActions.includes("breastfeed") && (
+                    <button
+                      className="quick-activity-tile"
+                      onClick={() => openSheet("breastfeed", null)}
+                      type="button"
+                    >
+                      <span
+                        className="quick-activity-icon is-dbf"
+                        aria-hidden="true"
+                      >
+                        <ActivityIcon kind="breastfeed" size={20} />
+                      </span>
+                      <span>{labels.breastfeed}</span>
+                      {lastSideUsed && (
+                        <small className="quick-tile-hint">
+                          {t("nextSideShort", { side: t(nextSide) })}
+                        </small>
+                      )}
+                    </button>
+                  )}
+                  {quickLogActions.includes("bottle") && (
+                    <button
+                      className="quick-activity-tile"
+                      onClick={() => openSheet("bottle", null)}
+                      type="button"
+                    >
+                      <span
+                        className="quick-activity-icon is-bottle"
+                        aria-hidden="true"
+                      >
+                        <ActivityIcon kind="bottle" size={20} />
+                      </span>
+                      <span>{labels.bottle}</span>
+                    </button>
+                  )}
+                  {quickLogActions.includes("diaper") && (
+                    <button
+                      className="quick-activity-tile"
+                      onClick={() => openSheet("diaper", null)}
+                      type="button"
+                    >
+                      <span
+                        className="quick-activity-icon is-diaper"
+                        aria-hidden="true"
+                      >
+                        <ActivityIcon kind="diaper" size={20} />
+                      </span>
+                      <span>{labels.diaper}</span>
+                    </button>
+                  )}
+                  {quickLogActions.includes("pumping") && (
+                    <button
+                      className="quick-activity-tile"
+                      onClick={() => openSheet("pumping", null)}
+                      type="button"
+                    >
+                      <span
+                        className="quick-activity-icon is-pumping"
+                        aria-hidden="true"
+                      >
+                        <ActivityIcon kind="pumping" size={20} />
+                      </span>
+                      <span>{labels.pumping}</span>
+                    </button>
+                  )}
+                  {quickLogActions.includes("mpasi") && (
+                    <button
+                      className="quick-activity-tile"
+                      onClick={() => openSheet("mpasi", null)}
+                      type="button"
+                    >
+                      <span
+                        className="quick-activity-icon is-mpasi"
+                        aria-hidden="true"
+                      >
+                        <ActivityIcon kind="mpasi" size={20} />
+                      </span>
+                      <span>{labels.mpasi}</span>
+                    </button>
+                  )}
+                  {quickLogActions.includes("medicine") && (
+                    <button
+                      className="quick-activity-tile"
+                      onClick={() => openSheet("medicine", null)}
+                      type="button"
+                    >
+                      <span
+                        className="quick-activity-icon is-medicine"
+                        aria-hidden="true"
+                      >
+                        <ActivityIcon kind="medicine" size={20} />
+                      </span>
+                      <span>{labels.medicine}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+      {activeTab === "record" && children.length > 0 && (
+        <section
+          className="today-bento"
+          aria-label={t("todayAtAGlance")}
+        >
+          <span className="today-section-label">{t("todayAtAGlance")}</span>
+          <div className="today-bento-primary">
+            <article className="today-bento-card">
+              <div className="today-bento-head">
+                <span className="quick-activity-icon is-bottle" aria-hidden="true">
+                  <ActivityIcon kind="bottle" size={20} />
+                </span>
+                <div>
+                  <h3>
+                    {currentHealthSummary
+                      ? t("milkTargetTitle")
+                      : t("bottleTotal")}
+                  </h3>
+                  <small>
+                    {latestOf("bottle")
+                      ? `${t("lastEntry")}: ${formatTime(latestOf("bottle")!.startedAt)} · ${formatTimeAgo(latestOf("bottle")!.startedAt)}`
+                      : t("noEntries")}
+                  </small>
+                </div>
+              </div>
+              {currentHealthSummary ? (
+                currentHealthSummary.milkTarget.targetMl === null ? (
+                  <strong className="today-bento-metric">
+                    {t("feedingFrequency", {
+                      count: currentHealthSummary.milkTarget.feedingCountToday,
+                    })}
+                  </strong>
+                ) : (
+                  <>
+                    <strong className="today-bento-metric">
+                      {currentHealthSummary.milkTarget.consumedMlToday} /{" "}
+                      {currentHealthSummary.milkTarget.targetMl} ml
+                    </strong>
+                    <div
+                      aria-label={t("milkTargetTitle")}
+                      aria-valuemax={100}
+                      aria-valuemin={0}
+                      aria-valuenow={Math.min(
+                        100,
+                        Math.max(
+                          0,
+                          currentHealthSummary.milkTarget.progressPercent ?? 0,
+                        ),
+                      )}
+                      className={`health-progress ${
+                        (currentHealthSummary.milkTarget.progressPercent ?? 0) <
+                        50
+                          ? "neutral"
+                          : (currentHealthSummary.milkTarget.progressPercent ??
+                                0) < 100
+                            ? "amber"
+                            : "complete"
+                      }`}
+                      role="meter"
+                    >
+                      <span
+                        style={{
+                          width: `${Math.min(100, Math.max(0, currentHealthSummary.milkTarget.progressPercent ?? 0))}%`,
+                        }}
+                      />
+                    </div>
+                  </>
+                )
+              ) : (
+                <strong className="today-bento-metric">{bottleMl} ml</strong>
+              )}
+            </article>
+
+            <article className="today-bento-card">
+              <div className="today-bento-head">
+                <span className="quick-activity-icon is-sleep" aria-hidden="true">
+                  <ActivityIcon kind="sleep" size={20} />
+                </span>
+                <div>
+                  <h3>
+                    {currentHealthSummary ? t("wakeWindowTitle") : t("sleep")}
+                  </h3>
+                  <small>
+                    {latestSleep?.status === "running"
+                      ? t("timerRunning")
+                      : `${latestCompletedSleep?.endedAt ? `${t("awakeFor")} ${formatTimeAgo(latestCompletedSleep.endedAt)} · ` : ""}${t("sleep")}: ${formatElapsed(sleepTotal)}`}
+                  </small>
+                </div>
+              </div>
+              {currentHealthSummary ? (
+                <>
+                  {currentHealthSummary.wakeWindow.suggestedStart &&
+                  currentHealthSummary.wakeWindow.suggestedEnd ? (
+                    <strong className="today-bento-metric">
+                      {formatTime(
+                        currentHealthSummary.wakeWindow.suggestedStart,
+                      )}{" "}
+                      –{" "}
+                      {formatTime(currentHealthSummary.wakeWindow.suggestedEnd)}
+                    </strong>
+                  ) : (
+                    <strong className="today-bento-metric">
+                      {currentHealthSummary.wakeWindow.windowMinMinutes}–
+                      {currentHealthSummary.wakeWindow.windowMaxMinutes} min
+                    </strong>
+                  )}
+                  <span className="today-bento-sub">
+                    {t("wakeWindowRange", {
+                      min: currentHealthSummary.wakeWindow.windowMinMinutes,
+                      max: currentHealthSummary.wakeWindow.windowMaxMinutes,
+                    })}
+                  </span>
+                </>
+              ) : (
+                <strong className="today-bento-metric">
+                  {formatElapsed(sleepTotal)}
+                </strong>
+              )}
+            </article>
+          </div>
+
+          <div className="today-mini-stats">
+            <article className="today-mini-stat">
+              <span className="today-mini-label">
+                <ActivityIcon kind="breastfeed" size={14} /> DBF
+              </span>
+              <strong>
+                {latestBreastfeed ? breastfeedSummary(latestBreastfeed) : "—"}
+              </strong>
+              <small>
+                {latestBreastfeed
+                  ? `${formatTime(latestBreastfeed.startedAt)} · ${formatTimeAgo(latestBreastfeed.startedAt)}`
+                  : t("noEntries")}
+              </small>
+            </article>
+            <article className="today-mini-stat">
+              <span className="today-mini-label">
+                <ActivityIcon kind="diaper" size={14} /> {t("diaperKind")}
+              </span>
+              <strong>
+                {t("wet")}: {wetCount} · {t("pup")}: {pupCount}
+              </strong>
+              <small>
+                {latestPup
+                  ? `${t("lastPup")}: ${formatTime(latestPup.startedAt)} · ${formatTimeAgo(latestPup.startedAt)}`
+                  : t("noEntries")}
+              </small>
+            </article>
+            <article className="today-mini-stat">
+              <span className="today-mini-label">
+                <ActivityIcon kind="pumping" size={14} /> {t("pumping")}
+              </span>
+              <strong>{pumpTotal} ml</strong>
+              <small>
+                {dayEntries.filter((entry) => entry.type === "pumping").length}{" "}
+                {t("sessions")}
+              </small>
+            </article>
+            {nextMedicine && (
+              <article className="today-mini-stat">
+                <span className="today-mini-label">
+                  <ActivityIcon kind="medicine" size={14} /> {t("medicineName")}
+                </span>
+                <strong>{String(nextMedicine.details.name)}</strong>
+                <small>
+                  {t("nextDoseAt")}:{" "}
+                  {nextMedicineAt ? formatTime(nextMedicineAt) : "—"}
+                </small>
+              </article>
+            )}
+          </div>
+        </section>
+      )}
+
       <details
         className="journal-handover"
         hidden={activeTab !== "record" || children.length === 0}
@@ -1533,69 +2181,6 @@ export function Journal({
           <p className="portal-muted">{t("noEntries")}</p>
         )}
       </details>
-      <div
-        className="journal-status-grid"
-        hidden={activeTab !== "record" || children.length === 0}
-      >
-        <article>
-          <h3>{t("bottleTotal")}</h3>
-          <strong>{bottleMl} ml</strong>
-          <span>
-            {latestOf("bottle")
-              ? `${t("lastEntry")}: ${formatTime(latestOf("bottle")!.startedAt)}`
-              : t("noEntries")}
-          </span>
-        </article>
-        <article>
-          <h3>DBF</h3>
-          <strong>
-            {latestBreastfeed ? breastfeedSummary(latestBreastfeed) : "—"}
-          </strong>
-          <span>
-            {latestBreastfeed
-              ? `${t("lastEntry")}: ${formatTime(latestBreastfeed.startedAt)}`
-              : t("noEntries")}
-          </span>
-        </article>
-        <article>
-          <h3>{t("sleep")}</h3>
-          <strong>{formatElapsed(sleepTotal)}</strong>
-          <span>
-            {latestSleep?.status === "running"
-              ? t("timerRunning")
-              : `${dayEntries.filter((entry) => entry.type === "sleep").length} ${t("sessions")}`}
-          </span>
-        </article>
-        <article>
-          <h3>{t("diaperKind")}</h3>
-          <strong>
-            {t("wet")}: {wetCount} · {t("pup")}: {pupCount}
-          </strong>
-          <span>
-            {latestPup
-              ? `${t("lastPup")}: ${formatTime(latestPup.startedAt)}`
-              : t("noEntries")}
-          </span>
-        </article>
-        <article>
-          <h3>{t("pumping")}</h3>
-          <strong>{pumpTotal} ml</strong>
-          <span>
-            {dayEntries.filter((entry) => entry.type === "pumping").length}{" "}
-            {t("sessions")}
-          </span>
-        </article>
-        {nextMedicine && (
-          <article>
-            <h3>{t("medicineName")}</h3>
-            <strong>{String(nextMedicine.details.name)}</strong>
-            <span>
-              {t("nextDoseAt")}:{" "}
-              {nextMedicineAt ? formatTime(nextMedicineAt) : "—"}
-            </span>
-          </article>
-        )}
-      </div>
       {timezoneMismatch && (
         <p className="portal-muted" hidden={activeTab !== "record"}>
           {t("familyTimezoneHint")}: {familyTimezone}
@@ -1995,14 +2580,13 @@ export function Journal({
                         {Number(leftMinutes) > 0 &&
                           Number(rightMinutes) > 0 && (
                             <label>
-                              {t("lastSide")}
+                              {t("lastSideOptional")}
                               <select
                                 name="lastSide"
                                 value={lastSide}
                                 onChange={(event) =>
                                   setLastSide(event.target.value)
                                 }
-                                required
                               >
                                 <option value="">{t("chooseLastSide")}</option>
                                 <option value="left">{t("left")}</option>
@@ -2677,7 +3261,7 @@ export function Journal({
                   }}
                 >
                   <span className="journal-action-icon" aria-hidden="true">
-                    {actionIcons[type] ?? "✨"}
+                    <ActivityIcon kind={type} size={18} />
                   </span>
                   {labels[type]}
                 </button>
@@ -2706,9 +3290,7 @@ export function Journal({
                   type="button"
                 >
                   <span className="journal-entry-type" data-type={entry.type}>
-                    <span aria-hidden="true">
-                      {actionIcons[entry.type] ?? "✨"}
-                    </span>
+                    <ActivityIcon kind={entry.type} size={15} />
                     {labels[entry.type] ?? entry.type}
                   </span>
                   <span className="journal-entry-content">
@@ -2742,12 +3324,20 @@ export function Journal({
         visible={activeTab === "timeline"}
         selectedTypes={selectedTypes}
         onToggleType={(type) =>
-          setSelectedTypes((current) =>
-            current.includes(type)
-              ? current.filter((value) => value !== type)
-              : [...current, type],
-          )
+          setSelectedTypes((current) => {
+            if (current.length === types.length) return [type];
+            if (current.includes(type)) {
+              const next = current.filter((value) => value !== type);
+              return next.length === 0 ? [...types] : next;
+            }
+            return [...current, type];
+          })
         }
+        onSelectAllTypes={() => setSelectedTypes([...types])}
+        searchQuery={timelineSearch}
+        onSearchChange={setTimelineSearch}
+        dateFilter={timelineDate}
+        onDateFilterChange={setTimelineDate}
         newestFirst={newestFirst}
         onToggleOrder={() => setNewestFirst((value) => !value)}
         historyGroups={historyGroups}
@@ -2761,6 +3351,7 @@ export function Journal({
         formatDateTime={formatDateTime}
         onSelectEntry={setSelectedEntryId}
         onRestoreEntry={restoreEntry}
+        onPermanentDeleteEntry={permanentDeleteEntry}
       />
       <EntryDetailDialog
         dialogRef={detailDialogRef}

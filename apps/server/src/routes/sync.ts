@@ -6,6 +6,8 @@ import { z } from "zod";
 import type { createDatabase } from "../db/client.js";
 import {
   aiInsight,
+  careSchedule,
+  careScheduleCheck,
   child,
   childMilestone,
   childVaccine,
@@ -29,7 +31,9 @@ type SyncTable =
   | "child"
   | "family_member"
   | "family"
-  | "ai_insight";
+  | "ai_insight"
+  | "care_schedule"
+  | "care_schedule_check";
 type SyncRow = { id: string; rev: number };
 type SyncItem = {
   table: SyncTable;
@@ -128,6 +132,8 @@ export function createSyncRouter(db: Db) {
         members,
         families,
         insights,
+        schedules,
+        scheduleChecks,
       ] = await Promise.all([
         db
           .select()
@@ -205,6 +211,25 @@ export function createSyncRouter(db: Db) {
           .where(and(eq(aiInsight.familyId, familyId), changed(aiInsight.rev)))
           .orderBy(asc(aiInsight.rev))
           .limit(PageSize + 1),
+        db
+          .select()
+          .from(careSchedule)
+          .where(
+            and(eq(careSchedule.familyId, familyId), changed(careSchedule.rev)),
+          )
+          .orderBy(asc(careSchedule.rev))
+          .limit(PageSize + 1),
+        db
+          .select()
+          .from(careScheduleCheck)
+          .where(
+            and(
+              eq(careScheduleCheck.familyId, familyId),
+              changed(careScheduleCheck.rev),
+            ),
+          )
+          .orderBy(asc(careScheduleCheck.rev))
+          .limit(PageSize + 1),
       ]);
 
       const candidates = [
@@ -218,6 +243,8 @@ export function createSyncRouter(db: Db) {
         ...itemsFor("family_member", members),
         ...itemsFor("family", families),
         ...itemsFor("ai_insight", insights),
+        ...itemsFor("care_schedule", schedules),
+        ...itemsFor("care_schedule_check", scheduleChecks),
       ].sort(
         (left, right) =>
           left.rev - right.rev ||

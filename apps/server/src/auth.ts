@@ -299,6 +299,10 @@ export function createAuth(
     session: {
       expiresIn: 7 * 24 * 60 * 60,
       updateAge: 60 * 60,
+      cookieCache: {
+        enabled: true,
+        maxAge: 5 * 60,
+      },
     },
     rateLimit: {
       enabled: true,

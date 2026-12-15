@@ -17,6 +17,7 @@ export function ChildrenSection({
   onUpdateChild,
   onDeleteChild,
   onRestoreChild,
+  onPermanentDeleteChild,
   onReorderChild,
 }: {
   familyDetails: FamilyDetails;
@@ -38,6 +39,7 @@ export function ChildrenSection({
   ) => Promise<void>;
   onDeleteChild: (item: Child) => Promise<void>;
   onRestoreChild: (item: Child) => Promise<void>;
+  onPermanentDeleteChild: (item: Child) => Promise<void>;
   onReorderChild: (item: Child, offset: -1 | 1) => Promise<void>;
 }) {
   const { t } = useTranslation();
@@ -45,7 +47,12 @@ export function ChildrenSection({
   return (
     <div className="portal-section">
       <div className="portal-section-title">
-        <h3>{t("children")}</h3>
+        <div className="settings-section-head">
+          <span className="quick-activity-icon is-bottle" aria-hidden="true">
+            👶
+          </span>
+          <h3>{t("children")}</h3>
+        </div>
         {isParentRole(familyDetails.role) && (
           <button
             className="portal-inline-button"
@@ -358,8 +365,13 @@ export function ChildrenSection({
       )}
       {familyDetails.deletedChildren.length > 0 &&
         isParentRole(familyDetails.role) && (
-          <div className="portal-deleted-children">
-            <h4>{t("recentlyDeleted")}</h4>
+          <details className="portal-deleted-children settings-deleted-drawer">
+            <summary>
+              <strong>{t("recentlyDeleted")}</strong>
+              <span className="schedule-progress-pill">
+                {familyDetails.deletedChildren.length}
+              </span>
+            </summary>
             <ul className="portal-child-list">
               {familyDetails.deletedChildren.map((child) => (
                 <li key={child.id}>
@@ -367,18 +379,30 @@ export function ChildrenSection({
                     <strong>{child.name}</strong>
                     <span>{child.dateOfBirth}</span>
                   </div>
-                  <button
-                    className="portal-inline-button"
-                    disabled={busy}
-                    onClick={() => void runAction(() => onRestoreChild(child))}
-                    type="button"
-                  >
-                    {t("restoreChild")}
-                  </button>
+                  <div className="portal-child-actions">
+                    <button
+                      className="portal-inline-button"
+                      disabled={busy}
+                      onClick={() => void runAction(() => onRestoreChild(child))}
+                      type="button"
+                    >
+                      {t("restoreChild")}
+                    </button>
+                    <button
+                      className="portal-inline-button portal-danger-inline"
+                      disabled={busy}
+                      onClick={() =>
+                        void runAction(() => onPermanentDeleteChild(child))
+                      }
+                      type="button"
+                    >
+                      {t("deletePermanently")}
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>
-          </div>
+          </details>
         )}
     </div>
   );

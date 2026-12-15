@@ -998,7 +998,10 @@ export function createLogRouter(db: Db) {
             if (running && input.type === "breastfeed") {
               entryDetails = {
                 ...input.details,
-                segments: [{ side: input.details.lastSide, startedAt }],
+                lastSide: input.details.lastSide ?? "left",
+                segments: [
+                  { side: input.details.lastSide ?? "left", startedAt },
+                ],
               };
             }
             const row = {
@@ -1556,6 +1559,45 @@ export function createLogRouter(db: Db) {
       }),
     );
   }
+  router.delete(
+    "/logs/:id/permanent",
+    handler(async (req, res) => {
+      const userId = uid(res);
+      const id = param(req, "id");
+      if (!userId)
+        return void err(
+          res,
+          401,
+          "UNAUTHENTICATED",
+          "Authentication required.",
+        );
+      if (!UuidSchema.safeParse(id).success)
+        return void err(res, 404, "NOT_FOUND", "Log entry not found.");
+      const current = await db
+        .select()
+        .from(logEntry)
+        .where(and(eq(logEntry.id, id), isNotNull(logEntry.deletedAt)))
+        .get();
+      if (!current || !(await membership(db, current.familyId, userId)))
+        return void err(res, 404, "NOT_FOUND", "Log entry not found.");
+      const now = new Date().toISOString();
+      await db.transaction(async (tx) => {
+        await bump(tx, current.familyId);
+        await tx.delete(logEntry).where(eq(logEntry.id, id));
+        await tx.insert(auditLog).values({
+          id: createUuidV7(),
+          familyId: current.familyId,
+          actorUserId: userId,
+          entityType: "log_entry",
+          entityId: id,
+          action: "delete",
+          changes: JSON.stringify({ permanent: true }),
+          at: now,
+        });
+      });
+      res.status(204).end();
+    }),
+  );
   router.get(
     "/logs/:id/history",
     handler(async (req, res) => {

@@ -180,15 +180,13 @@ describe("Journal", () => {
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole("button", { name: /\+ More/ }));
-    await user.click(screen.getByRole("button", { name: /Diaper/ }));
+    await user.click(screen.getByRole("button", { name: /^Diaper$/ }));
     expect(screen.getByRole("option", { name: "Pale / white" })).toHaveValue(
       "pucat_putih",
     );
     expect(screen.queryByRole("option", { name: "pucat_putih" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
-    await user.click(screen.getByRole("button", { name: /\+ More/ }));
     await user.click(screen.getByRole("button", { name: /MPASI/ }));
     expect(screen.getByRole("option", { name: "Smooth puree" })).toHaveValue(
       "puree_halus",
@@ -285,10 +283,11 @@ describe("Journal", () => {
       screen.getByRole("button", { name: /120 ml · ASI/ }),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /\+ More/ }));
     expect(
-      screen.getByRole("heading", { name: "Log activity" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: /\+ More/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Pumping/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Medicine/ })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Medicine/ }));
     expect(
       screen.getByRole("heading", { name: "Medicine" }),

@@ -163,6 +163,11 @@ export const family = sqliteTable("family", {
   aiConsentBy: text("ai_consent_by"),
   aiConsentAt: text("ai_consent_at"),
   quickBottleMl: text("quick_bottle_ml").notNull().default("[60,90,120,150]"),
+  quickLogActions: text("quick_log_actions")
+    .notNull()
+    .default(
+      '["bottle_shortcuts","quick_wet","quick_pup","sleep","breastfeed","bottle","diaper","pumping","mpasi","medicine"]',
+    ),
   defaultChildId: text("default_child_id"),
   createdBy: text("created_by")
     .notNull()
@@ -751,6 +756,81 @@ export const childMilestone = sqliteTable(
   ],
 );
 
+export const careSchedule = sqliteTable(
+  "care_schedule",
+  {
+    id: text("id").primaryKey(),
+    familyId: text("family_id")
+      .notNull()
+      .references(() => family.id, { onDelete: "cascade" }),
+    childId: text("child_id").references(() => child.id, {
+      onDelete: "cascade",
+    }),
+    kind: text("kind", { enum: ["feeding", "pumping"] }).notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(false),
+    dailyCount: integer("daily_count").notNull().default(8),
+    intervalMinutes: integer("interval_minutes").notNull().default(180),
+    startTime: text("start_time").notNull().default("06:00"),
+    carryOverOvernight: integer("carry_over_overnight", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+    updatedBy: text("updated_by")
+      .notNull()
+      .references(() => user.id),
+    version: integer("version").notNull().default(1),
+    rev: integer("rev").notNull().default(1),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("care_schedule_feeding_child_unique")
+      .on(table.familyId, table.childId)
+      .where(sql`${table.kind} = 'feeding' AND ${table.childId} IS NOT NULL`),
+    uniqueIndex("care_schedule_pumping_family_unique")
+      .on(table.familyId)
+      .where(sql`${table.kind} = 'pumping' AND ${table.childId} IS NULL`),
+    index("care_schedule_family_rev_idx").on(table.familyId, table.rev),
+  ],
+);
+
+export const careScheduleCheck = sqliteTable(
+  "care_schedule_check",
+  {
+    id: text("id").primaryKey(),
+    familyId: text("family_id")
+      .notNull()
+      .references(() => family.id, { onDelete: "cascade" }),
+    childId: text("child_id").references(() => child.id, {
+      onDelete: "cascade",
+    }),
+    kind: text("kind", { enum: ["feeding", "pumping"] }).notNull(),
+    checkedAt: text("checked_at").notNull(),
+    note: text("note"),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+    updatedBy: text("updated_by")
+      .notNull()
+      .references(() => user.id),
+    version: integer("version").notNull().default(1),
+    rev: integer("rev").notNull().default(1),
+    deletedAt: text("deleted_at"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    index("care_schedule_check_family_rev_idx").on(table.familyId, table.rev),
+    index("care_schedule_check_family_kind_checked_idx").on(
+      table.familyId,
+      table.kind,
+      table.checkedAt,
+    ),
+  ],
+);
+
 export const schema = {
   ...familyAuthSchema,
   sessionRelations,
@@ -759,6 +839,8 @@ export const schema = {
   pushSubscription,
   reminderSetting,
   notificationLog,
+  careSchedule,
+  careScheduleCheck,
   aiInsight,
   aiUsage,
   child,

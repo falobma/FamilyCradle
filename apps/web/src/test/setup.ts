@@ -1,12 +1,14 @@
 import * as matchers from "@testing-library/jest-dom/matchers";
 import { cleanup } from "@testing-library/react";
 import { afterEach, expect, vi } from "vitest";
+import { clearOfflineCache } from "../lib/offlineCache";
 
 expect.extend(matchers);
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   vi.restoreAllMocks();
+  await clearOfflineCache();
 });
 
 if (typeof HTMLDialogElement !== "undefined") {

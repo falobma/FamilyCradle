@@ -1,3 +1,5 @@
+import type { QuickLogAction } from "@familycradle/shared";
+
 export type User = { id: string; name: string; email: string };
 
 export type FamilySummary = {
@@ -30,6 +32,7 @@ export type FamilyDetails = FamilySummary & {
   timezones: string[];
   pumpingSideMode: "combined" | "separate";
   quickBottleMl: number[];
+  quickLogActions?: QuickLogAction[];
   defaultChildId: string | null;
   version: number;
   members: Array<{
@@ -63,6 +66,31 @@ export type ReminderSetting = {
   quietEnd: string | null;
   ignoreQuietHours: boolean;
   hideDetails: boolean;
+};
+
+export type CareScheduleItem = {
+  id: string | null;
+  childId: string | null;
+  childName: string | null;
+  kind: "feeding" | "pumping";
+  enabled: boolean;
+  dailyCount: number;
+  intervalMinutes: number;
+  startTime: string;
+  carryOverOvernight: boolean;
+  version: number;
+};
+
+export type CareScheduleCheckItem = {
+  id: string;
+  familyId: string;
+  childId: string | null;
+  kind: "feeding" | "pumping";
+  checkedAt: string;
+  note: string | null;
+  createdBy: string;
+  createdByDisplayName?: string;
+  version: number;
 };
 
 export class ApiRequestError extends Error {

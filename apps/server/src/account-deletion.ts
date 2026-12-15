@@ -3,6 +3,8 @@ import type { createDatabase } from "./db/client.js";
 import {
   aiInsight,
   auditLog,
+  careSchedule,
+  careScheduleCheck,
   child,
   childMilestone,
   childVaccine,
@@ -227,6 +229,24 @@ export async function anonymizeAccountReferences(db: Database, userId: string) {
       })
       .where(
         sql`${childMilestone.createdBy} = ${userId} OR ${childMilestone.updatedBy} = ${userId}`,
+      );
+    await tx
+      .update(careSchedule)
+      .set({
+        createdBy: sql`CASE WHEN ${careSchedule.createdBy} = ${userId} THEN ${tombstoneId} ELSE ${careSchedule.createdBy} END`,
+        updatedBy: sql`CASE WHEN ${careSchedule.updatedBy} = ${userId} THEN ${tombstoneId} ELSE ${careSchedule.updatedBy} END`,
+      })
+      .where(
+        sql`${careSchedule.createdBy} = ${userId} OR ${careSchedule.updatedBy} = ${userId}`,
+      );
+    await tx
+      .update(careScheduleCheck)
+      .set({
+        createdBy: sql`CASE WHEN ${careScheduleCheck.createdBy} = ${userId} THEN ${tombstoneId} ELSE ${careScheduleCheck.createdBy} END`,
+        updatedBy: sql`CASE WHEN ${careScheduleCheck.updatedBy} = ${userId} THEN ${tombstoneId} ELSE ${careScheduleCheck.updatedBy} END`,
+      })
+      .where(
+        sql`${careScheduleCheck.createdBy} = ${userId} OR ${careScheduleCheck.updatedBy} = ${userId}`,
       );
   });
 }

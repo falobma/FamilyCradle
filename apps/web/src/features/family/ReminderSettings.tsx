@@ -3,6 +3,11 @@ import { useTranslation } from "react-i18next";
 import { apiRequest } from "./familyApi";
 import type { ReminderSetting } from "./familyApi";
 
+const VISIBLE_KINDS = new Set<ReminderSetting["kind"]>([
+  "feed_interval",
+  "pump_interval",
+]);
+
 export function ReminderSettings({ familyId }: { familyId: string }) {
   const { t } = useTranslation();
   const [settings, setSettings] = useState<ReminderSetting[]>([]);
@@ -10,6 +15,7 @@ export function ReminderSettings({ familyId }: { familyId: string }) {
   const [pushEnabled, setPushEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
   const tRef = useRef(t);
   useEffect(() => {
     tRef.current = t;
@@ -23,12 +29,15 @@ export function ReminderSettings({ familyId }: { familyId: string }) {
     }>(`/api/reminders?familyId=${encodeURIComponent(familyId)}`)
       .then((result) => {
         if (!active) return;
-        setSettings(result.settings);
+        const rows = Array.isArray(result.settings)
+          ? result.settings.filter((item) => VISIBLE_KINDS.has(item.kind))
+          : [];
+        setSettings(rows);
         setVapidKey(result.vapidPublicKey);
         setPushEnabled(result.pushEnabled);
       })
       .catch(() => {
-        if (active) setMessage(tRef.current("requestError"));
+        if (active) setErrorMessage(tRef.current("requestError"));
       });
     return () => {
       active = false;
@@ -38,6 +47,7 @@ export function ReminderSettings({ familyId }: { familyId: string }) {
   async function togglePush() {
     setBusy(true);
     setMessage("");
+    setErrorMessage("");
     try {
       if (
         !("serviceWorker" in navigator) ||
@@ -75,20 +85,70 @@ export function ReminderSettings({ familyId }: { familyId: string }) {
         setPushEnabled(true);
       }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : t("requestError"));
+      setErrorMessage(
+        error instanceof Error ? error.message : t("requestError"),
+      );
     } finally {
       setBusy(false);
     }
   }
 
+  function validateSettings(): string | null {
+    const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+    for (const item of settings) {
+      const label = `${item.childName} · ${labels[item.kind]}`;
+      if (
+        item.intervalHours === null ||
+        !Number.isInteger(item.intervalHours) ||
+        item.intervalHours < 1 ||
+        item.intervalHours > 12
+      ) {
+        return t("reminderInvalidInterval", { item: label });
+      }
+      if (
+        (item.quietStart && !item.quietEnd) ||
+        (!item.quietStart && item.quietEnd)
+      ) {
+        return t("reminderInvalidQuietPair", { item: label });
+      }
+      if (item.quietStart && !timePattern.test(item.quietStart)) {
+        return t("reminderInvalidQuietTime", { item: label });
+      }
+      if (item.quietEnd && !timePattern.test(item.quietEnd)) {
+        return t("reminderInvalidQuietTime", { item: label });
+      }
+    }
+    return null;
+  }
+
   async function save() {
-    setBusy(true);
     setMessage("");
+    setErrorMessage("");
+    const validationError = validateSettings();
+    if (validationError) {
+      setErrorMessage(validationError);
+      return;
+    }
+    setBusy(true);
     try {
-      await apiRequest("/api/reminders", "PUT", { familyId, settings });
+      await apiRequest("/api/reminders", "PUT", {
+        familyId,
+        settings: settings.map((item) => ({
+          childId: item.childId,
+          kind: item.kind,
+          enabled: item.enabled,
+          intervalHours: item.intervalHours,
+          quietStart: item.quietStart,
+          quietEnd: item.quietEnd,
+          ignoreQuietHours: item.ignoreQuietHours,
+          hideDetails: item.hideDetails,
+        })),
+      });
       setMessage(t("remindersSaved"));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : t("requestError"));
+      setErrorMessage(
+        error instanceof Error ? error.message : t("requestError"),
+      );
     } finally {
       setBusy(false);
     }
@@ -110,6 +170,7 @@ export function ReminderSettings({ familyId }: { familyId: string }) {
     <section className="portal-section" aria-labelledby="reminders-heading">
       <h4 id="reminders-heading">{t("remindersTitle")}</h4>
       <p>{t("remindersDesc")}</p>
+      <p className="portal-muted">{t("remindersScheduleSyncNote")}</p>
       {vapidKey && (
         <button
           className="portal-secondary"
@@ -142,20 +203,21 @@ export function ReminderSettings({ familyId }: { familyId: string }) {
             />{" "}
             {t("reminderEnabled")}
           </label>
-          {(item.kind === "feed_interval" || item.kind === "pump_interval") && (
-            <label>
-              {t("reminderIntervalHours")}{" "}
-              <input
-                type="number"
-                min={1}
-                max={12}
-                value={item.intervalHours ?? 3}
-                onChange={(e) =>
-                  update(index, { intervalHours: Number(e.target.value) })
-                }
-              />
-            </label>
-          )}
+          <label>
+            {t("reminderIntervalHours")}{" "}
+            <input
+              type="number"
+              min={1}
+              max={12}
+              value={item.intervalHours ?? ""}
+              onChange={(e) =>
+                update(index, {
+                  intervalHours:
+                    e.target.value === "" ? null : Number(e.target.value),
+                })
+              }
+            />
+          </label>
           <label>
             {t("quietHoursStart")}{" "}
             <input
@@ -176,18 +238,6 @@ export function ReminderSettings({ familyId }: { familyId: string }) {
               }
             />
           </label>
-          {item.kind === "medicine" && (
-            <label>
-              <input
-                type="checkbox"
-                checked={item.ignoreQuietHours}
-                onChange={(e) =>
-                  update(index, { ignoreQuietHours: e.target.checked })
-                }
-              />{" "}
-              {t("ignoreQuietHours")}
-            </label>
-          )}
           <label>
             <input
               type="checkbox"
@@ -198,7 +248,16 @@ export function ReminderSettings({ familyId }: { familyId: string }) {
           </label>
         </div>
       ))}
-      {message && <p role="status">{message}</p>}
+      {errorMessage && (
+        <p className="portal-message portal-error" role="alert">
+          {errorMessage}
+        </p>
+      )}
+      {message && (
+        <p className="portal-message portal-notice" role="status">
+          {message}
+        </p>
+      )}
       <button
         className="portal-primary"
         disabled={busy || settings.length === 0}

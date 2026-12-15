@@ -1,0 +1,174 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18n from "../../lib/i18n";
+import { ScheduleChecklist } from "./ScheduleChecklist";
+import type {
+  CareScheduleCheckItem,
+  CareScheduleItem,
+} from "../family/familyApi";
+import type { Entry } from "./journalHelpers";
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+describe("ScheduleChecklist", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+  });
+
+  it("renders separate feeding and pumping checklists and cascades remaining times after checking actual time", async () => {
+    const schedules: CareScheduleItem[] = [
+      {
+        id: "sched-feed",
+        childId: "child-1",
+        childName: "Kala",
+        kind: "feeding",
+        enabled: true,
+        dailyCount: 4,
+        intervalMinutes: 180,
+        startTime: "06:00",
+        carryOverOvernight: false,
+        version: 1,
+      },
+      {
+        id: "sched-pump",
+        childId: null,
+        childName: null,
+        kind: "pumping",
+        enabled: true,
+        dailyCount: 3,
+        intervalMinutes: 150,
+        startTime: "07:00",
+        carryOverOvernight: false,
+        version: 1,
+      },
+    ];
+
+    const checks: CareScheduleCheckItem[] = [];
+    const entries: Entry[] = [
+      {
+        id: "pump-1",
+        type: "pumping",
+        childId: null,
+        startedAt: "2026-06-15T00:15:00.000Z", // 07:15 Asia/Jakarta
+        endedAt: "2026-06-15T00:30:00.000Z",
+        status: "completed",
+        amountMl: 110,
+        details: { sideMode: "combined" },
+        note: null,
+        createdBy: "u1",
+        updatedBy: "u1",
+        version: 1,
+        durationSec: 900,
+      },
+    ];
+
+    const posted: Array<{ url: string; body: unknown }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const body =
+        typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+      posted.push({ url, body });
+      return jsonResponse({ item: { id: "chk-1", version: 1 } }, 201);
+    });
+
+    const onChanged = vi.fn().mockResolvedValue(undefined);
+    const serverNow = Date.parse("2026-06-15T02:00:00.000Z"); // 09:00 Asia/Jakarta
+
+    const { rerender } = render(
+      <ScheduleChecklist
+        familyId="fam-1"
+        selectedChild={{
+          id: "child-1",
+          name: "Kala",
+          dateOfBirth: "2026-01-01",
+          sex: "female",
+        }}
+        selectedDate="2026-06-15"
+        familyTimezone="Asia/Jakarta"
+        serverNow={serverNow}
+        entries={entries}
+        schedules={schedules}
+        checks={checks}
+        quickBottleMl={[60, 90, 120]}
+        pumpingSideMode="combined"
+        busy={false}
+        onChanged={onChanged}
+        onSelectEntry={vi.fn()}
+      />,
+    );
+
+    // Pumping log at 07:15 automatically checked slot #1 and cascaded #2 -> 09:45 (compact view shows next only)
+    expect(screen.getByText("Mom's pumping schedule")).toBeInTheDocument();
+    expect(screen.getByText("09:45")).toBeInTheDocument();
+    expect(screen.queryByText("12:15")).not.toBeInTheDocument();
+
+    // Feeding starts at 06:00 (compact view shows next slot #1)
+    expect(screen.getByText("Feeding schedule · Kala")).toBeInTheDocument();
+    expect(screen.getByText("06:00")).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByText("06:00").closest("button")!);
+
+    const timeField = screen.getByLabelText("Actual time");
+    await user.clear(timeField);
+    await user.type(timeField, "06:25");
+    await user.click(screen.getByRole("button", { name: "Mark done" }));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(posted[0]?.url).toBe("/api/families/fam-1/schedule-checks");
+    expect(posted[0]?.body).toMatchObject({
+      childId: "child-1",
+      kind: "feeding",
+      checkedAt: "2026-06-14T23:25:00.000Z", // 06:25 Asia/Jakarta
+    });
+
+    // Simulate refreshed check -> compact view shows next cascaded slot 09:25; expanding reveals all slots
+    rerender(
+      <ScheduleChecklist
+        familyId="fam-1"
+        selectedChild={{
+          id: "child-1",
+          name: "Kala",
+          dateOfBirth: "2026-01-01",
+          sex: "female",
+        }}
+        selectedDate="2026-06-15"
+        familyTimezone="Asia/Jakarta"
+        serverNow={serverNow}
+        entries={entries}
+        schedules={schedules}
+        checks={[
+          {
+            id: "chk-1",
+            familyId: "fam-1",
+            childId: "child-1",
+            kind: "feeding",
+            checkedAt: "2026-06-14T23:25:00.000Z",
+            note: null,
+            createdBy: "u1",
+            version: 1,
+          },
+        ]}
+        quickBottleMl={[60, 90, 120]}
+        pumpingSideMode="combined"
+        busy={false}
+        onChanged={onChanged}
+        onSelectEntry={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("09:25")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: /View full schedule \(1\/4\)/ }),
+    );
+    expect(screen.getByText("06:25")).toBeInTheDocument();
+    expect(screen.getByText("12:25")).toBeInTheDocument();
+    expect(screen.getByText("15:25")).toBeInTheDocument();
+  });
+});
