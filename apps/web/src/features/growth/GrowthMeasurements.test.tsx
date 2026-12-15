@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearHealthCache } from "../../lib/healthApi";
 import i18n from "../../lib/i18n";
 import { GrowthMeasurements } from "./GrowthMeasurements";
 
@@ -24,6 +25,7 @@ const childFixture = {
 
 describe("GrowthMeasurements", () => {
   beforeEach(async () => {
+    clearHealthCache();
     await i18n.changeLanguage("en");
   });
 

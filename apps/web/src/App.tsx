@@ -15,14 +15,14 @@ import { MoonIcon } from "./components/ui/icons/moon";
 import { SettingsIcon } from "./components/ui/icons/settings";
 import { SparklesIcon } from "./components/ui/icons/sparkles";
 import { SunIcon } from "./components/ui/icons/sun";
-import { UsersIcon } from "./components/ui/icons/users";
-import { BlurFade } from "./components/ui/blur-fade";
-import { DotPattern } from "./components/ui/dot-pattern";
-import { MagicCard } from "./components/ui/magic-card";
-import { ShinyButton } from "./components/ui/shiny-button";
 import { FamilyPortal } from "./features/family/FamilyPortal";
 import { PrivacyPage, TermsPage } from "./features/legal/LegalPages";
 import { clearOfflineCache, loadSessionSnapshot } from "./lib/offlineCache";
+import {
+  prefetchAiInsights,
+  prefetchHealth,
+  prefetchJournal,
+} from "./lib/prefetch";
 
 const languages = [
   { code: "id", label: "ID" },
@@ -332,147 +332,6 @@ function App() {
 
   const portalView = routeToPortalView(location.pathname);
 
-  const landingContent = (
-    <>
-      <section className="hero" id="home">
-        <div className="hero-copy">
-          <BlurFade delay={0.04}>
-            <p className="eyebrow">
-              <span className="eyebrow-line" />
-              {t("eyebrow")}
-            </p>
-            <h1>{t("headline")}</h1>
-          </BlurFade>
-          <BlurFade delay={0.12}>
-            <p className="hero-description">{t("intro")}</p>
-          </BlurFade>
-          <BlurFade delay={0.18}>
-            <div className="hero-actions">
-              <ShinyButton
-                className="landing-cta-button"
-                onClick={() => void navigate("/account")}
-              >
-                {t("openJournal")}
-              </ShinyButton>
-              <a className="text-link" href="#how-it-helps">
-                {t("learnMore")}
-                <span aria-hidden="true">↗</span>
-              </a>
-            </div>
-            <p className="coming-note">{t("coming")}</p>
-          </BlurFade>
-        </div>
-
-        <BlurFade delay={0.14}>
-          <div
-            className="illustration"
-            aria-label={t("illustrationAlt")}
-            role="img"
-          >
-            <DotPattern
-              className="landing-dot-pattern"
-              width={20}
-              height={20}
-              cr={1.2}
-            />
-            <div className="illustration-sun" />
-            <div className="cradle">
-              <div className="cradle-canopy" />
-              <div className="cradle-mattress">
-                <span className="cradle-pillow" />
-                <span className="cradle-blanket" />
-              </div>
-              <div className="cradle-rail">
-                <span />
-                <span />
-                <span />
-              </div>
-              <div className="cradle-leg cradle-leg-left" />
-              <div className="cradle-leg cradle-leg-right" />
-            </div>
-            <span className="illustration-caption">
-              {t("illustrationCaption")}
-            </span>
-          </div>
-        </BlurFade>
-      </section>
-
-      <section className="help-section" id="how-it-helps">
-        <div className="section-heading">
-          <p className="eyebrow">{t("sectionEyebrow")}</p>
-          <h2>{t("sectionTitle")}</h2>
-          <p>{t("sectionIntro")}</p>
-        </div>
-
-        <div className="feature-grid">
-          <BlurFade inView delay={0.04}>
-            <MagicCard
-              className="feature-card-magic"
-              gradientColor="rgb(155 139 209 / 14%)"
-              gradientFrom="#9b8bd1"
-              gradientTo="#ee9f45"
-              gradientOpacity={0.55}
-            >
-              <article className="feature-card">
-                <span
-                  className="feature-icon feature-icon-milk"
-                  aria-hidden="true"
-                >
-                  <svg viewBox="0 0 32 32" fill="none">
-                    <path d="M12 5h8v4l3 4v13H9V13l3-4V5Z" />
-                    <path d="M12 9h8M9 15h14M16 19v5m-2.5-2.5h5" />
-                  </svg>
-                </span>
-                <h3>{t("featureMilkTitle")}</h3>
-                <p>{t("featureMilkBody")}</p>
-              </article>
-            </MagicCard>
-          </BlurFade>
-          <BlurFade inView delay={0.12}>
-            <MagicCard
-              className="feature-card-magic"
-              gradientColor="rgb(155 139 209 / 14%)"
-              gradientFrom="#9b8bd1"
-              gradientTo="#ee9f45"
-              gradientOpacity={0.55}
-            >
-              <article className="feature-card">
-                <span
-                  className="feature-icon feature-icon-sleep"
-                  aria-hidden="true"
-                >
-                  <MoonIcon size={24} />
-                </span>
-                <h3>{t("featureSleepTitle")}</h3>
-                <p>{t("featureSleepBody")}</p>
-              </article>
-            </MagicCard>
-          </BlurFade>
-          <BlurFade inView delay={0.2}>
-            <MagicCard
-              className="feature-card-magic"
-              gradientColor="rgb(155 139 209 / 14%)"
-              gradientFrom="#9b8bd1"
-              gradientTo="#ee9f45"
-              gradientOpacity={0.55}
-            >
-              <article className="feature-card">
-                <span
-                  className="feature-icon feature-icon-family"
-                  aria-hidden="true"
-                >
-                  <UsersIcon size={24} />
-                </span>
-                <h3>{t("featureFamilyTitle")}</h3>
-                <p>{t("featureFamilyBody")}</p>
-              </article>
-            </MagicCard>
-          </BlurFade>
-        </div>
-      </section>
-    </>
-  );
-
   const portalElement = (
     <FamilyPortal
       view={portalView}
@@ -487,7 +346,9 @@ function App() {
   );
 
   return (
-    <div className={`page-shell${signedIn ? " has-bottom-nav" : ""}`}>
+    <div
+      className={`page-shell${signedIn ? " has-bottom-nav" : ""}${signedIn && (location.pathname === "/today" || location.pathname === "/timeline") ? " is-journal-page" : ""}`}
+    >
       {dimScreen && <div className="dim-screen-overlay" aria-hidden="true" />}
       <header className="topbar">
         <Link
@@ -507,6 +368,9 @@ function App() {
               <Link
                 className="today-nav-button desktop-nav-item"
                 to="/today"
+                onPointerEnter={prefetchJournal}
+                onTouchStart={prefetchJournal}
+                onFocus={prefetchJournal}
                 aria-current={
                   location.pathname === "/today" ? "page" : undefined
                 }
@@ -516,6 +380,9 @@ function App() {
               <Link
                 className="today-nav-button desktop-nav-item"
                 to="/timeline"
+                onPointerEnter={prefetchJournal}
+                onTouchStart={prefetchJournal}
+                onFocus={prefetchJournal}
                 aria-current={
                   location.pathname === "/timeline" ? "page" : undefined
                 }
@@ -525,6 +392,9 @@ function App() {
               <Link
                 className="today-nav-button desktop-nav-item"
                 to="/health"
+                onPointerEnter={prefetchHealth}
+                onTouchStart={prefetchHealth}
+                onFocus={prefetchHealth}
                 aria-current={
                   location.pathname === "/health" ||
                   location.pathname === "/insights"
@@ -623,15 +493,17 @@ function App() {
               )}
             </div>
           </details>
-          {!signedIn && (
-            <button
-              className="portal-open-button"
-              onClick={() => void navigate("/account")}
-              type="button"
-            >
-              {t("openJournal")}
-            </button>
-          )}
+          {!signedIn &&
+            (location.pathname === "/privacy" ||
+              location.pathname === "/terms") && (
+              <button
+                className="portal-open-button"
+                onClick={() => void navigate("/account")}
+                type="button"
+              >
+                {t("openJournal")}
+              </button>
+            )}
         </nav>
       </header>
 
@@ -670,7 +542,7 @@ function App() {
         )}
 
         <Routes>
-          <Route path="/" element={landingContent} />
+          <Route path="/" element={portalElement} />
           <Route path="/account" element={portalElement} />
           <Route path="/today" element={portalElement} />
           <Route path="/timeline" element={portalElement} />
@@ -730,6 +602,9 @@ function App() {
           <Link
             to="/today"
             className="bottom-nav-item"
+            onPointerEnter={prefetchJournal}
+            onTouchStart={prefetchJournal}
+            onFocus={prefetchJournal}
             aria-current={location.pathname === "/today" ? "page" : undefined}
           >
             <HomeIcon size={22} aria-hidden="true" />
@@ -738,6 +613,9 @@ function App() {
           <Link
             to="/timeline"
             className="bottom-nav-item"
+            onPointerEnter={prefetchJournal}
+            onTouchStart={prefetchJournal}
+            onFocus={prefetchJournal}
             aria-current={
               location.pathname === "/timeline" ? "page" : undefined
             }
@@ -764,6 +642,9 @@ function App() {
           <Link
             to="/health"
             className="bottom-nav-item"
+            onPointerEnter={prefetchHealth}
+            onTouchStart={prefetchHealth}
+            onFocus={prefetchHealth}
             aria-current={location.pathname === "/health" ? "page" : undefined}
           >
             <PulseActivityIcon size={22} aria-hidden="true" />
@@ -772,6 +653,18 @@ function App() {
           <Link
             to="/insights"
             className="bottom-nav-item"
+            onPointerEnter={() => {
+              prefetchHealth();
+              prefetchAiInsights();
+            }}
+            onTouchStart={() => {
+              prefetchHealth();
+              prefetchAiInsights();
+            }}
+            onFocus={() => {
+              prefetchHealth();
+              prefetchAiInsights();
+            }}
             aria-current={
               location.pathname === "/insights" ? "page" : undefined
             }

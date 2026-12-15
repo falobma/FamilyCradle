@@ -828,3 +828,58 @@
   background: linear-gradient(135deg, #f4fbf6, #eaf6ee);
   border-color: #b7dfc4;
 }
+
+@keyframes health-skeleton-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+.health-skeleton {
+  margin-top: 0.75rem;
+}
+
+.health-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 0.85rem;
+}
+
+.health-skeleton-card {
+  display: grid;
+  gap: 0.65rem;
+  padding: 1.1rem;
+  border: 1px solid rgb(110 76 52 / 10%);
+  border-radius: var(--radius-card);
+  background: rgb(255 255 255 / 72%);
+}
+
+.health-skeleton-line {
+  height: 14px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--color-cocoa-100) 25%,
+    var(--color-cocoa-200) 50%,
+    var(--color-cocoa-100) 75%
+  );
+  background-size: 200% 100%;
+  animation: health-skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+.health-skeleton-line.is-short {
+  width: 42%;
+  height: 12px;
+}
+
+.health-skeleton-line.is-medium {
+  width: 68%;
+}
+
+.health-skeleton-line.is-wide {
+  width: 92%;
+  height: 20px;
+}

@@ -1,7 +1,12 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { healthApi as api } from "../../lib/healthApi";
+import { getCachedHealth, healthApi as api } from "../../lib/healthApi";
+import {
+  prefetchAiInsights,
+  prefetchGrowthTrends,
+  scheduleIdle,
+} from "../../lib/prefetch";
 import { GrowthMeasurements } from "./GrowthMeasurements";
 
 const AiInsights = lazy(() =>
@@ -139,6 +144,21 @@ async function fetchHealthData(childId: string): Promise<HealthData> {
   return { summary, growth, vaccines };
 }
 
+function readCachedHealthData(childId: string): HealthData | null {
+  if (!childId) return null;
+  const summary = getCachedHealth<Summary>(
+    `/api/children/${childId}/health-summary`,
+  );
+  const growth = getCachedHealth<HealthData["growth"]>(
+    `/api/children/${childId}/growth`,
+  );
+  const vaccines = getCachedHealth<HealthData["vaccines"]>(
+    `/api/children/${childId}/vaccines`,
+  );
+  if (!summary || !growth || !vaccines) return null;
+  return { summary, growth, vaccines };
+}
+
 export function HealthRecords({
   children,
   role,
@@ -163,8 +183,12 @@ export function HealthRecords({
     setPrevInitialTab(initialTab);
     setActiveTab(initialTab);
   }
-  const [data, setData] = useState<HealthData | null>(null);
-  const [loading, setLoading] = useState(children.length > 0);
+  const [data, setData] = useState<HealthData | null>(() =>
+    readCachedHealthData(selectedChildId),
+  );
+  const [loading, setLoading] = useState(
+    () => children.length > 0 && !readCachedHealthData(selectedChildId),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -239,10 +263,14 @@ export function HealthRecords({
   if (!selectedChildExists) {
     const nextChildId = children[0]?.id ?? "";
     if (selectedChildId !== nextChildId) {
+      const cached = readCachedHealthData(nextChildId);
       setSelectedChildId(nextChildId);
-      setLoading(Boolean(nextChildId));
+      setData(cached);
+      setLoading(Boolean(nextChildId) && !cached);
     }
   }
+
+  useEffect(() => scheduleIdle(() => prefetchGrowthTrends(), 800), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -569,9 +597,12 @@ export function HealthRecords({
           <select
             value={selectedChildId}
             onChange={(event) => {
-              setLoading(true);
+              const nextId = event.currentTarget.value;
+              const cached = readCachedHealthData(nextId);
+              setData(cached);
+              setLoading(!cached);
               setError("");
-              setSelectedChildId(event.currentTarget.value);
+              setSelectedChildId(nextId);
             }}
           >
             {children.map((child) => (
@@ -583,18 +614,29 @@ export function HealthRecords({
         </label>
       </div>
       <div className="health-tabs" role="tablist" aria-label={t("healthTitle")}>
-        {healthTabs.map((tab) => (
-          <button
-            key={tab}
-            aria-selected={activeTab === tab}
-            className="portal-secondary"
-            onClick={() => setActiveTab(tab)}
-            role="tab"
-            type="button"
-          >
-            {t(`healthTab_${tab}`)}
-          </button>
-        ))}
+        {healthTabs.map((tab) => {
+          const prefetchTab =
+            tab === "growth"
+              ? prefetchGrowthTrends
+              : tab === "insights"
+                ? prefetchAiInsights
+                : undefined;
+          return (
+            <button
+              key={tab}
+              aria-selected={activeTab === tab}
+              className="portal-secondary"
+              onClick={() => setActiveTab(tab)}
+              onPointerEnter={prefetchTab}
+              onTouchStart={prefetchTab}
+              onFocus={prefetchTab}
+              role="tab"
+              type="button"
+            >
+              {t(`healthTab_${tab}`)}
+            </button>
+          );
+        })}
       </div>
       {error && (
         <p className="portal-message portal-error" role="alert">
@@ -625,10 +667,22 @@ export function HealthRecords({
         </Suspense>
       ) : (
         <>
-          {loading && (
-            <p className="portal-loading" role="status">
-              {t("loading")}
-            </p>
+          {loading && !data && (
+            <div className="health-skeleton" role="status" aria-busy="true">
+              <span className="sr-only">{t("loading")}</span>
+              <div className="health-skeleton-grid">
+                <div className="health-skeleton-card">
+                  <div className="health-skeleton-line is-short" />
+                  <div className="health-skeleton-line is-wide" />
+                  <div className="health-skeleton-line is-medium" />
+                </div>
+                <div className="health-skeleton-card">
+                  <div className="health-skeleton-line is-short" />
+                  <div className="health-skeleton-line is-wide" />
+                  <div className="health-skeleton-line is-medium" />
+                </div>
+              </div>
+            </div>
           )}
           {data && (
             <>

@@ -79,7 +79,7 @@
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.75rem 0.85rem;
-  border: 1px solid rgb(134 114 202 / 18%);
+  border: 1px solid rgb(140 99 67 / 18%);
   border-radius: 0.95rem;
   background: rgb(255 255 255 / 72%);
   color: var(--color-cocoa-900);
@@ -95,8 +95,8 @@
 .schedule-next-hero:hover {
   transform: translateY(-1px);
   background: #ffffff;
-  border-color: rgb(134 114 202 / 36%);
-  box-shadow: 0 6px 14px rgb(76 60 120 / 10%);
+  border-color: rgb(140 99 67 / 34%);
+  box-shadow: 0 6px 14px rgb(86 67 52 / 10%);
 }
 .schedule-next-hero:hover .schedule-check-cta {
   transform: scale(1.03);
@@ -142,7 +142,7 @@
   flex: 0 0 auto;
   padding: 0.5rem 0.9rem;
   border-radius: 999px;
-  background: #674ea7;
+  background: #8c6343;
   color: white;
   font-size: 0.86rem;
   font-weight: 800;
@@ -402,7 +402,7 @@
 }
 .today-mini-stat:nth-child(1) {
   background: rgb(255 255 255 / 80%);
-  border-color: rgb(134 114 202 / 28%);
+  border-color: rgb(140 99 67 / 28%);
 }
 .today-mini-stat:nth-child(2) {
   background: rgb(255 255 255 / 80%);
@@ -457,4 +457,208 @@
   border: 1px dashed var(--color-cocoa-200);
   border-radius: 1rem;
   text-align: center;
+}
+
+/* Today: one emphasized next action, with quieter supporting information. */
+.is-journal-page .journal-record,
+.is-journal-page .journal-timeline {
+  margin-top: 0;
+  padding-top: 0.25rem;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.journal-record .journal-heading h2,
+.journal-timeline .journal-heading h2 {
+  font-family: var(--font-display);
+  font-size: clamp(1.7rem, 5vw, 2.15rem);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+}
+.journal-heading-child {
+  margin: 0.3rem 0 0;
+  color: var(--color-cocoa-700);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+.journal-record .journal-day-picker {
+  gap: 0;
+  flex-wrap: wrap;
+  max-width: 100%;
+  border: 1px solid var(--color-cocoa-200);
+  border-radius: 0.9rem;
+  background: var(--color-cocoa-50);
+}
+.journal-record .journal-day-button,
+.journal-record .journal-day-picker input {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.journal-record .journal-day-picker input {
+  width: 9.5rem;
+}
+.journal-record .journal-today-jump {
+  margin-left: 0.25rem;
+}
+.schedule-checklist-grid {
+  grid-template-columns: 1fr;
+  gap: 0.65rem;
+}
+.schedule-card,
+.schedule-card-feeding,
+.schedule-card-pumping {
+  gap: 0.6rem;
+  padding: 1.1rem 1.2rem;
+  border: 1px solid var(--color-cocoa-200);
+  border-radius: 1.1rem;
+  background: var(--color-cocoa-50);
+  box-shadow: none;
+}
+.schedule-card.is-priority {
+  box-shadow: 0 10px 24px rgb(79 54 38 / 6%);
+}
+.schedule-card-feeding,
+.schedule-card-feeding.is-priority {
+  background: #fffaf3;
+  border-color: #e8d6c3;
+  border-left: 4px solid #c99467;
+}
+.schedule-card-pumping,
+.schedule-card-pumping.is-priority {
+  background: #eff6f2;
+  border-color: #c9ded3;
+  border-left: 4px solid #729b88;
+}
+.schedule-card:hover,
+.schedule-card.is-overdue {
+  box-shadow: none;
+}
+.schedule-card.is-priority:hover {
+  box-shadow: 0 10px 24px rgb(79 54 38 / 8%);
+}
+.schedule-icon-badge.is-feeding {
+  background: #f8eadb;
+}
+.schedule-icon-badge.is-pumping {
+  background: #dcece3;
+}
+.schedule-card-header h3 {
+  font-weight: 800;
+}
+.schedule-progress-pill {
+  background: rgb(255 255 255 / 70%);
+  color: var(--color-cocoa-700);
+}
+.schedule-gear-button {
+  width: 44px;
+  height: 44px;
+  border-color: transparent;
+  background: transparent;
+}
+.schedule-next-hero,
+.schedule-next-hero.is-overdue {
+  padding: 0.25rem 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.schedule-next-hero:hover {
+  transform: none;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.schedule-next-hero-clock {
+  font-size: 1.8rem;
+}
+.schedule-status-pill.is-next,
+.schedule-status-pill.is-overdue {
+  padding: 0;
+  background: transparent;
+  color: var(--color-cocoa-700);
+}
+.schedule-status-pill.is-overdue {
+  color: #935019;
+}
+.schedule-check-cta,
+.schedule-check-cta.is-overdue {
+  background: var(--color-cocoa-800);
+  color: #fffdf9;
+}
+.schedule-card:not(.is-priority) .schedule-check-cta {
+  background: transparent;
+  color: var(--color-cocoa-800);
+  box-shadow: inset 0 0 0 1px var(--color-cocoa-300);
+}
+.schedule-expand-button {
+  min-height: 36px;
+  text-decoration: none;
+}
+.today-quick-panel {
+  gap: 1rem;
+  margin: 1.5rem 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.quick-instant-block,
+.quick-activity-block {
+  gap: 0.7rem;
+}
+.quick-instant-pill,
+.quick-instant-pill.is-milk,
+.quick-instant-pill.is-diaper,
+.quick-activity-tile {
+  min-height: 44px;
+  border-color: var(--color-cocoa-200);
+  background: var(--color-cocoa-50);
+  color: var(--color-cocoa-900);
+}
+.quick-instant-pill {
+  border-radius: 0.8rem;
+}
+.quick-instant-pill svg {
+  color: var(--color-cocoa-600);
+}
+.today-bento {
+  gap: 0.75rem;
+  margin: 1.5rem 0;
+}
+.today-bento-primary {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.65rem;
+}
+.today-bento-card,
+.today-bento-card:nth-child(1),
+.today-bento-card:nth-child(2),
+.today-mini-stat,
+.today-mini-stat:nth-child(n) {
+  border: 1px solid var(--color-cocoa-200);
+  border-radius: 1rem;
+  background: var(--color-cocoa-50);
+  box-shadow: none;
+}
+.today-bento-card:hover,
+.today-mini-stat:hover {
+  border-color: var(--color-cocoa-400);
+  box-shadow: 0 6px 16px rgb(79 54 38 / 6%);
+}
+.today-bento-head h3 {
+  font-weight: 800;
+}
+.today-bento-metric {
+  margin-top: 0.2rem;
+  font-size: 1.55rem;
+}
+.today-mini-stats {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+@media (max-width: 430px) {
+  .journal-record .journal-day-picker input {
+    width: 8.5rem;
+  }
 }

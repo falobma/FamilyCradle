@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { clearHealthCache } from "../../lib/healthApi";
 import i18n from "../../lib/i18n";
 import { HealthRecords } from "./HealthRecords";
 
@@ -144,6 +145,7 @@ function mockHealthEndpoints(
 
 describe("HealthRecords", () => {
   beforeEach(async () => {
+    clearHealthCache();
     await i18n.changeLanguage("en");
   });
 

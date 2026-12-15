@@ -37,7 +37,7 @@ export function TodayQuickLogPanel({
         quickLogActions.includes("quick_pup")) && (
         <div className="quick-instant-block">
           <span className="today-section-label">
-            <span aria-hidden="true">⚡</span> {t("quickInstantTitle")}
+            {t("quickInstantTitle")}
           </span>
           <div className="quick-instant-row">
             {quickLogActions.includes("bottle_shortcuts") &&

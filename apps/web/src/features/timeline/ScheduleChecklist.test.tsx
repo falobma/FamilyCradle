@@ -21,6 +21,63 @@ describe("ScheduleChecklist", () => {
     await i18n.changeLanguage("en");
   });
 
+  it("prioritizes the earliest unfinished schedule for today", () => {
+    const schedules: CareScheduleItem[] = [
+      {
+        id: "feed",
+        childId: "child-1",
+        childName: "Kala",
+        kind: "feeding",
+        enabled: true,
+        dailyCount: 2,
+        intervalMinutes: 180,
+        startTime: "10:00",
+        carryOverOvernight: false,
+        version: 1,
+      },
+      {
+        id: "pump",
+        childId: null,
+        childName: null,
+        kind: "pumping",
+        enabled: true,
+        dailyCount: 2,
+        intervalMinutes: 180,
+        startTime: "09:30",
+        carryOverOvernight: false,
+        version: 1,
+      },
+    ];
+    const { container } = render(
+      <ScheduleChecklist
+        familyId="fam-1"
+        selectedChild={{
+          id: "child-1",
+          name: "Kala",
+          dateOfBirth: "2026-01-01",
+          sex: "female",
+        }}
+        selectedDate="2026-06-15"
+        familyTimezone="Asia/Jakarta"
+        serverNow={Date.parse("2026-06-15T02:00:00.000Z")}
+        entries={[]}
+        schedules={schedules}
+        checks={[]}
+        quickBottleMl={[60]}
+        pumpingSideMode="combined"
+        busy={false}
+        onChanged={vi.fn()}
+        onSelectEntry={vi.fn()}
+      />,
+    );
+
+    const cards = container.querySelectorAll(".schedule-card");
+    expect(cards[0]).toHaveAccessibleName("Mom's pumping schedule");
+    expect(cards[0]).toHaveClass("is-priority");
+    expect(cards[1]).toHaveAccessibleName("Feeding schedule · Kala");
+    expect(cards[1]).not.toHaveClass("is-priority");
+  });
+
   it("renders separate feeding and pumping checklists and cascades remaining times after checking actual time", async () => {
     const schedules: CareScheduleItem[] = [
       {

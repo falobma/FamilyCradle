@@ -32,16 +32,16 @@ export function JournalHeader({
   return (
     <div className="journal-heading">
       <div>
-        <p className="portal-kicker">
-          {t(activeTab === "record" ? "today" : "timelineNav")}
-        </p>
-        <h2>
-          {activeTab === "record"
-            ? selectedChild
-              ? selectedChild.name
-              : t("today")
-            : t("timeline")}
-        </h2>
+        {activeTab === "record" ? (
+          <>
+            <h2>{t("today")}</h2>
+            {selectedChild && (
+              <p className="journal-heading-child">{selectedChild.name}</p>
+            )}
+          </>
+        ) : (
+          <h2>{t("timeline")}</h2>
+        )}
         {(syncOffline || pendingCount > 0) && (
           <p className="journal-sync-pill" role="status">
             {pendingCount > 0

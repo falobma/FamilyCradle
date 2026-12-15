@@ -1023,7 +1023,7 @@ export function Journal({
 
   return (
     <section
-      className="journal"
+      className={`journal ${activeTab === "record" ? "journal-record" : "journal-timeline"}`}
       aria-label={t(activeTab === "timeline" ? "timeline" : "newRecord")}
     >
       <JournalHeader
@@ -1107,6 +1107,7 @@ export function Journal({
 
       <TodayGlanceSummary
         visible={activeTab === "record" && children.length > 0}
+        serverNow={serverNow}
         childrenList={children}
         labels={labels}
         dayEntries={dayEntries}

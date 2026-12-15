@@ -38,6 +38,11 @@ import {
   saveSessionSnapshot,
 } from "../../lib/offlineCache";
 import {
+  prefetchHealth,
+  prefetchJournal,
+  scheduleIdle,
+} from "../../lib/prefetch";
+import {
   ApiRequestError,
   apiRequest,
   buildOptionalChildFields,
@@ -151,6 +156,14 @@ export function FamilyPortal({
   };
   const [runningTimers, setRunningTimers] = useState<Entry[]>([]);
   const [timerServerOffsetMs, setTimerServerOffsetMs] = useState(0);
+
+  useEffect(() => {
+    if (phase !== "family" || !familyDetails) return;
+    return scheduleIdle(() => {
+      prefetchHealth();
+      prefetchJournal();
+    }, 1500);
+  }, [phase, familyDetails]);
   const [dateBounds] = useState(() => {
     const now = new Date();
     const earliest = new Date(now);

@@ -2,7 +2,11 @@ import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { CreateGrowthTargetSchema } from "@familycradle/shared";
-import { healthApi, HealthRequestError } from "../../lib/healthApi";
+import {
+  getCachedHealth,
+  healthApi,
+  HealthRequestError,
+} from "../../lib/healthApi";
 import { encodeGrowthPhoto } from "../../lib/growth-photo";
 import type { GrowthTarget } from "../../lib/growth-trends";
 import {
@@ -65,8 +69,11 @@ function ChildGrowthMeasurements({
   useEffect(() => {
     tRef.current = t;
   }, [t]);
-  const [data, setData] = useState<GrowthData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const path = `/api/children/${child.id}/growth`;
+  const [data, setData] = useState<GrowthData | null>(() =>
+    getCachedHealth<GrowthData>(path),
+  );
+  const [loading, setLoading] = useState(() => !getCachedHealth<GrowthData>(path));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -96,7 +103,6 @@ function ChildGrowthMeasurements({
   }
   const measurementDialogRef = useRef<HTMLDialogElement>(null);
   const measurementDialogTitleId = useId();
-  const path = `/api/children/${child.id}/growth`;
 
   useEffect(() => {
     const dialog = photoDialogRef.current;
@@ -587,11 +593,30 @@ function ChildGrowthMeasurements({
           {notice}
         </p>
       )}
-      {loading && <p role="status">{t("loading")}</p>}
+      {loading && !data && (
+        <div className="health-skeleton" role="status" aria-busy="true">
+          <span className="sr-only">{t("loading")}</span>
+          <div className="health-skeleton-card">
+            <div className="health-skeleton-line is-short" />
+            <div className="health-skeleton-line is-wide" />
+            <div className="health-skeleton-line is-medium" />
+          </div>
+        </div>
+      )}
       {data && (
         <>
           {showTrends && (
-            <Suspense fallback={<p role="status">{t("loading")}</p>}>
+            <Suspense
+              fallback={
+                <div className="health-skeleton" role="status" aria-busy="true">
+                  <span className="sr-only">{t("loading")}</span>
+                  <div className="health-skeleton-card">
+                    <div className="health-skeleton-line is-short" />
+                    <div className="health-skeleton-line is-wide" />
+                  </div>
+                </div>
+              }
+            >
               <GrowthTrends
                 birthDate={child.dateOfBirth}
                 sex={child.sex}

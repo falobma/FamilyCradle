@@ -248,6 +248,7 @@ export function ScheduleChecklist({
     kind: "feeding" | "pumping",
     config: CareScheduleItem,
     plan: NonNullable<typeof feedingPlan>,
+    priority: boolean,
   ) => {
     const title =
       kind === "feeding"
@@ -324,7 +325,7 @@ export function ScheduleChecklist({
 
     return (
       <article
-        className={`schedule-card schedule-card-${kind}${statusPill ? ` is-${statusPill.tone}` : ""}`}
+        className={`schedule-card schedule-card-${kind}${priority ? " is-priority" : ""}${statusPill ? ` is-${statusPill.tone}` : ""}`}
         key={kind}
         aria-label={title}
       >
@@ -336,7 +337,7 @@ export function ScheduleChecklist({
             >
               <ActivityIcon
                 kind={kind === "feeding" ? "bottle" : "pumping"}
-                size={20}
+                size={kind === "pumping" ? 25 : 21}
               />
             </span>
             <div>
@@ -407,11 +408,8 @@ export function ScheduleChecklist({
                 </span>
               )}
             </div>
-            <span
-              className={`schedule-check-cta is-${plan.nextSlot.status}`}
-              aria-hidden="true"
-            >
-              ✓ {t("scheduleCheckAction")}
+            <span className={`schedule-check-cta is-${plan.nextSlot.status}`}>
+              {t("scheduleCheckAction")} <span aria-hidden="true">→</span>
             </span>
           </button>
         ) : !isExpanded && plan.isComplete ? (
@@ -482,18 +480,48 @@ export function ScheduleChecklist({
     );
   };
 
+  const cards = [
+    ...(feedingSchedule && feedingPlan
+      ? [
+          {
+            kind: "feeding" as const,
+            config: feedingSchedule,
+            plan: feedingPlan,
+          },
+        ]
+      : []),
+    ...(pumpingSchedule && pumpingPlan
+      ? [
+          {
+            kind: "pumping" as const,
+            config: pumpingSchedule,
+            plan: pumpingPlan,
+          },
+        ]
+      : []),
+  ];
+  if (isViewingToday) {
+    cards.sort(
+      (a, b) =>
+        (a.plan.nextSlot?.timeMs ?? Infinity) -
+        (b.plan.nextSlot?.timeMs ?? Infinity),
+    );
+  }
+
   return (
     <section
       className="schedule-checklist-section"
       aria-label={t("schedulesTitle")}
     >
       <div className="schedule-checklist-grid">
-        {feedingSchedule &&
-          feedingPlan &&
-          renderCard("feeding", feedingSchedule, feedingPlan)}
-        {pumpingSchedule &&
-          pumpingPlan &&
-          renderCard("pumping", pumpingSchedule, pumpingPlan)}
+        {cards.map(({ kind, config, plan }, index) =>
+          renderCard(
+            kind,
+            config,
+            plan,
+            isViewingToday && index === 0 && !!plan.nextSlot,
+          ),
+        )}
       </div>
 
       <ScheduleCheckModal

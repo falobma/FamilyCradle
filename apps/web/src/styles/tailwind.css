@@ -38,10 +38,30 @@
   --status-warning-bg: #fef3c7;
   --status-warning-text: #92400e;
   --status-warning-border: #f59e0b;
-  --surface-glass-light: rgb(248 247 252 / 86%);
-  --surface-glass-dark: rgb(30 24 34 / 82%);
+  --surface-glass-light: rgb(251 247 242 / 88%);
+  --surface-glass-dark: rgb(30 24 20 / 86%);
   --font-display: "Fredoka", ui-rounded, system-ui, sans-serif;
   --font-sans: "Nunito", system-ui, sans-serif;
   --radius-card: 1.25rem;
   --radius-pill: 9999px;
+  --animate-marquee: marquee var(--duration, 30s) infinite linear;
+  --animate-marquee-vertical: marquee-vertical var(--duration, 30s) infinite linear;
+}
+
+@keyframes marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(calc(-100% - var(--gap)));
+  }
+}
+
+@keyframes marquee-vertical {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(calc(-100% - var(--gap)));
+  }
 }

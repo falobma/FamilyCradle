@@ -7,15 +7,11 @@ import type { Child, Entry } from "./journalHelpers";
 import type { TodayHealthSummary } from "./journalFormatting";
 
 type GlanceCategory =
-  | "bottle"
-  | "sleep"
-  | "breastfeed"
-  | "diaper"
-  | "pumping"
-  | "medicine";
+  "bottle" | "sleep" | "breastfeed" | "diaper" | "pumping" | "medicine";
 
 export function TodayGlanceSummary({
   visible,
+  serverNow,
   childrenList,
   labels,
   dayEntries,
@@ -41,6 +37,7 @@ export function TodayGlanceSummary({
   onSelectEntry,
 }: {
   visible: boolean;
+  serverNow: number;
   childrenList: Child[];
   labels: Record<string, string>;
   dayEntries: Entry[];
@@ -69,7 +66,14 @@ export function TodayGlanceSummary({
   const [activeCategory, setActiveCategory] = useState<GlanceCategory | null>(
     null,
   );
+  const [renderedCategory, setRenderedCategory] =
+    useState<GlanceCategory | null>(null);
   const historyDialogRef = useRef<HTMLDialogElement>(null);
+
+  const openCategory = (category: GlanceCategory) => {
+    setRenderedCategory(category);
+    setActiveCategory(category);
+  };
 
   useEffect(() => {
     const dialog = historyDialogRef.current;
@@ -78,9 +82,11 @@ export function TodayGlanceSummary({
     else if (!activeCategory && dialog.open) dialog.close();
   }, [activeCategory]);
 
-  const categoryEntries = activeCategory
+  const displayedCategory = activeCategory ?? renderedCategory;
+
+  const categoryEntries = displayedCategory
     ? [...dayEntries]
-        .filter((entry) => entry.type === activeCategory)
+        .filter((entry) => entry.type === displayedCategory)
         .sort(
           (a, b) =>
             new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime(),
@@ -117,7 +123,7 @@ export function TodayGlanceSummary({
           <div className="today-bento-primary">
             <button
               className="today-bento-card"
-              onClick={() => setActiveCategory("bottle")}
+              onClick={() => openCategory("bottle")}
               type="button"
             >
               <div className="today-bento-head">
@@ -193,7 +199,7 @@ export function TodayGlanceSummary({
 
             <button
               className="today-bento-card"
-              onClick={() => setActiveCategory("sleep")}
+              onClick={() => openCategory("sleep")}
               type="button"
             >
               <div className="today-bento-head">
@@ -235,6 +241,22 @@ export function TodayGlanceSummary({
                     </strong>
                   )}
                   <span className="today-bento-sub">
+                    {latestSleep?.status !== "running" &&
+                      currentHealthSummary.wakeWindow.suggestedStart &&
+                      currentHealthSummary.wakeWindow.suggestedEnd &&
+                      `${t(
+                        serverNow <
+                          Date.parse(
+                            currentHealthSummary.wakeWindow.suggestedStart,
+                          )
+                          ? "wakeWindowUpcoming"
+                          : serverNow <=
+                              Date.parse(
+                                currentHealthSummary.wakeWindow.suggestedEnd,
+                              )
+                            ? "wakeWindowNow"
+                            : "wakeWindowPast",
+                      )} · `}
                     {t("wakeWindowRange", {
                       min: currentHealthSummary.wakeWindow.windowMinMinutes,
                       max: currentHealthSummary.wakeWindow.windowMaxMinutes,
@@ -252,7 +274,7 @@ export function TodayGlanceSummary({
           <div className="today-mini-stats">
             <button
               className="today-mini-stat"
-              onClick={() => setActiveCategory("breastfeed")}
+              onClick={() => openCategory("breastfeed")}
               type="button"
             >
               <span className="today-mini-label">
@@ -275,7 +297,7 @@ export function TodayGlanceSummary({
             </button>
             <button
               className="today-mini-stat"
-              onClick={() => setActiveCategory("diaper")}
+              onClick={() => openCategory("diaper")}
               type="button"
             >
               <span className="today-mini-label">
@@ -297,7 +319,7 @@ export function TodayGlanceSummary({
             </button>
             <button
               className="today-mini-stat"
-              onClick={() => setActiveCategory("pumping")}
+              onClick={() => openCategory("pumping")}
               type="button"
             >
               <span className="today-mini-label">
@@ -316,7 +338,7 @@ export function TodayGlanceSummary({
             {nextMedicine && (
               <button
                 className="today-mini-stat"
-                onClick={() => setActiveCategory("medicine")}
+                onClick={() => openCategory("medicine")}
                 type="button"
               >
                 <span className="today-mini-label">
@@ -343,21 +365,29 @@ export function TodayGlanceSummary({
         aria-labelledby="glance-history-dialog-title"
         className="journal-detail-dialog glance-history-dialog"
         onClose={() => setActiveCategory(null)}
+        onTransitionEnd={(event) => {
+          if (
+            event.target === event.currentTarget &&
+            !event.currentTarget.open
+          ) {
+            setRenderedCategory(null);
+          }
+        }}
         onClick={(event) => {
           if (event.target === event.currentTarget) setActiveCategory(null);
         }}
         ref={historyDialogRef}
       >
-        {activeCategory && (
+        {displayedCategory && (
           <div className="journal-detail">
             <header className="journal-detail-header">
               <div>
                 <p className="portal-kicker">
-                  <ActivityIcon kind={activeCategory} size={15} />{" "}
+                  <ActivityIcon kind={displayedCategory} size={15} />{" "}
                   {t("todayAtAGlance")}
                 </p>
                 <h2 id="glance-history-dialog-title">
-                  {getCategoryTitle(activeCategory)}
+                  {getCategoryTitle(displayedCategory)}
                 </h2>
                 <p>
                   {categoryEntries.length} {t("sessions")}

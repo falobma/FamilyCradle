@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import { BorderBeam } from "../../components/ui/border-beam";
 import { EyeIcon } from "../../components/ui/icons/eye";
 import { EyeOffIcon } from "../../components/ui/icons/eye-off";
 
@@ -90,6 +91,21 @@ export function SignedOutAuthCard({
 
   return (
     <div className="portal-card auth-card">
+      <BorderBeam
+        size={200}
+        duration={12}
+        colorFrom="#d4a5a5"
+        colorTo="#8fbfb0"
+        borderWidth={1.5}
+      />
+      <div className="auth-card-brand">
+        <span className="auth-card-logo" aria-hidden="true">
+          <img src="/icons/familycradle.png" alt="" />
+        </span>
+        <p className="eyebrow auth-card-eyebrow">{t("eyebrow")}</p>
+        <h1 className="auth-card-title">FamilyCradle</h1>
+        <p className="auth-card-subtitle">{t("intro")}</p>
+      </div>
       {resetRequestOpen ? (
         <>
           <h2>{t("forgotPassword")}</h2>
