@@ -1,15 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
+  analyzeGrowthSeries,
   compareTarget,
   growthChartData,
   growthChartDomain,
   growthSeries,
   growthYDomain,
   measurementAge,
+  percentileFromZ,
   targetRanges,
   withNormalBand,
+  zScoreAtPoint,
 } from "./growth-trends";
-import { indonesianReference } from "./indonesian-growth-reference";
+import {
+  indonesianReference,
+  weightForLengthReference,
+} from "./indonesian-growth-reference";
 
 describe("growthSeries", () => {
   it("starts at the first user measurement and extends 60 days after the latest", () => {
@@ -254,5 +260,113 @@ describe("growthSeries", () => {
 
     expect(growthYDomain([], "kg")).toEqual([0, 10]);
     expect(growthYDomain([], "cm")).toEqual([0, 80]);
+  });
+
+  it("builds head circumference series in cm and loads WHO HCFA reference points", () => {
+    const result = growthSeries(
+      "2026-01-01",
+      { weightG: 3200, lengthMm: 500, headCircMm: 345 },
+      [
+        {
+          id: "h1",
+          measuredAt: "2026-02-01",
+          createdAt: "1",
+          weightG: 4100,
+          lengthMm: 540,
+          headCircMm: 372,
+        },
+        {
+          id: "h2",
+          measuredAt: "2026-03-01",
+          createdAt: "1",
+          weightG: 4900,
+          lengthMm: 580,
+          headCircMm: null,
+        },
+      ],
+    );
+    expect(result.head.map(({ id, value }) => [id, value])).toEqual([
+      ["birth", 34.5],
+      ["h1", 37.2],
+    ]);
+
+    const boysRef = indonesianReference("male", "2026-01-01", "head");
+    const girlsRef = indonesianReference("female", "2026-01-01", "head");
+    expect(boysRef.length).toBeGreaterThan(60);
+    expect(girlsRef.length).toBeGreaterThan(60);
+    expect(boysRef[0]?.values).toEqual([31.9, 34.5, 37]);
+    expect(girlsRef[0]?.values).toEqual([31.5, 33.9, 36.2]);
+  });
+
+  it("computes interpolated z-scores, percentiles, and growth velocity", () => {
+    expect(Math.round(percentileFromZ(0))).toBe(50);
+    expect(Math.round(percentileFromZ(1.96))).toBe(98);
+    expect(Math.round(percentileFromZ(-1.96))).toBe(2);
+
+    const ref = indonesianReference("female", "2026-01-01", "weight");
+    const points = [
+      {
+        id: "birth",
+        date: "2026-01-01",
+        time: Date.UTC(2026, 0, 1),
+        value: 3.2322,
+      },
+      {
+        id: "m1",
+        date: "2026-01-31",
+        time: Date.UTC(2026, 0, 31),
+        value: 4.1322,
+      },
+    ];
+    const z0 = zScoreAtPoint(3.2322, Date.UTC(2026, 0, 1), ref);
+    expect(z0).not.toBeNull();
+    expect(Math.abs(z0!)).toBeLessThan(0.02);
+
+    const analyzed = analyzeGrowthSeries(points, ref);
+    expect(analyzed).toHaveLength(2);
+    expect(Math.round(analyzed[0]!.percentile!)).toBe(50);
+    expect(analyzed[1]!.daysSincePrev).toBe(30);
+    expect(Math.round(analyzed[1]!.velocityPerDay! * 1000)).toBe(30);
+    expect(analyzed[1]!.percentileShift).not.toBeNull();
+  });
+
+  it("computes BMI and Weight-for-Length series and loads WHO WFL/WFH & BFA references", () => {
+    const result = growthSeries(
+      "2026-01-01",
+      { weightG: 3200, lengthMm: 500, headCircMm: 345 },
+      [
+        {
+          id: "m1",
+          measuredAt: "2026-02-01",
+          createdAt: "1",
+          weightG: 4500,
+          lengthMm: 550,
+        },
+        {
+          id: "m2",
+          measuredAt: "2026-03-01",
+          createdAt: "1",
+          weightG: 5000,
+          lengthMm: null,
+        },
+      ],
+    );
+    expect(result.bmi.map(({ id, value }) => [id, value])).toEqual([
+      ["birth", 12.8],
+      ["m1", 14.88],
+    ]);
+    expect(result.weightForLength).toHaveLength(2);
+    expect(result.weightForLength[0]?.lengthCm).toBe(50);
+    expect(result.weightForLength[0]?.weightKg).toBe(3.2);
+
+    const wflBoys = weightForLengthReference("male", "recumbent_length");
+    const wfhGirls = weightForLengthReference("female", "standing_height");
+    const bfaBoys = indonesianReference("male", "2026-01-01", "bmi");
+    expect(wflBoys).toHaveLength(131);
+    expect(wfhGirls).toHaveLength(111);
+    expect(bfaBoys.length).toBeGreaterThan(60);
+    expect(wflBoys[0]?.lengthCm).toBe(45);
+    expect(wfhGirls[0]?.lengthCm).toBe(65);
+    expect(bfaBoys[0]?.values).toEqual([11.1, 13.4, 16.3]);
   });
 });

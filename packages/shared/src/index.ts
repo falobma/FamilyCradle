@@ -13,6 +13,24 @@ export {
   lhfaReferenceMetadata,
 } from "./lhfa-reference.ts";
 export type { LhfaReferenceRow } from "./lhfa-reference.ts";
+export {
+  hcfaReferenceFemale,
+  hcfaReferenceMale,
+  hcfaReferenceMetadata,
+} from "./hcfa-reference.ts";
+export type { HcfaReferenceRow } from "./hcfa-reference.ts";
+export {
+  wflhReferenceFemale,
+  wflhReferenceMale,
+  wflhReferenceMetadata,
+} from "./wflh-reference.ts";
+export type { WflhReferenceRow } from "./wflh-reference.ts";
+export {
+  bfaReferenceFemale,
+  bfaReferenceMale,
+  bfaReferenceMetadata,
+} from "./bfa-reference.ts";
+export type { BfaReferenceRow } from "./bfa-reference.ts";
 
 export const LanguageSchema = z.enum(["id", "en", "mixed"]);
 export type Language = z.infer<typeof LanguageSchema>;
@@ -28,7 +46,22 @@ export const LogEntryTypeSchema = z.enum([
   "mpasi",
   "pumping",
   "medicine",
+  "symptom",
 ]);
+
+export const SYMPTOM_KINDS = [
+  "fever",
+  "cough",
+  "runny_nose",
+  "congestion",
+  "vomiting",
+  "diarrhea",
+  "rash",
+  "fussy",
+  "ear_pain",
+  "poor_appetite",
+] as const;
+export type SymptomKind = (typeof SYMPTOM_KINDS)[number];
 export type LogEntryType = z.infer<typeof LogEntryTypeSchema>;
 export const UuidSchema = z.uuid();
 
@@ -229,21 +262,26 @@ export const LogEntryDetailsSchemas = {
     reason: z.string().trim().max(100).optional(),
     nextDoseInHours: z.number().int().min(1).max(48).optional(),
     temperatureC: z.number().min(34).max(43).optional(),
-    symptoms: z
-      .array(
-        z.enum([
-          "fever",
-          "cough",
-          "runny_nose",
-          "vomiting",
-          "diarrhea",
-          "rash",
-          "fussy",
-        ]),
-      )
-      .max(7)
-      .optional(),
+    symptoms: z.array(z.enum(SYMPTOM_KINDS)).max(10).optional(),
   }),
+  symptom: z
+    .strictObject({
+      temperatureC: z.number().min(34).max(43).optional(),
+      measurementSite: z
+        .enum(["forehead", "ear", "armpit", "rectal", "oral"])
+        .optional(),
+      symptoms: z.array(z.enum(SYMPTOM_KINDS)).max(10).default([]),
+      severity: z.enum(["mild", "moderate", "severe"]).optional(),
+    })
+    .superRefine((value, context) => {
+      if (value.temperatureC === undefined && value.symptoms.length === 0) {
+        context.addIssue({
+          code: "custom",
+          path: ["temperatureC"],
+          message: "Enter a temperature or select at least one symptom.",
+        });
+      }
+    }),
 };
 export const LogDetailsSchema = z.union([
   LogEntryDetailsSchemas.bottle,
@@ -253,6 +291,7 @@ export const LogDetailsSchema = z.union([
   LogEntryDetailsSchemas.mpasi,
   LogEntryDetailsSchemas.pumping,
   LogEntryDetailsSchemas.medicine,
+  LogEntryDetailsSchemas.symptom,
 ]);
 export const CreateLogEntrySchema = z.discriminatedUnion("type", [
   z.strictObject({
@@ -336,6 +375,17 @@ export const CreateLogEntrySchema = z.discriminatedUnion("type", [
     batchId: UuidSchema.optional(),
     source: z.enum(["manual", "quick"]).optional(),
   }),
+  z.strictObject({
+    id: UuidSchema,
+    childId: UuidSchema,
+    childIds: z.array(UuidSchema).min(1).max(10).optional(),
+    type: z.literal("symptom"),
+    startedAt: IsoDateTimeSchema,
+    details: LogEntryDetailsSchemas.symptom,
+    note: NoteSchema,
+    batchId: UuidSchema.optional(),
+    source: z.enum(["manual", "quick"]).optional(),
+  }),
 ]);
 export const UpdateLogEntrySchema = z.strictObject({
   version: z.number().int().min(1),
@@ -385,6 +435,7 @@ export const QUICK_LOG_ACTIONS = [
   "pumping",
   "mpasi",
   "medicine",
+  "symptom",
 ] as const;
 export const QuickLogActionSchema = z.enum(QUICK_LOG_ACTIONS);
 export type QuickLogAction = z.infer<typeof QuickLogActionSchema>;

@@ -250,10 +250,14 @@ export function ScheduleChecklist({
     plan: NonNullable<typeof feedingPlan>,
     priority: boolean,
   ) => {
-    const title =
+    const baseTitle =
       kind === "feeding"
-        ? `${t("feedingScheduleTitle")}${selectedChild ? ` · ${selectedChild.name}` : ""}`
+        ? t("feedingScheduleTitle")
         : t("pumpingScheduleTitle");
+    const title =
+      kind === "feeding" && selectedChild
+        ? `${baseTitle} · ${selectedChild.name}`
+        : baseTitle;
     const isExpanded = expandedCards[kind];
     const renderSlotRow = (slot: ScheduleSlot) => {
       const clock = formatClockInTz(slot.timeMs, familyTimezone);
@@ -337,41 +341,46 @@ export function ScheduleChecklist({
             >
               <ActivityIcon
                 kind={kind === "feeding" ? "bottle" : "pumping"}
-                size={kind === "pumping" ? 25 : 21}
+                size={kind === "pumping" ? 20 : 17}
               />
             </span>
-            <div>
-              <h3>{title}</h3>
-              <p className="schedule-card-meta">
-                {t("scheduleRuleSummary", {
-                  count: config.dailyCount,
-                  hours: formatIntervalHours(config.intervalMinutes),
-                })}
-                {plan.anchoredFromOvernight
-                  ? ` · ${t("scheduleFromOvernight")}`
-                  : ""}
-              </p>
-            </div>
+            <h3 className="schedule-card-title">
+              <span>{baseTitle}</span>
+              {kind === "feeding" && selectedChild && (
+                <span className="schedule-card-child">
+                  {selectedChild.name}
+                </span>
+              )}
+            </h3>
           </div>
           <div className="schedule-card-badges">
-            <span className="schedule-progress-pill">
-              {Math.min(plan.completedCount, plan.targetCount)}/
-              {plan.targetCount}
-              {plan.extraEvents.length > 0
-                ? ` (+${plan.extraEvents.length})`
-                : ""}
-            </span>
-            {onOpenSettings && (
-              <button
-                className="schedule-gear-button"
-                type="button"
-                aria-label={t("configureSchedules")}
-                title={t("configureSchedules")}
-                onClick={onOpenSettings}
-              >
-                <ActivityIcon kind="settings" size={16} />
-              </button>
-            )}
+            <button
+              type="button"
+              className={`schedule-progress-toggle${isExpanded ? " is-expanded" : ""}`}
+              aria-expanded={isExpanded}
+              aria-label={
+                isExpanded
+                  ? t("scheduleHideAll")
+                  : t("scheduleShowAll", {
+                      done: Math.min(plan.completedCount, plan.targetCount),
+                      total: plan.targetCount,
+                    })
+              }
+              onClick={() =>
+                setExpandedCards((prev) => ({ ...prev, [kind]: !prev[kind] }))
+              }
+            >
+              <span>
+                {Math.min(plan.completedCount, plan.targetCount)}/
+                {plan.targetCount}
+                {plan.extraEvents.length > 0
+                  ? ` (+${plan.extraEvents.length})`
+                  : ""}
+              </span>
+              <span className="schedule-expand-chevron" aria-hidden="true">
+                {isExpanded ? "▴" : "▾"}
+              </span>
+            </button>
           </div>
         </div>
 
@@ -404,6 +413,9 @@ export function ScheduleChecklist({
               </div>
               {statusPill && (
                 <span className={`schedule-status-pill is-${statusPill.tone}`}>
+                  <span className="schedule-status-dot" aria-hidden="true">
+                    ·
+                  </span>
                   {statusPill.text}
                 </span>
               )}
@@ -419,7 +431,16 @@ export function ScheduleChecklist({
         ) : null}
 
         {isExpanded && (
-          <>
+          <div className="schedule-expanded-body">
+            <p className="schedule-card-meta">
+              {t("scheduleRuleSummary", {
+                count: config.dailyCount,
+                hours: formatIntervalHours(config.intervalMinutes),
+              })}
+              {plan.anchoredFromOvernight
+                ? ` · ${t("scheduleFromOvernight")}`
+                : ""}
+            </p>
             {statusPill && (
               <div className={`schedule-status-banner is-${statusPill.tone}`}>
                 {statusPill.text}
@@ -458,24 +479,8 @@ export function ScheduleChecklist({
                 </div>
               </div>
             )}
-          </>
+          </div>
         )}
-
-        <button
-          type="button"
-          className="schedule-expand-button"
-          aria-expanded={isExpanded}
-          onClick={() =>
-            setExpandedCards((prev) => ({ ...prev, [kind]: !prev[kind] }))
-          }
-        >
-          {isExpanded
-            ? `${t("scheduleHideAll")} ▴`
-            : `${t("scheduleShowAll", {
-                done: Math.min(plan.completedCount, plan.targetCount),
-                total: plan.targetCount,
-              })} ▾`}
-        </button>
       </article>
     );
   };
@@ -513,6 +518,22 @@ export function ScheduleChecklist({
       className="schedule-checklist-section"
       aria-label={t("schedulesTitle")}
     >
+      <div className="schedule-section-bar">
+        <span className="today-section-label">
+          {t("schedulesSectionLabel")}
+        </span>
+        {onOpenSettings && (
+          <button
+            className="schedule-gear-button"
+            type="button"
+            aria-label={t("configureSchedules")}
+            title={t("configureSchedules")}
+            onClick={onOpenSettings}
+          >
+            <ActivityIcon kind="settings" size={16} />
+          </button>
+        )}
+      </div>
       <div className="schedule-checklist-grid">
         {cards.map(({ kind, config, plan }, index) =>
           renderCard(

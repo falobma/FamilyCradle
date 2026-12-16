@@ -106,6 +106,7 @@ export function Journal({
     mpasi: t("recordMpasi"),
     pumping: t("pumping"),
     medicine: t("recordMedicine"),
+    symptom: t("recordSymptom"),
   };
   const defaultChild =
     children.find((child) => child.id === defaultChildId) ?? children[0];
@@ -1069,7 +1070,14 @@ export function Journal({
     );
   const latestOf = (type: string) =>
     dayEntries.find((entry) => entry.type === type);
-  const handoverTypes = ["bottle", "breastfeed", "sleep", "diaper", "medicine"];
+  const handoverTypes = [
+    "bottle",
+    "breastfeed",
+    "sleep",
+    "diaper",
+    "medicine",
+    "symptom",
+  ];
   const handoverEntries = handoverTypes
     .map((type) =>
       entries.find(
@@ -1395,6 +1403,7 @@ export function Journal({
         nextMedicineAt={nextMedicineAt}
         handoverEntries={handoverEntries}
         formatTime={formatTime}
+        formatDateTime={formatDateTime}
         formatTimeAgo={formatTimeAgo}
         breastfeedSummary={breastfeedSummary}
         detailSummary={detailSummary}

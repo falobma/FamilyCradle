@@ -110,20 +110,24 @@ export function TimelineHistory({
   return (
     <>
       <div className="journal-filters timeline-filters" hidden={!visible}>
-        {(onSearchChange || onDateFilterChange) && (
-          <div className="timeline-search-row">
-            {onSearchChange && (
-              <input
-                type="search"
-                className="timeline-search-input"
-                aria-label={t("timelineSearchLabel")}
-                placeholder={t("timelineSearchPlaceholder")}
-                value={searchQuery}
-                onChange={(event) => onSearchChange(event.target.value)}
-              />
-            )}
+        <div className="timeline-search-row">
+          {onSearchChange && (
+            <input
+              id="timeline-search"
+              name="timelineSearch"
+              type="search"
+              className="timeline-search-input"
+              aria-label={t("timelineSearchLabel")}
+              placeholder={t("timelineSearchPlaceholder")}
+              value={searchQuery}
+              onChange={(event) => onSearchChange(event.target.value)}
+            />
+          )}
+          <div className="timeline-search-controls">
             {onDateFilterChange && (
               <input
+                id="timeline-date-filter"
+                name="timelineDateFilter"
                 type="date"
                 className="timeline-date-input"
                 aria-label={t("selectDate")}
@@ -131,6 +135,14 @@ export function TimelineHistory({
                 onChange={(event) => onDateFilterChange(event.target.value)}
               />
             )}
+            <button
+              className="portal-inline-button timeline-sort-button"
+              type="button"
+              onClick={onToggleOrder}
+            >
+              <span aria-hidden="true">↕ </span>
+              {newestFirst ? t("newestFirst") : t("oldestFirst")}
+            </button>
             {(searchQuery || dateFilter) && (
               <button
                 type="button"
@@ -144,39 +156,33 @@ export function TimelineHistory({
               </button>
             )}
           </div>
-        )}
-        <div className="timeline-filter-chips">
-          {onSelectAllTypes && (
-            <button
-              className="portal-inline-button timeline-all-chip"
-              aria-pressed={allSelected}
-              type="button"
-              onClick={onSelectAllTypes}
-            >
-              {t("growthFilterAll")}
-            </button>
-          )}
-          {types.map((type) => (
-            <button
-              className="portal-inline-button"
-              aria-pressed={selectedTypes.includes(type)}
-              key={type}
-              type="button"
-              onClick={() => onToggleType(type)}
-            >
-              <ActivityIcon kind={type} size={16} />
-              {labels[type]}
-            </button>
-          ))}
         </div>
-        <button
-          className="portal-inline-button timeline-sort-button"
-          type="button"
-          onClick={onToggleOrder}
-        >
-          <span aria-hidden="true">↕ </span>
-          {newestFirst ? t("newestFirst") : t("oldestFirst")}
-        </button>
+        <div className="timeline-filter-chips-wrap">
+          <div className="timeline-filter-chips">
+            {onSelectAllTypes && (
+              <button
+                className="portal-inline-button timeline-all-chip"
+                aria-pressed={allSelected}
+                type="button"
+                onClick={onSelectAllTypes}
+              >
+                {t("growthFilterAll")}
+              </button>
+            )}
+            {types.map((type) => (
+              <button
+                className="portal-inline-button"
+                aria-pressed={!allSelected && selectedTypes.includes(type)}
+                key={type}
+                type="button"
+                onClick={() => onToggleType(type)}
+              >
+                <ActivityIcon kind={type} size={16} />
+                {labels[type]}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {visible &&
@@ -210,7 +216,7 @@ export function TimelineHistory({
                   {badge && (
                     <span className="timeline-day-badge">{badge}</span>
                   )}
-                  <h3>
+                  <h2 className="timeline-day-heading">
                     {new Date(`${group.date}T12:00:00`).toLocaleDateString(
                       timeLocale,
                       {
@@ -220,31 +226,43 @@ export function TimelineHistory({
                         day: "numeric",
                       },
                     )}
-                  </h3>
+                  </h2>
                 </div>
                 <div className="timeline-day-stats">
                   {totals.bottleMl > 0 && (
                     <span className="timeline-stat-chip">
-                      <ActivityIcon kind="bottle" size={14} /> {totals.bottleMl}{" "}
-                      ml
+                      <ActivityIcon kind="bottle" size={14} />
+                      <span className="sr-only">
+                        {labels.bottle ?? t("bottle")}:{" "}
+                      </span>
+                      {totals.bottleMl} ml
                     </span>
                   )}
                   {totals.dbfCount > 0 && (
                     <span className="timeline-stat-chip">
-                      <ActivityIcon kind="breastfeed" size={14} />{" "}
+                      <ActivityIcon kind="breastfeed" size={14} />
+                      <span className="sr-only">
+                        {labels.breastfeed ?? t("recordBreastfeed")}:{" "}
+                      </span>
                       {totals.dbfCount}x
                     </span>
                   )}
                   {totals.diaperCount > 0 && (
                     <span className="timeline-stat-chip">
-                      <ActivityIcon kind="diaper" size={14} />{" "}
+                      <ActivityIcon kind="diaper" size={14} />
+                      <span className="sr-only">
+                        {labels.diaper ?? t("diaperKind")}:{" "}
+                      </span>
                       {totals.diaperCount}
                     </span>
                   )}
                   {totals.pumpMl > 0 && (
                     <span className="timeline-stat-chip">
-                      <ActivityIcon kind="pumping" size={14} /> {totals.pumpMl}{" "}
-                      ml
+                      <ActivityIcon kind="pumping" size={14} />
+                      <span className="sr-only">
+                        {labels.pumping ?? t("pumping")}:{" "}
+                      </span>
+                      {totals.pumpMl} ml
                     </span>
                   )}
                   <span className="timeline-day-count">
@@ -331,9 +349,14 @@ export function TimelineHistory({
           hidden={!visible}
         >
           <summary>
-            <strong>{t("recentlyDeleted")}</strong>
-            <span className="schedule-progress-pill">
-              {deletedEntries.length}
+            <span className="timeline-deleted-summary-left">
+              <strong>{t("recentlyDeleted")}</strong>
+              <span className="schedule-progress-pill">
+                {deletedEntries.length}
+              </span>
+            </span>
+            <span className="disclosure-chevron" aria-hidden="true">
+              ▾
             </span>
           </summary>
           <ul>

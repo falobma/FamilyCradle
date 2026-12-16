@@ -83,9 +83,14 @@ export function createApp({
   if (internalReminderHandler) {
     app.post("/internal/jobs/reminders", internalReminderHandler);
   }
+  const importJson = express.json({ limit: "2mb", strict: true });
   const photoJson = express.json({ limit: "512kb", strict: true });
   const standardJson = express.json({ limit: "100kb", strict: true });
   app.use((request, response, next) => {
+    const csvImport =
+      request.method === "POST" &&
+      /^\/api\/families\/[^/]+\/import\/csv\/?$/.test(request.path);
+    if (csvImport) return importJson(request, response, next);
     const growthCreate =
       request.method === "POST" &&
       /^\/api\/children\/[^/]+\/growth\/?$/.test(request.path);

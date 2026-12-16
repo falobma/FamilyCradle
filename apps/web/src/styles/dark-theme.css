@@ -773,10 +773,30 @@
   background: transparent;
   border-color: transparent;
 }
-:root[data-theme="dark"] .schedule-status-pill.is-next,
-:root[data-theme="dark"] .schedule-status-pill.is-overdue {
+:root[data-theme="dark"] .schedule-status-pill.is-next {
   background: transparent;
   color: var(--color-cocoa-800);
+}
+:root[data-theme="dark"] .schedule-status-pill.is-overdue {
+  background: transparent;
+  color: #fcd34d;
+}
+:root[data-theme="dark"] .schedule-progress-toggle {
+  background: rgb(255 255 255 / 8%);
+  border-color: var(--border-subtle);
+  color: var(--color-cocoa-900);
+}
+:root[data-theme="dark"] .schedule-progress-toggle:hover {
+  background: rgb(255 255 255 / 14%);
+  border-color: rgb(232 217 200 / 28%);
+}
+:root[data-theme="dark"] .schedule-progress-toggle.is-expanded {
+  background: #c29a74;
+  border-color: #c29a74;
+  color: var(--color-night-bg);
+}
+:root[data-theme="dark"] .schedule-expanded-body {
+  border-top-color: var(--border-subtle);
 }
 :root[data-theme="dark"] .schedule-card:not(.is-priority) .schedule-check-cta {
   background: transparent;
@@ -1164,6 +1184,40 @@
   color: var(--surface-card);
 }
 
+:root[data-theme="dark"] .quick-activity-icon.is-symptom {
+  background: rgba(235, 134, 88, 0.2);
+}
+
+:root[data-theme="dark"] .symptom-temp-badge.is-fever {
+  background: rgba(220, 76, 76, 0.22);
+  color: #ffb4b4;
+}
+
+:root[data-theme="dark"] .symptom-temp-badge.is-elevated {
+  background: rgba(234, 179, 8, 0.2);
+  color: #fde68a;
+}
+
+:root[data-theme="dark"] .symptom-temp-badge.is-normal {
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+}
+
+:root[data-theme="dark"] .growth-analytics-pill {
+  background: var(--surface-soft);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .growth-analytics-shift.is-gain {
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+}
+
+:root[data-theme="dark"] .growth-analytics-shift.is-drop {
+  background: rgba(220, 76, 76, 0.22);
+  color: #ffb4b4;
+}
+
 :root[data-theme="dark"] .weekly-trends-card {
   background: var(--surface-card);
   border-color: var(--border-subtle);
@@ -1182,4 +1236,31 @@
 :root[data-theme="dark"] .food-status-pill {
   border-color: var(--border-subtle);
   color: var(--color-cocoa-700);
+}
+
+:root[data-theme="dark"] .schedule-card-child {
+  background: rgb(232 217 200 / 12%);
+  color: var(--color-cocoa-800);
+}
+
+:root[data-theme="dark"] .quick-activity-icon.is-handover {
+  background: rgb(194 154 116 / 18%);
+  color: var(--color-cocoa-800);
+}
+
+:root[data-theme="dark"] .disclosure-chevron {
+  background: var(--surface-raised);
+  border-color: rgb(232 217 200 / 26%);
+  color: var(--color-cocoa-900);
+}
+
+:root[data-theme="dark"] .journal-detail-close {
+  background: var(--surface-raised);
+  border-color: rgb(232 217 200 / 28%);
+  color: var(--color-cocoa-900);
+}
+
+:root[data-theme="dark"] .journal-detail-close:hover {
+  background: var(--color-cocoa-200);
+  border-color: var(--color-cocoa-500);
 }

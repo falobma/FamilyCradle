@@ -385,83 +385,107 @@ function App() {
     >
       {dimScreen && <div className="dim-screen-overlay" aria-hidden="true" />}
       <header className="topbar">
-        <Link
-          className="brand"
-          to={signedIn ? "/today" : "/"}
-          aria-label="FamilyCradle home"
-        >
-          <span className="brand-mark" aria-hidden="true">
-            <img src="/icons/familycradle.png" alt="" />
-          </span>
-          <span className="brand-name">FamilyCradle</span>
-        </Link>
+        <div className="topbar-inner">
+          <Link
+            className="brand"
+            to={signedIn ? "/today" : "/"}
+            aria-label="FamilyCradle home"
+          >
+            <span className="brand-mark" aria-hidden="true">
+              <img src="/icons/familycradle.png" alt="" />
+            </span>
+            <span className="brand-name">FamilyCradle</span>
+          </Link>
 
-        <nav className="topbar-actions" aria-label={t("journalSections")}>
-          {signedIn && (
-            <>
-              <Link
-                className="today-nav-button desktop-nav-item"
-                to="/today"
-                onPointerEnter={prefetchJournal}
-                onTouchStart={prefetchJournal}
-                onFocus={prefetchJournal}
-                aria-current={
-                  location.pathname === "/today" ? "page" : undefined
-                }
-              >
-                {t("today")}
-              </Link>
-              <Link
-                className="today-nav-button desktop-nav-item"
-                to="/timeline"
-                onPointerEnter={prefetchJournal}
-                onTouchStart={prefetchJournal}
-                onFocus={prefetchJournal}
-                aria-current={
-                  location.pathname === "/timeline" ? "page" : undefined
-                }
-              >
-                {t("timelineNav")}
-              </Link>
-              <Link
-                className="today-nav-button desktop-nav-item"
-                to="/health"
-                onPointerEnter={prefetchHealth}
-                onTouchStart={prefetchHealth}
-                onFocus={prefetchHealth}
-                aria-current={
-                  location.pathname === "/health" ||
-                  location.pathname === "/insights"
-                    ? "page"
-                    : undefined
-                }
-              >
-                {t("healthNav")}
-              </Link>
-            </>
-          )}
-          <details className="topbar-menu" ref={menuRef}>
-            <summary aria-label={t("configuration")}>
-              <SettingsIcon size={21} aria-hidden="true" />
-            </summary>
-            <div className="topbar-menu-panel">
-              <div
-                className="language-picker"
-                role="group"
-                aria-label={t("language")}
-              >
-                {languages.map(({ code, label }) => (
-                  <button
-                    aria-pressed={i18n.resolvedLanguage === code}
-                    className="language-option"
-                    key={code}
-                    onClick={() => changeLanguage(code)}
-                    type="button"
+          <nav className="topbar-actions" aria-label={t("journalSections")}>
+            {signedIn && (
+              <>
+                <Link
+                  className="today-nav-button desktop-nav-item"
+                  to="/today"
+                  onPointerEnter={prefetchJournal}
+                  onTouchStart={prefetchJournal}
+                  onFocus={prefetchJournal}
+                  aria-current={
+                    location.pathname === "/today" ? "page" : undefined
+                  }
+                >
+                  {t("today")}
+                </Link>
+                <Link
+                  className="today-nav-button desktop-nav-item"
+                  to="/timeline"
+                  onPointerEnter={prefetchJournal}
+                  onTouchStart={prefetchJournal}
+                  onFocus={prefetchJournal}
+                  aria-current={
+                    location.pathname === "/timeline" ? "page" : undefined
+                  }
+                >
+                  {t("timelineNav")}
+                </Link>
+                <Link
+                  className="today-nav-button desktop-nav-item"
+                  to="/health"
+                  onPointerEnter={prefetchHealth}
+                  onTouchStart={prefetchHealth}
+                  onFocus={prefetchHealth}
+                  aria-current={
+                    location.pathname === "/health" ? "page" : undefined
+                  }
+                >
+                  {t("healthNav")}
+                </Link>
+                <Link
+                  className="today-nav-button desktop-nav-item"
+                  to="/insights"
+                  onPointerEnter={() => {
+                    prefetchHealth();
+                    prefetchAiInsights();
+                  }}
+                  onTouchStart={() => {
+                    prefetchHealth();
+                    prefetchAiInsights();
+                  }}
+                  onFocus={() => {
+                    prefetchHealth();
+                    prefetchAiInsights();
+                  }}
+                  aria-current={
+                    location.pathname === "/insights" ? "page" : undefined
+                  }
+                >
+                  {t("insights")}
+                </Link>
+              </>
+            )}
+            <details className="topbar-menu" ref={menuRef}>
+              <summary aria-label={t("configuration")}>
+                <SettingsIcon size={21} aria-hidden="true" />
+              </summary>
+              <div className="topbar-menu-panel">
+                <div className="topbar-menu-section">
+                  <span className="topbar-menu-section-label">
+                    {t("languageName")}
+                  </span>
+                  <div
+                    className="language-picker"
+                    role="group"
+                    aria-label={t("language")}
                   >
-                    {label}
-                  </button>
-                ))}
-              </div>
+                    {languages.map(({ code, label }) => (
+                      <button
+                        aria-pressed={i18n.resolvedLanguage === code}
+                        className="language-option"
+                        key={code}
+                        onClick={() => changeLanguage(code)}
+                        type="button"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               <div className="topbar-menu-section">
                 <span className="topbar-menu-section-label">{t("theme")}</span>
                 <div
@@ -538,7 +562,8 @@ function App() {
                 {t("openJournal")}
               </button>
             )}
-        </nav>
+          </nav>
+        </div>
       </header>
 
       <main className="main-content">
@@ -633,7 +658,10 @@ function App() {
       )}
 
       {signedIn && (
-        <nav className="bottom-nav" aria-label={t("journalSections")}>
+        <nav
+          className="bottom-nav"
+          aria-label={`${t("journalSections")} (bottom)`}
+        >
           <Link
             to="/today"
             className="bottom-nav-item"

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { localDate } from "./journalHelpers";
 import type { Entry } from "./journalHelpers";
@@ -20,6 +21,14 @@ export function RoutineRhythmChart({
   nowMs: number;
 }) {
   const { t } = useTranslation();
+  const [isOpen, setIsOpen] = useState(true);
+
+  const fmtClock = (ms: number) =>
+    new Date(ms).toLocaleTimeString(timeLocale, {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
 
   const days = Array.from({ length: 7 }, (_, index) => {
     const dateObj = new Date(nowMs);
@@ -54,17 +63,18 @@ export function RoutineRhythmChart({
           kind: "sleep",
           leftPct,
           widthPct,
-          title: t("routineRhythmSleep"),
+          title: `${t("routineRhythmSleep")} · ${fmtClock(clampedStart)}–${fmtClock(clampedEnd)}`,
         });
       } else if (entry.type === "bottle" || entry.type === "breastfeed") {
         if (startMs < dayStartMs || startMs >= dayEndMs) continue;
         const leftPct = ((startMs - dayStartMs) / 86_400_000) * 100;
+        const amountSuffix = entry.amountMl ? ` (${entry.amountMl} ml)` : "";
         blocks.push({
           id: `${entry.id}-${dateKey}`,
           kind: "feed",
           leftPct,
           widthPct: 1.6,
-          title: t("routineRhythmFeed"),
+          title: `${t("routineRhythmFeed")} · ${fmtClock(startMs)}${amountSuffix}`,
         });
       } else if (entry.type === "diaper") {
         if (startMs < dayStartMs || startMs >= dayEndMs) continue;
@@ -74,7 +84,7 @@ export function RoutineRhythmChart({
           kind: "diaper",
           leftPct,
           widthPct: 1.2,
-          title: t("routineRhythmDiaper"),
+          title: `${t("routineRhythmDiaper")} · ${fmtClock(startMs)}`,
         });
       }
     }
@@ -86,21 +96,30 @@ export function RoutineRhythmChart({
   if (!hasAnyBlocks) return null;
 
   return (
-    <details className="routine-rhythm-card" open>
+    <details
+      className="routine-rhythm-card"
+      open={isOpen}
+      onToggle={(event) => setIsOpen(event.currentTarget.open)}
+    >
       <summary className="routine-rhythm-summary">
         <div>
           <strong>{t("routineRhythmTitle")}</strong>
           <small>{t("routineRhythmHint")}</small>
         </div>
-        <div className="routine-rhythm-legend" aria-hidden="true">
-          <span className="routine-legend-item is-sleep">
-            <i /> {t("routineRhythmSleep")}
-          </span>
-          <span className="routine-legend-item is-feed">
-            <i /> {t("routineRhythmFeed")}
-          </span>
-          <span className="routine-legend-item is-diaper">
-            <i /> {t("routineRhythmDiaper")}
+        <div className="routine-rhythm-summary-right">
+          <div className="routine-rhythm-legend" aria-hidden="true">
+            <span className="routine-legend-item is-sleep">
+              <i /> {t("routineRhythmSleep")}
+            </span>
+            <span className="routine-legend-item is-feed">
+              <i /> {t("routineRhythmFeed")}
+            </span>
+            <span className="routine-legend-item is-diaper">
+              <i /> {t("routineRhythmDiaper")}
+            </span>
+          </div>
+          <span className="disclosure-chevron" aria-hidden="true">
+            ▾
           </span>
         </div>
       </summary>
@@ -128,6 +147,8 @@ export function RoutineRhythmChart({
                     width: `${block.widthPct.toFixed(2)}%`,
                   }}
                   title={block.title}
+                  aria-label={`${day.label}: ${block.title}`}
+                  tabIndex={0}
                 />
               ))}
             </div>

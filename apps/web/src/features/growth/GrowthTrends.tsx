@@ -12,32 +12,45 @@ import {
   YAxis,
 } from "recharts";
 import {
+  analyzeGrowthSeries,
   compareTarget,
   growthChartData,
   growthChartDomain,
   growthSeries,
   growthYDomain,
   measurementAge,
+  percentileFromZ,
   targetRanges,
+  wflChartData,
   withNormalBand,
+  zScoreAtPoint,
 } from "../../lib/growth-trends";
 import type {
   GrowthPoint,
   GrowthTarget,
   TargetRange,
+  WeightForLengthPoint,
 } from "../../lib/growth-trends";
-import { indonesianReference } from "../../lib/indonesian-growth-reference";
+import {
+  indonesianReference,
+  weightForLengthReference,
+} from "../../lib/indonesian-growth-reference";
 
 type Props = {
   birthDate: string;
   sex: "male" | "female";
-  birth: { weightG: number; lengthMm: number | null };
+  birth: {
+    weightG: number;
+    lengthMm: number | null;
+    headCircMm?: number | null;
+  };
   measurements: Array<{
     id: string;
     measuredAt: string;
     createdAt: string;
     weightG: number | null;
     lengthMm: number | null;
+    headCircMm?: number | null;
     hasPhoto: boolean;
   }>;
   targets: GrowthTarget[];
@@ -91,7 +104,7 @@ function TrendChart({
   onOpenPhoto,
 }: {
   title: string;
-  unit: "kg" | "cm";
+  unit: "kg" | "cm" | "kg/m²";
   points: GrowthPoint[];
   targets: TargetRange[];
   reference: ReturnType<typeof indonesianReference>;
@@ -112,6 +125,8 @@ function TrendChart({
   const previous = points.at(-2);
   const latestAge = latest ? measurementAge(birthDate, latest.time) : null;
   const delta = latest && previous ? latest.value - previous.value : null;
+  const analyzed = analyzeGrowthSeries(points, reference);
+  const latestAnalysis = analyzed.at(-1) ?? null;
   const latestReference =
     latest && reference.length > 0
       ? reference.reduce((closest, row) =>
@@ -121,19 +136,22 @@ function TrendChart({
             : closest,
         )
       : null;
-  let latestZScore: number | null = null;
-  if (latest && latestReference) {
-    if (latestReference.lms) {
-      const { l, m, s } = latestReference.lms;
-      latestZScore =
-        l === 0
-          ? Math.log(latest.value / m) / s
-          : Math.expm1(l * Math.log(latest.value / m)) / (l * s);
-    } else if (latestReference.sd) {
-      latestZScore =
-        (latest.value - latestReference.values[1]) / latestReference.sd;
+  const latestZScore = latestAnalysis?.zScore ?? null;
+  const latestPercentile = latestAnalysis?.percentile ?? null;
+  const formatVelocity = (
+    perDay: number | null,
+    perMonth: number | null,
+  ): string => {
+    if (perDay === null || perMonth === null) return "—";
+    if (unit === "kg") {
+      const gPerDay = perDay * 1000;
+      return `${gPerDay >= 0 ? "+" : ""}${Math.round(gPerDay)} ${t("growthVelocityGPerDay")}`;
     }
-  }
+    if (unit === "kg/m²") {
+      return `${perMonth >= 0 ? "+" : ""}${perMonth.toFixed(2)} ${unit}`;
+    }
+    return `${perMonth >= 0 ? "+" : ""}${perMonth.toFixed(1)} ${t("growthVelocityCmPerMonth")}`;
+  };
   const signedDelta =
     delta === null ? "" : `${delta > 0 ? "+" : ""}${number.format(delta)}`;
   const ageLabel = (time: number) => {
@@ -209,6 +227,61 @@ function TrendChart({
           <p className="growth-reading-date">
             {ageLabel(latest.time)} · {date.format(latest.time)}
           </p>
+          {(latestPercentile !== null ||
+            latestAnalysis?.velocityPerDay !== null) && (
+            <div className="growth-analytics-strip">
+              {latestPercentile !== null && latestZScore !== null && (
+                <div className="growth-analytics-pill">
+                  <span className="growth-analytics-label">
+                    {t("growthPercentileLabel")}
+                  </span>
+                  <strong>
+                    P{Math.round(latestPercentile)}
+                    <span className="growth-analytics-sub">
+                      {" "}
+                      (Z {latestZScore >= 0 ? "+" : ""}
+                      {latestZScore.toFixed(2)})
+                    </span>
+                  </strong>
+                  {latestAnalysis?.percentileShift != null && (
+                    <span
+                      className={`growth-analytics-shift ${
+                        latestAnalysis.percentileShift < -10
+                          ? "is-drop"
+                          : latestAnalysis.percentileShift > 5
+                            ? "is-gain"
+                            : ""
+                      }`}
+                    >
+                      {latestAnalysis.percentileShift >= 0 ? "+" : ""}
+                      {Math.round(latestAnalysis.percentileShift)}p
+                    </span>
+                  )}
+                </div>
+              )}
+              {latestAnalysis?.velocityPerDay != null &&
+                latestAnalysis.velocityPerMonth != null && (
+                  <div className="growth-analytics-pill">
+                    <span className="growth-analytics-label">
+                      {t("growthVelocityLabel")}
+                    </span>
+                    <strong>
+                      {formatVelocity(
+                        latestAnalysis.velocityPerDay,
+                        latestAnalysis.velocityPerMonth,
+                      )}
+                    </strong>
+                    {unit === "kg" && (
+                      <span className="growth-analytics-sub">
+                        {latestAnalysis.velocityPerMonth >= 0 ? "+" : ""}
+                        {latestAnalysis.velocityPerMonth.toFixed(2)}{" "}
+                        {t("growthVelocityKgPerMonth")}
+                      </span>
+                    )}
+                  </div>
+                )}
+            </div>
+          )}
         </>
       ) : (
         <p>{t("growthNoMetric")}</p>
@@ -306,16 +379,11 @@ function TrendChart({
                           )
                         : null;
                     const tooltipZ =
-                      rawValue !== null && tooltipReference?.lms
-                        ? tooltipReference.lms.l === 0
-                          ? Math.log(rawValue / tooltipReference.lms.m) /
-                            tooltipReference.lms.s
-                          : Math.expm1(
-                              tooltipReference.lms.l *
-                                Math.log(rawValue / tooltipReference.lms.m),
-                            ) /
-                            (tooltipReference.lms.l * tooltipReference.lms.s)
+                      rawValue !== null && rawTime !== null
+                        ? zScoreAtPoint(rawValue, rawTime, reference)
                         : null;
+                    const tooltipPercentile =
+                      tooltipZ !== null ? percentileFromZ(tooltipZ) : null;
                     const photoIds =
                       typeof raw === "object" &&
                       raw !== null &&
@@ -355,8 +423,11 @@ function TrendChart({
                                 {tooltipZ !== null &&
                                   Number.isFinite(tooltipZ) && (
                                     <dd className="growth-tooltip-z">
+                                      {tooltipPercentile !== null
+                                        ? `P${Math.round(tooltipPercentile)} · `
+                                        : ""}
                                       Z {tooltipZ >= 0 ? "+" : ""}
-                                      {number.format(tooltipZ)}
+                                      {tooltipZ.toFixed(2)}
                                     </dd>
                                   )}
                               </div>
@@ -526,6 +597,45 @@ function TrendChart({
           </div>
         );
       })}
+      {analyzed.length > 0 && (
+        <details className="growth-velocity-details">
+          <summary>{t("growthVelocityHistoryTitle")}</summary>
+          <div className="growth-reference-table-wrap">
+            <table className="growth-reference-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t("growthDateColumn")}</th>
+                  <th scope="col">{title}</th>
+                  {reference.length > 0 && (
+                    <th scope="col">{t("growthPercentileLabel")}</th>
+                  )}
+                  <th scope="col">{t("growthVelocityLabel")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...analyzed].reverse().map((row) => (
+                  <tr key={row.id}>
+                    <th scope="row">{date.format(row.time)}</th>
+                    <td>
+                      {number.format(row.value)} {unit}
+                    </td>
+                    {reference.length > 0 && (
+                      <td>
+                        {row.percentile !== null && row.zScore !== null
+                          ? `P${Math.round(row.percentile)} (${row.zScore >= 0 ? "+" : ""}${row.zScore.toFixed(1)})`
+                          : "—"}
+                      </td>
+                    )}
+                    <td>
+                      {formatVelocity(row.velocityPerDay, row.velocityPerMonth)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
       <details>
         <summary>{t("growthReferenceTable")}</summary>
         <div className="growth-reference-table-wrap">
@@ -544,7 +654,9 @@ function TrendChart({
             <tbody>
               {reference.map((row) => (
                 <tr key={row.ageYears}>
-                  <th scope="row">{number.format(row.ageYears)}</th>
+                  <th scope="row">
+                    {number.format(Math.round(row.ageYears * 12 * 10) / 10)}
+                  </th>
                   {row.values.map((value, index) => (
                     <td key={index}>{number.format(value)}</td>
                   ))}
@@ -554,6 +666,192 @@ function TrendChart({
           </table>
         </div>
       </details>
+    </article>
+  );
+}
+
+function WeightForLengthChart({
+  sex,
+  points,
+}: {
+  sex: "male" | "female";
+  points: WeightForLengthPoint[];
+}) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage === "en" ? "en-US" : "id-ID";
+  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+  const date = new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+
+  const latest = points.at(-1) ?? null;
+  const mode: "recumbent_length" | "standing_height" =
+    latest && latest.ageDays >= 730.5 ? "standing_height" : "recumbent_length";
+  const reference = weightForLengthReference(sex, mode);
+  const title =
+    mode === "standing_height"
+      ? t("weightForHeightTitle")
+      : t("weightForLengthTitle");
+
+  const latestRef =
+    latest && reference.length > 0
+      ? reference.reduce((closest, row) =>
+          Math.abs(row.lengthCm - latest.lengthCm) <
+          Math.abs(closest.lengthCm - latest.lengthCm)
+            ? row
+            : closest,
+        )
+      : null;
+  const latestZScore = (() => {
+    if (!latest || !latestRef) return null;
+    const { l, m, s } = latestRef.lms;
+    if (m <= 0 || s <= 0 || latest.weightKg <= 0) return null;
+    const ratio = latest.weightKg / m;
+    const z = l === 0 ? Math.log(ratio) / s : (Math.pow(ratio, l) - 1) / (l * s);
+    return Number.isFinite(z) ? z : null;
+  })();
+  const latestPercentile =
+    latestZScore !== null ? percentileFromZ(latestZScore) : null;
+  const zStatusKind =
+    latestZScore !== null && Number.isFinite(latestZScore)
+      ? latestZScore < -2 || latestZScore > 2
+        ? "watch"
+        : "normal"
+      : null;
+
+  const lengths = points.map((p) => p.lengthCm);
+  const minLen =
+    lengths.length > 0
+      ? Math.max(reference[0]?.lengthCm ?? 45, Math.floor(Math.min(...lengths)) - 5)
+      : (reference[0]?.lengthCm ?? 45);
+  const maxLen =
+    lengths.length > 0
+      ? Math.min(
+          reference.at(-1)?.lengthCm ?? 120,
+          Math.ceil(Math.max(...lengths)) + 10,
+        )
+      : (reference.at(-1)?.lengthCm ?? 110);
+
+  const visibleRef = reference.filter(
+    (row) => row.lengthCm >= minLen && row.lengthCm <= maxLen,
+  );
+  const chartData = withNormalBand(wflChartData(points, visibleRef)).filter(
+    (row) => row.lengthCm >= minLen && row.lengthCm <= maxLen,
+  );
+  const yDomain = growthYDomain(chartData, "kg");
+
+  return (
+    <article className="growth-trend-card">
+      <div className="growth-card-header">
+        <h4>{title}</h4>
+        {zStatusKind && latestZScore !== null && (
+          <span className={`growth-status-pill ${zStatusKind}`}>
+            {latestZScore < -2
+              ? t("growthBelowMinus2")
+              : latestZScore > 2
+                ? t("growthAbovePlus2")
+                : t("growthWithinReferenceBand")}
+          </span>
+        )}
+      </div>
+      {latest ? (
+        <>
+          <div className="growth-hero-row">
+            <strong className="growth-hero-value">
+              {number.format(latest.weightKg)} kg ·{" "}
+              {number.format(latest.lengthCm)} cm
+            </strong>
+          </div>
+          <p className="growth-reading-date">{date.format(latest.time)}</p>
+          {latestPercentile !== null && latestZScore !== null && (
+            <div className="growth-analytics-strip">
+              <div className="growth-analytics-pill">
+                <span className="growth-analytics-label">
+                  {t("growthPercentileLabel")}
+                </span>
+                <strong>
+                  P{Math.round(latestPercentile)} ({latestZScore >= 0 ? "+" : ""}
+                  {latestZScore.toFixed(1)} SD)
+                </strong>
+              </div>
+            </div>
+          )}
+          <div className="growth-chart-frame" aria-hidden="true">
+            <ResponsiveContainer width="100%" height={240}>
+              <ComposedChart
+                data={chartData}
+                margin={{ top: 10, right: 14, left: 0, bottom: 6 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.08)" />
+                <XAxis
+                  dataKey="lengthCm"
+                  type="number"
+                  domain={[minLen, maxLen]}
+                  tickFormatter={(v) => `${v} cm`}
+                  tick={{ fontSize: 11 }}
+                />
+                <YAxis
+                  domain={yDomain}
+                  tickFormatter={(v) => `${v} kg`}
+                  width={48}
+                  tick={{ fontSize: 11 }}
+                />
+                <Tooltip
+                  formatter={(val, name) => {
+                    if (Array.isArray(val)) {
+                      return [
+                        `${number.format(Number(val[0]))}–${number.format(Number(val[1]))} kg`,
+                        t("growthNormalBand"),
+                      ];
+                    }
+                    const num = typeof val === "number" ? val : Number(val);
+                    if (!Number.isFinite(num)) return ["—", String(name)];
+                    if (name === "value")
+                      return [`${number.format(num)} kg`, t("weightKg")];
+                    if (name === "p50")
+                      return [`${number.format(num)} kg`, "P50 (WHO)"];
+                    return [`${number.format(num)} kg`, String(name)];
+                  }}
+                  labelFormatter={(label) => `${number.format(Number(label))} cm`}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="normalBand"
+                  stroke="none"
+                  fill="rgba(74, 155, 118, 0.14)"
+                  connectNulls
+                  isAnimationActive={false}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="p50"
+                  stroke="#3b8260"
+                  strokeDasharray="4 4"
+                  strokeWidth={1.5}
+                  dot={false}
+                  connectNulls
+                  isAnimationActive={false}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="value"
+                  stroke="#c86b43"
+                  strokeWidth={2.5}
+                  dot={{ r: 4, fill: "#c86b43" }}
+                  activeDot={{ r: 6 }}
+                  connectNulls
+                  isAnimationActive={false}
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        </>
+      ) : (
+        <p className="growth-empty-note">{t("growthWflNeedBoth")}</p>
+      )}
     </article>
   );
 }
@@ -568,9 +866,9 @@ export default function GrowthTrends({
   onOpenPhoto,
 }: Props) {
   const { t, i18n } = useTranslation();
-  const [metricFilter, setMetricFilter] = useState<"all" | "weight" | "length">(
-    "all",
-  );
+  const [metricFilter, setMetricFilter] = useState<
+    "all" | "weight" | "length" | "head" | "wflh" | "bmi"
+  >("all");
   const series = growthSeries(birthDate, birth, measurements);
   const cutoff = new Date();
   cutoff.setHours(0, 0, 0, 0);
@@ -586,17 +884,18 @@ export default function GrowthTrends({
     new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(
       new Date(`${value}T12:00:00`),
     );
-  const metricChange = (key: "weightG" | "lengthMm") => {
+  const metricChange = (key: "weightG" | "lengthMm" | "headCircMm") => {
     const byDate = new Map<string, number>();
     [...recentMeasurements]
-      .filter((point) => point[key] !== null)
+      .filter((point) => point[key] !== null && point[key] !== undefined)
       .sort(
         (left, right) =>
           left.measuredAt.localeCompare(right.measuredAt) ||
           left.createdAt.localeCompare(right.createdAt),
       )
       .forEach((point) => {
-        if (point[key] !== null) byDate.set(point.measuredAt, point[key]!);
+        const raw = point[key];
+        if (raw !== null && raw !== undefined) byDate.set(point.measuredAt, raw);
       });
     const points = [...byDate.entries()];
     if (points.length < 2) return null;
@@ -616,6 +915,7 @@ export default function GrowthTrends({
   };
   const weightChange = metricChange("weightG");
   const lengthChange = metricChange("lengthMm");
+  const headChange = metricChange("headCircMm");
   return (
     <section className="growth-trends" aria-labelledby="growth-trends-title">
       <div className="growth-trends-header">
@@ -630,6 +930,9 @@ export default function GrowthTrends({
               ["all", "growthFilterAll"],
               ["weight", "growthFilterWeight"],
               ["length", "growthFilterLength"],
+              ["head", "growthFilterHead"],
+              ["wflh", "growthFilterWflh"],
+              ["bmi", "growthFilterBmi"],
             ] as const
           ).map(([value, labelKey]) => (
             <button
@@ -651,11 +954,12 @@ export default function GrowthTrends({
           <p>{t("growthRecentNoMeasurements")}</p>
         ) : (
           <>
-            {!weightChange && !lengthChange && (
+            {!weightChange && !lengthChange && !headChange && (
               <p>{t("growthRecentNeedMore")}</p>
             )}
             {weightChange && <p>{t("growthRecentWeight", weightChange)}</p>}
             {lengthChange && <p>{t("growthRecentLength", lengthChange)}</p>}
+            {headChange && <p>{t("growthRecentHead", headChange)}</p>}
           </>
         )}
         <small>{t("growthRecentNote")}</small>
@@ -679,6 +983,33 @@ export default function GrowthTrends({
           points={series.length}
           targets={targetRanges(targets, "length")}
           reference={indonesianReference(sex, birthDate, "height")}
+          birthDate={birthDate}
+          childId={childId}
+          onOpenPhoto={onOpenPhoto}
+        />
+      )}
+      {(metricFilter === "all" || metricFilter === "head") && (
+        <TrendChart
+          title={t("headCircumference")}
+          unit="cm"
+          points={series.head}
+          targets={[]}
+          reference={indonesianReference(sex, birthDate, "head")}
+          birthDate={birthDate}
+          childId={childId}
+          onOpenPhoto={onOpenPhoto}
+        />
+      )}
+      {(metricFilter === "all" || metricFilter === "wflh") && (
+        <WeightForLengthChart sex={sex} points={series.weightForLength} />
+      )}
+      {(metricFilter === "all" || metricFilter === "bmi") && (
+        <TrendChart
+          title={t("bmiForAgeTitle")}
+          unit="kg/m²"
+          points={series.bmi}
+          targets={[]}
+          reference={indonesianReference(sex, birthDate, "bmi")}
           birthDate={birthDate}
           childId={childId}
           onOpenPhoto={onOpenPhoto}

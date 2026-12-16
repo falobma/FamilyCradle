@@ -61,7 +61,7 @@ export function EntryDetailDialog({
     >
       {selectedEntry && (
         <div className="journal-detail">
-          <header className="journal-detail-header">
+          <div className="journal-detail-header">
             <div>
               <p className="portal-kicker">
                 <ActivityIcon kind={selectedEntry.type} size={15} />{" "}
@@ -81,14 +81,16 @@ export function EntryDetailDialog({
               </p>
             </div>
             <button
-              aria-label={t("close")}
-              className="journal-detail-close"
+              className="journal-detail-close is-labeled"
               onClick={onClose}
               type="button"
             >
-              ×
+              <span className="journal-detail-close-icon" aria-hidden="true">
+                ×
+              </span>
+              <span>{t("close")}</span>
             </button>
-          </header>
+          </div>
           <div className="journal-detail-summary">
             <span>{t("recordedAt")}</span>
             <strong>{formatDateTime(selectedEntry.startedAt)}</strong>
@@ -175,12 +177,12 @@ export function EntryDetailDialog({
               </ul>
             </div>
           )}
-          <footer className="journal-detail-actions">
+          <div className="journal-detail-actions">
             <div>
               {selectedEntry.status === "completed" &&
                 types.some((type) => type === selectedEntry.type) && (
                   <button
-                    className="portal-secondary"
+                    className="portal-primary"
                     disabled={busy}
                     onClick={() => onEdit(selectedEntry)}
                     type="button"
@@ -248,23 +250,16 @@ export function EntryDetailDialog({
                   {t("stopTimer")}
                 </button>
               )}
-              <button
-                className="portal-secondary journal-detail-delete"
-                disabled={busy}
-                onClick={() => onRemove(selectedEntry)}
-                type="button"
-              >
-                {t("delete")}
-              </button>
             </div>
             <button
-              className="portal-secondary"
-              onClick={onClose}
+              className="portal-secondary journal-detail-delete"
+              disabled={busy}
+              onClick={() => onRemove(selectedEntry)}
               type="button"
             >
-              {t("close")}
+              {t("delete")}
             </button>
-          </footer>
+          </div>
         </div>
       )}
     </dialog>

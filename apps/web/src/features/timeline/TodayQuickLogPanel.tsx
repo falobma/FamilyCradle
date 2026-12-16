@@ -108,7 +108,8 @@ export function TodayQuickLogPanel({
         quickLogActions.includes("diaper") ||
         quickLogActions.includes("pumping") ||
         quickLogActions.includes("mpasi") ||
-        quickLogActions.includes("medicine")) && (
+        quickLogActions.includes("medicine") ||
+        quickLogActions.includes("symptom")) && (
         <div className="quick-activity-block">
           <span className="today-section-label">
             {t("quickActivitiesTitle")}
@@ -219,6 +220,21 @@ export function TodayQuickLogPanel({
                   <ActivityIcon kind="medicine" size={20} />
                 </span>
                 <span>{labels.medicine}</span>
+              </button>
+            )}
+            {quickLogActions.includes("symptom") && (
+              <button
+                className="quick-activity-tile"
+                onClick={() => onOpenSheet("symptom")}
+                type="button"
+              >
+                <span
+                  className="quick-activity-icon is-symptom"
+                  aria-hidden="true"
+                >
+                  <ActivityIcon kind="symptom" size={20} />
+                </span>
+                <span>{labels.symptom}</span>
               </button>
             )}
           </div>

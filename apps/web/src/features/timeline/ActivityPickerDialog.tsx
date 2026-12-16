@@ -56,7 +56,7 @@ export function ActivityPickerDialog({
                 }}
               >
                 <span className="journal-action-icon" aria-hidden="true">
-                  <ActivityIcon kind={type} size={18} />
+                  <ActivityIcon kind={type} size={22} />
                 </span>
                 {labels[type]}
               </button>

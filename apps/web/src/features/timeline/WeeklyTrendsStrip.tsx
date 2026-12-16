@@ -99,9 +99,14 @@ export function WeeklyTrendsStrip({
   const sleepDelta =
     prior.days > 0 ? deltaBadge(current.avgSleepMin, prior.avgSleepMin) : null;
 
+  const hasComparison = Boolean(milkDelta || sleepDelta);
+  const sectionHeading = hasComparison
+    ? t("weeklyTrendsTitle")
+    : t("weeklyTrendsTitle").replace(/\s+vs\.?\s+.*$/i, "");
+
   return (
-    <section className="weekly-trends-card" aria-label={t("weeklyTrendsTitle")}>
-      <span className="today-section-label">{t("weeklyTrendsTitle")}</span>
+    <section className="weekly-trends-card" aria-label={sectionHeading}>
+      <span className="today-section-label">{sectionHeading}</span>
       <div className="weekly-trends-grid">
         <div className="weekly-trend-tile is-milk">
           <span>{t("trendAvgMilk")}</span>

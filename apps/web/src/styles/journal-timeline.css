@@ -60,6 +60,12 @@
   min-width: 0;
   flex-wrap: wrap;
 }
+.timeline-day-heading {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--color-cocoa-900);
+}
 .timeline-day-badge {
   padding: 0.16rem 0.55rem;
   border-radius: 999px;
@@ -108,8 +114,8 @@
   content: "";
   position: absolute;
   left: calc(var(--timeline-row-inset) + var(--timeline-clock-width) + var(--timeline-row-gap) + var(--timeline-node-size) / 2);
-  top: 2.85rem;
-  bottom: -0.75rem;
+  top: 50%;
+  bottom: calc(-50% - 0.15rem);
   width: 2px;
   background: rgb(110 76 52 / 14%);
   pointer-events: none;
@@ -182,6 +188,16 @@
   gap: 0.5rem;
   cursor: pointer;
   list-style: none;
+  border-radius: 0.65rem;
+}
+.timeline-deleted-summary-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.timeline-deleted-drawer[open] .disclosure-chevron,
+.routine-rhythm-card[open] .disclosure-chevron {
+  transform: rotate(180deg);
 }
 .timeline-deleted-drawer summary::-webkit-details-marker {
   display: none;
@@ -210,6 +226,16 @@
   gap: 0.5rem;
   padding-bottom: 0.45rem;
   border-bottom: 1px solid rgb(110 76 52 / 10%);
+}
+.timeline-search-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+.timeline-filter-chips-wrap {
+  min-width: 0;
+  max-width: 100%;
 }
 .timeline-search-input {
   flex: 1 1 12rem;
@@ -246,10 +272,20 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
   }
+  .timeline-filter-chips-wrap {
+    position: relative;
+    mask-image: linear-gradient(90deg, #000 0%, #000 90%, transparent 100%);
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 90%, transparent 100%);
+  }
   .journal-filters .timeline-filter-chips {
     flex-wrap: nowrap;
     overflow-x: auto;
-    padding: 0.25rem 0 0.5rem;
+    padding: 0.25rem 1.25rem 0.25rem 0;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .journal-filters .timeline-filter-chips::-webkit-scrollbar {
+    display: none;
   }
   .timeline-filter-chips .portal-inline-button {
     flex: 0 0 auto;
@@ -258,9 +294,17 @@
   .timeline-search-input {
     flex-basis: 100%;
   }
+  .timeline-search-controls {
+    width: 100%;
+    flex-wrap: nowrap;
+  }
+  .timeline-date-input {
+    flex: 1 1 0;
+    min-width: 0;
+  }
   .timeline-sort-button {
-    justify-self: start;
-    min-height: 44px;
+    flex: 0 0 auto;
+    min-height: 40px;
   }
   .timeline-day-card {
     padding: 0.9rem 0.75rem;
@@ -478,6 +522,13 @@ dialog[open].schedule-check-dialog::backdrop {
   font-size: 0.8rem;
 }
 
+.routine-rhythm-summary-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
 .routine-rhythm-legend {
   display: inline-flex;
   flex-wrap: wrap;
@@ -500,7 +551,7 @@ dialog[open].schedule-check-dialog::backdrop {
 }
 
 .routine-legend-item.is-sleep i {
-  background: #7c6ee6;
+  background: #68b094;
 }
 
 .routine-legend-item.is-feed i {
@@ -508,7 +559,7 @@ dialog[open].schedule-check-dialog::backdrop {
 }
 
 .routine-legend-item.is-diaper i {
-  background: #5aa88c;
+  background: #6aa9c9;
 }
 
 .routine-rhythm-grid {
@@ -543,7 +594,22 @@ dialog[open].schedule-check-dialog::backdrop {
   position: relative;
   height: 22px;
   border-radius: 0.45rem;
-  background: rgb(140 99 67 / 8%);
+  background-color: rgb(140 99 67 / 8%);
+  background-image: linear-gradient(
+    90deg,
+    transparent calc(25% - 1px),
+    rgb(110 76 52 / 14%) calc(25% - 1px),
+    rgb(110 76 52 / 14%) 25%,
+    transparent 25%,
+    transparent calc(50% - 1px),
+    rgb(110 76 52 / 14%) calc(50% - 1px),
+    rgb(110 76 52 / 14%) 50%,
+    transparent 50%,
+    transparent calc(75% - 1px),
+    rgb(110 76 52 / 14%) calc(75% - 1px),
+    rgb(110 76 52 / 14%) 75%,
+    transparent 75%
+  );
   overflow: hidden;
 }
 
@@ -555,7 +621,7 @@ dialog[open].schedule-check-dialog::backdrop {
 }
 
 .routine-rhythm-block.is-sleep {
-  background: rgb(124 110 230 / 68%);
+  background: rgb(104 176 148 / 76%);
   z-index: 1;
 }
 
@@ -568,7 +634,7 @@ dialog[open].schedule-check-dialog::backdrop {
 .routine-rhythm-block.is-diaper {
   top: 6px;
   bottom: 6px;
-  background: #5aa88c;
+  background: #6aa9c9;
   min-width: 5px;
   border-radius: 999px;
   z-index: 3;
@@ -607,15 +673,15 @@ dialog[open].schedule-check-dialog::backdrop {
 }
 
 .weekly-trend-tile.is-sleep {
-  background: var(--color-lilac-100);
-}
-
-.weekly-trend-tile.is-diaper {
   background: var(--color-mint-100);
 }
 
-.weekly-trend-tile.is-gap {
+.weekly-trend-tile.is-diaper {
   background: var(--color-sky-100);
+}
+
+.weekly-trend-tile.is-gap {
+  background: var(--color-cocoa-100);
 }
 
 .weekly-trend-tile span {

@@ -67,6 +67,7 @@ describe("ScheduleChecklist", () => {
         pumpingSideMode="combined"
         busy={false}
         onChanged={vi.fn()}
+        onOpenSettings={vi.fn()}
         onSelectEntry={vi.fn()}
       />,
     );
@@ -76,6 +77,10 @@ describe("ScheduleChecklist", () => {
     expect(cards[0]).toHaveClass("is-priority");
     expect(cards[1]).toHaveAccessibleName("Feeding schedule · Kala");
     expect(cards[1]).not.toHaveClass("is-priority");
+    expect(
+      screen.getAllByRole("button", { name: "Set up schedules" }),
+    ).toHaveLength(1);
+    expect(screen.queryByText(/2x · every 3h/)).not.toBeInTheDocument();
   });
 
   it("renders separate feeding and pumping checklists and cascades remaining times after checking actual time", async () => {
@@ -166,7 +171,11 @@ describe("ScheduleChecklist", () => {
     expect(screen.queryByText("12:15")).not.toBeInTheDocument();
 
     // Feeding starts at 06:00 (compact view shows next slot #1)
-    expect(screen.getByText("Feeding schedule · Kala")).toBeInTheDocument();
+    expect(
+      screen.getByRole("article", { name: "Feeding schedule · Kala" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Feeding schedule")).toBeInTheDocument();
+    expect(screen.getByText("Kala")).toBeInTheDocument();
     expect(screen.getByText("06:00")).toBeInTheDocument();
 
     const user = userEvent.setup();
@@ -221,9 +230,11 @@ describe("ScheduleChecklist", () => {
     );
 
     expect(screen.getByText("09:25")).toBeInTheDocument();
+    expect(screen.queryByText(/4x · every 3h/)).not.toBeInTheDocument();
     await user.click(
       screen.getByRole("button", { name: /View full schedule \(1\/4\)/ }),
     );
+    expect(screen.getByText(/4x · every 3h/)).toBeInTheDocument();
     expect(screen.getByText("06:25")).toBeInTheDocument();
     expect(screen.getByText("12:25")).toBeInTheDocument();
     expect(screen.getByText("15:25")).toBeInTheDocument();

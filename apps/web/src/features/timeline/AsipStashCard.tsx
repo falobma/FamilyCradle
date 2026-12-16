@@ -80,7 +80,7 @@ export function AsipStashCard({
           <span className="quick-activity-icon is-pumping" aria-hidden="true">
             <ActivityIcon kind="pumping" size={18} />
           </span>
-          <div>
+          <div className="asip-stash-title-text">
             <strong>{t("asipStashTitle")}</strong>
             <small>
               {t("asipStashAvailable")}:{" "}
@@ -88,6 +88,9 @@ export function AsipStashCard({
             </small>
           </div>
         </div>
+        <span className="disclosure-chevron" aria-hidden="true">
+          ▾
+        </span>
       </summary>
 
       <div className="asip-stash-body">
@@ -100,9 +103,11 @@ export function AsipStashCard({
             <span>{t("asipStashUsed")}</span>
             <strong>-{totalAsipUsedMl} ml</strong>
           </div>
-          <label className="asip-baseline-field">
+          <label className="asip-baseline-field" htmlFor="asip-baseline-ml">
             <span>{t("asipStashBaseline")}</span>
             <input
+              id="asip-baseline-ml"
+              name="asipBaselineMl"
               type="number"
               min={0}
               max={50000}

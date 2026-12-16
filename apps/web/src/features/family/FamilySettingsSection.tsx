@@ -144,6 +144,7 @@ export function FamilyQuickLogCard({
               pumping: `🫙 ${t("pumping")}`,
               mpasi: `🥣 ${t("recordMpasi")}`,
               medicine: `💊 ${t("recordMedicine")}`,
+              symptom: `🌡️ ${t("recordSymptom")}`,
             };
             return (
               <label className="quick-log-checkbox-chip" key={action}>

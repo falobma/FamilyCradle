@@ -170,8 +170,10 @@ export function formatBreastfeedSummary(
       else right += duration;
     }
   }
-  if (left > 0 || right > 0)
+  if (left > 0 && right > 0)
     return `${t("left")} ${formatElapsed(left)} · ${t("right")} ${formatElapsed(right)}`;
+  if (left > 0) return `${t("left")} ${formatElapsed(left)}`;
+  if (right > 0) return `${t("right")} ${formatElapsed(right)}`;
   return details.lastSide === "left"
     ? t("left")
     : details.lastSide === "right"
@@ -241,6 +243,37 @@ export function formatEntryDetailSummary(
     return [
       `${String(d.name ?? "")} · ${String(d.dose ?? "")} ${unitLabel}`.trim(),
       tempPart,
+      symptomsPart,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  if (entry.type === "symptom") {
+    const tempPart =
+      typeof d.temperatureC === "number"
+        ? `${d.temperatureC.toFixed(1)}°C${d.temperatureC >= 38 ? ` (${t("feverAlertBadge")})` : ""}`
+        : "";
+    const sitePart =
+      typeof d.measurementSite === "string" && d.measurementSite
+        ? t(`tempSite_${d.measurementSite}`, {
+            defaultValue: d.measurementSite,
+          })
+        : "";
+    const severityPart =
+      typeof d.severity === "string" && d.severity
+        ? t(`symptomSeverity_${d.severity}`, { defaultValue: d.severity })
+        : "";
+    const symptomsPart =
+      Array.isArray(d.symptoms) && d.symptoms.length > 0
+        ? (d.symptoms as string[])
+            .map((symptom) =>
+              t(`symptom_${symptom}`, { defaultValue: symptom }),
+            )
+            .join(", ")
+        : "";
+    return [
+      [tempPart, sitePart].filter(Boolean).join(" · "),
+      severityPart,
       symptomsPart,
     ]
       .filter(Boolean)

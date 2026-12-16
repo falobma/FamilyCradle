@@ -1,9 +1,11 @@
 @media (max-width: 760px) {
-  .page-shell {
+  .topbar-inner,
+  .main-content,
+  .footer {
     width: min(100% - 36px, 540px);
   }
 
-  .topbar {
+  .topbar-inner {
     height: 72px;
   }
 

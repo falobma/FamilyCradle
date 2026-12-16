@@ -103,6 +103,17 @@ export function AccountSection({
 }) {
   const { t } = useTranslation();
   const [exporting, setExporting] = useState<"json" | "csv" | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importChildId, setImportChildId] = useState(
+    () => familyDetails.children[0]?.id ?? "",
+  );
+  const [importResult, setImportResult] = useState<{
+    importedLogs: number;
+    importedGrowth: number;
+    skipped: number;
+    errors: Array<{ row: number; reason: string }>;
+  } | null>(null);
+  const [importError, setImportError] = useState("");
 
   async function downloadExport(format: "json" | "csv") {
     setExporting(format);
@@ -119,7 +130,7 @@ export function AccountSection({
       anchor.href = url;
       anchor.download =
         format === "csv"
-          ? `familycradle-logs-${stamp}.csv`
+          ? `familycradle-full-${stamp}.csv`
           : `familycradle-backup-${stamp}.json`;
       document.body.appendChild(anchor);
       anchor.click();
@@ -127,6 +138,53 @@ export function AccountSection({
       URL.revokeObjectURL(url);
     } finally {
       setExporting(null);
+    }
+  }
+
+  async function handleCsvImport(file: File | undefined) {
+    if (!file) return;
+    setImportError("");
+    setImportResult(null);
+    if (file.size > 1_800_000) {
+      setImportError(t("importCsvTooLarge"));
+      return;
+    }
+    setImporting(true);
+    try {
+      const csv = await file.text();
+      const response = await fetch(
+        `/api/families/${familyDetails.id}/import/csv`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            csv,
+            ...(importChildId ? { childId: importChildId } : {}),
+          }),
+        },
+      );
+      const payload = (await response.json().catch(() => null)) as {
+        importedLogs?: number;
+        importedGrowth?: number;
+        skipped?: number;
+        errors?: Array<{ row: number; reason: string }>;
+        error?: { message?: string };
+      } | null;
+      if (!response.ok) {
+        setImportError(payload?.error?.message ?? t("importCsvFailed"));
+        return;
+      }
+      setImportResult({
+        importedLogs: payload?.importedLogs ?? 0,
+        importedGrowth: payload?.importedGrowth ?? 0,
+        skipped: payload?.skipped ?? 0,
+        errors: payload?.errors ?? [],
+      });
+    } catch {
+      setImportError(t("importCsvFailed"));
+    } finally {
+      setImporting(false);
     }
   }
 
@@ -153,6 +211,68 @@ export function AccountSection({
             >
               {exporting === "csv" ? t("exportingData") : t("exportCsv")}
             </button>
+          </div>
+          <div className="csv-import-block">
+            <h4>{t("importCsvTitle")}</h4>
+            <p className="portal-muted">{t("importCsvHint")}</p>
+            {familyDetails.children.length > 1 && (
+              <label className="csv-import-child-select">
+                {t("importCsvDefaultChild")}
+                <select
+                  value={importChildId}
+                  onChange={(event) => setImportChildId(event.target.value)}
+                  disabled={busy || importing}
+                >
+                  {familyDetails.children.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="portal-secondary csv-import-picker">
+              {importing ? t("importingCsv") : t("importCsvButton")}
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                disabled={busy || importing}
+                hidden
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  void handleCsvImport(file);
+                }}
+              />
+            </label>
+            {importError && (
+              <p className="portal-error" role="alert">
+                {importError}
+              </p>
+            )}
+            {importResult && (
+              <div className="csv-import-summary" role="status">
+                <p>
+                  {t("importCsvSummary", {
+                    logs: importResult.importedLogs,
+                    growth: importResult.importedGrowth,
+                    skipped: importResult.skipped,
+                  })}
+                </p>
+                {importResult.errors.length > 0 && (
+                  <ul className="csv-import-errors">
+                    {importResult.errors.slice(0, 5).map((item) => (
+                      <li key={`${item.row}-${item.reason}`}>
+                        {t("importCsvRowError", {
+                          row: item.row,
+                          reason: item.reason,
+                        })}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </div>
         </section>
       </div>

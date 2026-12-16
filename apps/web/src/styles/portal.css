@@ -1148,3 +1148,52 @@ dialog.confirm-dialog {
   max-width: 14rem;
   font-size: 0.78rem;
 }
+
+.csv-import-block {
+  margin-top: 1.15rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgb(110 76 52 / 12%);
+  display: grid;
+  gap: 0.6rem;
+}
+
+.csv-import-block h4 {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--color-cocoa-900);
+}
+
+.csv-import-child-select {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  max-width: 20rem;
+}
+
+.csv-import-picker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  cursor: pointer;
+}
+
+.csv-import-summary {
+  padding: 0.65rem 0.85rem;
+  border-radius: 12px;
+  background: var(--surface-soft, #f7f2eb);
+  font-size: 0.86rem;
+}
+
+.csv-import-summary p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.csv-import-errors {
+  margin: 0.45rem 0 0;
+  padding-left: 1.15rem;
+  color: #a62626;
+  font-size: 0.8rem;
+}

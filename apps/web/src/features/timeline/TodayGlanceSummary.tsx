@@ -31,6 +31,7 @@ export function TodayGlanceSummary({
   nextMedicineAt,
   handoverEntries,
   formatTime,
+  formatDateTime,
   formatTimeAgo,
   breastfeedSummary,
   detailSummary,
@@ -59,6 +60,7 @@ export function TodayGlanceSummary({
   nextMedicineAt: Date | null;
   handoverEntries: Entry[];
   formatTime: (value: string | Date) => string;
+  formatDateTime?: (value: string | Date) => string;
   formatTimeAgo: (value: string | Date) => string;
   breastfeedSummary: (entry: Entry) => string;
   detailSummary: (entry: Entry) => string;
@@ -74,6 +76,21 @@ export function TodayGlanceSummary({
     useState<GlanceCategory | null>(null);
   const [handoverCopied, setHandoverCopied] = useState(false);
   const historyDialogRef = useRef<HTMLDialogElement>(null);
+
+  const latestDiaper = dayEntries
+    .filter((entry) => entry.type === "diaper")
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
+
+  function formatHandoverTimestamp(iso: string): string {
+    const entryDate = new Date(iso);
+    const nowDate = new Date(serverNow);
+    const sameLocalDay =
+      entryDate.getFullYear() === nowDate.getFullYear() &&
+      entryDate.getMonth() === nowDate.getMonth() &&
+      entryDate.getDate() === nowDate.getDate();
+    if (sameLocalDay || !formatDateTime) return formatTime(iso);
+    return formatDateTime(iso);
+  }
 
   const latestFeed = (() => {
     const candidates = [latestBottle, latestBreastfeed].filter(
@@ -217,14 +234,21 @@ export function TodayGlanceSummary({
                     kind={
                       latestFeed.type === "breastfeed" ? "breastfeed" : "bottle"
                     }
-                    size={15}
+                    size={16}
                   />
-                  <span>
-                    {t("lastFedLabel")}:{" "}
-                    <strong>{formatTimeAgo(latestFeed.startedAt)}</strong>
+                  <span className="today-right-now-text">
+                    <span className="today-right-now-primary">
+                      {t("lastFedLabel")}:{" "}
+                      <strong>{formatTimeAgo(latestFeed.startedAt)}</strong>
+                    </span>
                     {nextFeedEstimateTime &&
-                      nextFeedEstimateTime.valueOf() > serverNow &&
-                      ` · ${t("nextFeedEstimate", { time: formatTime(nextFeedEstimateTime) })}`}
+                      nextFeedEstimateTime.valueOf() > serverNow && (
+                        <span className="today-right-now-sub">
+                          {t("nextFeedEstimate", {
+                            time: formatTime(nextFeedEstimateTime),
+                          })}
+                        </span>
+                      )}
                   </span>
                 </button>
               )}
@@ -249,23 +273,38 @@ export function TodayGlanceSummary({
                     }
                   }}
                 >
-                  <ActivityIcon kind="sleep" size={15} />
-                  <span>
+                  <ActivityIcon kind="sleep" size={16} />
+                  <span className="today-right-now-text">
                     {wakeStatus === "sleeping" ? (
-                      <strong>{t("sleepingNow")}</strong>
+                      <span className="today-right-now-primary">
+                        <strong>{t("sleepingNow")}</strong>
+                      </span>
                     ) : wakeStatus === "stale" ? (
                       <>
-                        {t("sleepNotLoggedRecently")} ·{" "}
-                        <strong>{t("logMissedSleep")}</strong>
+                        <span className="today-right-now-sub">
+                          {t("sleepNotLoggedRecently")}
+                        </span>
+                        <span className="today-right-now-primary">
+                          <strong>{t("logMissedSleep")}</strong>
+                        </span>
                       </>
                     ) : (
                       <>
-                        {t("awakeFor")}{" "}
-                        <strong>
-                          {awakeMs !== null ? formatAwakeDuration(awakeMs) : ""}
-                        </strong>
-                        {wakeStatus === "now" && ` · ${t("napWindowNow")}`}
-                        {wakeStatus === "past" && ` · ${t("napWindowPast")}`}
+                        <span className="today-right-now-primary">
+                          {t("awakeFor")}{" "}
+                          <strong>
+                            {awakeMs !== null
+                              ? formatAwakeDuration(awakeMs)
+                              : ""}
+                          </strong>
+                        </span>
+                        {(wakeStatus === "now" || wakeStatus === "past") && (
+                          <span className="today-right-now-sub">
+                            {wakeStatus === "now"
+                              ? t("napWindowNow")
+                              : t("napWindowPast")}
+                          </span>
+                        )}
                       </>
                     )}
                   </span>
@@ -327,6 +366,13 @@ export function TodayGlanceSummary({
                           currentHealthSummary.milkTarget.progressPercent ?? 0,
                         ),
                       )}
+                      aria-valuetext={`${Math.min(
+                        100,
+                        Math.max(
+                          0,
+                          currentHealthSummary.milkTarget.progressPercent ?? 0,
+                        ),
+                      )}%`}
                       className={`health-progress ${
                         (currentHealthSummary.milkTarget.progressPercent ?? 0) <
                         50
@@ -370,7 +416,9 @@ export function TodayGlanceSummary({
                   <small>
                     {latestSleep?.status === "running"
                       ? t("timerRunning")
-                      : `${awakeMs !== null && !isSleepStale ? `${t("awakeFor")} ${formatAwakeDuration(awakeMs)} · ` : ""}${t("sleep")}: ${formatElapsed(sleepTotal)}`}
+                      : sleepTotal === 0 && (awakeMs === null || isSleepStale)
+                        ? t("sleepNotLoggedRecently")
+                        : `${awakeMs !== null && !isSleepStale ? `${t("awakeFor")} ${formatAwakeDuration(awakeMs)} · ` : ""}${t("sleep")}: ${formatElapsed(sleepTotal)}`}
                   </small>
                 </div>
                 <span className="today-card-chevron" aria-hidden="true">
@@ -470,7 +518,11 @@ export function TodayGlanceSummary({
               <small>
                 {latestPup
                   ? `${t("lastPup")}: ${formatTime(latestPup.startedAt)} · ${formatTimeAgo(latestPup.startedAt)}`
-                  : t("noEntries")}
+                  : latestDiaper
+                    ? `${t("lastEntry")}: ${formatTime(latestDiaper.startedAt)} · ${formatTimeAgo(latestDiaper.startedAt)}`
+                    : wetCount > 0 || pupCount > 0
+                      ? `${wetCount + pupCount} ${t("sessions")}`
+                      : t("noEntries")}
               </small>
             </button>
             <button
@@ -631,9 +683,19 @@ export function TodayGlanceSummary({
       </dialog>
 
       <details className="journal-handover" hidden={!visible}>
-        <summary>
-          <strong>{t("handoverTitle")}</strong>
-          <span>{t("handoverHelp")}</span>
+        <summary className="handover-summary">
+          <div className="asip-stash-title-row">
+            <span className="quick-activity-icon is-handover" aria-hidden="true">
+              <ActivityIcon kind="sparkle" size={18} />
+            </span>
+            <div className="asip-stash-title-text">
+              <strong>{t("handoverTitle")}</strong>
+              <span>{t("handoverHelp")}</span>
+            </div>
+          </div>
+          <span className="disclosure-chevron" aria-hidden="true">
+            ▾
+          </span>
         </summary>
         {handoverEntries.length > 0 ? (
           <>
@@ -648,7 +710,7 @@ export function TodayGlanceSummary({
                     {`: ${detailSummary(entry) || t("recordDetails")}`}
                   </span>
                   <small>
-                    {formatTime(entry.startedAt)}
+                    {formatHandoverTimestamp(entry.startedAt)}
                     {` · ${t("loggedBy")} ${entry.createdByDisplayName ?? ""}`}
                   </small>
                 </li>
@@ -656,7 +718,7 @@ export function TodayGlanceSummary({
             </ul>
             <div className="handover-share-row">
               <button
-                className="portal-inline-button"
+                className="portal-secondary handover-share-button"
                 onClick={() => void shareHandoverSummary()}
                 type="button"
               >

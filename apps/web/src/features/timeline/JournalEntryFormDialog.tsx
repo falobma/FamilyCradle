@@ -166,10 +166,17 @@ function JournalEntryFormInner({
       : [],
   );
   const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>(() =>
-    kind === "medicine" && Array.isArray(editingEntry?.details.symptoms)
+    (kind === "medicine" || kind === "symptom") &&
+    Array.isArray(editingEntry?.details.symptoms)
       ? (editingEntry.details.symptoms as string[])
       : [],
   );
+  const [symptomTempDraft, setSymptomTempDraft] = useState(() =>
+    kind === "symptom" && editingEntry?.details.temperatureC != null
+      ? String(editingEntry.details.temperatureC)
+      : "",
+  );
+  const [symptomValidationError, setSymptomValidationError] = useState("");
 
   const mpasiChildId =
     editingEntry?.childId ?? selectedChildren[0] ?? childrenList[0]?.id;
@@ -355,6 +362,23 @@ function JournalEntryFormInner({
           : {}),
         ...(selectedSymptoms.length > 0 ? { symptoms: selectedSymptoms } : {}),
       };
+    if (kind === "symptom") {
+      const rawTemp = data("temperatureC");
+      const parsedTemp = rawTemp ? Number(rawTemp) : undefined;
+      if (parsedTemp === undefined && selectedSymptoms.length === 0) {
+        setSymptomValidationError(t("symptomRequiredError"));
+        return;
+      }
+      setSymptomValidationError("");
+      details = {
+        ...(parsedTemp !== undefined ? { temperatureC: parsedTemp } : {}),
+        ...(data("measurementSite")
+          ? { measurementSite: data("measurementSite") }
+          : {}),
+        symptoms: selectedSymptoms,
+        ...(data("severity") ? { severity: data("severity") } : {}),
+      };
+    }
     if (kind === "medicine" && !editingEntry) {
       const medicineName = String(details.name ?? "")
         .trim()
@@ -1467,6 +1491,118 @@ function JournalEntryFormInner({
               }
             />
           </label>
+        </>
+      )}
+      {kind === "symptom" && (
+        <>
+          <div className="portal-form-row">
+            <label>
+              {t("temperatureC")}
+              <input
+                name="temperatureC"
+                type="number"
+                min="34"
+                max="43"
+                step="0.1"
+                placeholder={t("temperaturePlaceholder")}
+                value={symptomTempDraft}
+                onChange={(event) => {
+                  setSymptomTempDraft(event.target.value);
+                  if (symptomValidationError) setSymptomValidationError("");
+                }}
+              />
+            </label>
+            <label>
+              {t("tempSiteLabel")}
+              <select
+                name="measurementSite"
+                defaultValue={String(
+                  editingEntry?.details.measurementSite ?? "",
+                )}
+              >
+                <option value="">{t("optional")}</option>
+                {["forehead", "ear", "armpit", "rectal", "oral"].map((site) => (
+                  <option key={site} value={site}>
+                    {t(`tempSite_${site}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {symptomTempDraft !== "" &&
+            Number.isFinite(Number(symptomTempDraft)) && (
+              <div
+                className={`symptom-temp-badge ${
+                  Number(symptomTempDraft) >= 38
+                    ? "is-fever"
+                    : Number(symptomTempDraft) >= 37.5
+                      ? "is-elevated"
+                      : "is-normal"
+                }`}
+              >
+                {Number(symptomTempDraft) >= 38
+                  ? t("tempStatusFever")
+                  : Number(symptomTempDraft) >= 37.5
+                    ? t("tempStatusElevated")
+                    : t("tempStatusNormal")}
+              </div>
+            )}
+          <label>
+            {t("symptomSeverityLabel")}
+            <select
+              name="severity"
+              defaultValue={String(editingEntry?.details.severity ?? "")}
+            >
+              <option value="">{t("optional")}</option>
+              {["mild", "moderate", "severe"].map((level) => (
+                <option key={level} value={level}>
+                  {t(`symptomSeverity_${level}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="medicine-symptoms-field">
+            <span className="today-section-label">{t("symptomsLabel")}</span>
+            <div className="journal-time-chips">
+              {[
+                "fever",
+                "cough",
+                "runny_nose",
+                "congestion",
+                "vomiting",
+                "diarrhea",
+                "rash",
+                "fussy",
+                "ear_pain",
+                "poor_appetite",
+              ].map((symptom) => {
+                const active = selectedSymptoms.includes(symptom);
+                return (
+                  <button
+                    key={symptom}
+                    type="button"
+                    aria-pressed={active}
+                    className={`portal-inline-button symptom-chip${active ? " is-active" : ""}`}
+                    onClick={() => {
+                      if (symptomValidationError) setSymptomValidationError("");
+                      setSelectedSymptoms((current) =>
+                        current.includes(symptom)
+                          ? current.filter((item) => item !== symptom)
+                          : [...current, symptom],
+                      );
+                    }}
+                  >
+                    {t(`symptom_${symptom}`)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {symptomValidationError && (
+            <p className="portal-error" role="alert">
+              {symptomValidationError}
+            </p>
+          )}
         </>
       )}
       {kind !== "sleep" &&

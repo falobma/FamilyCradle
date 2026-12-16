@@ -1,3 +1,8 @@
+import {
+  LogEntryDetailsSchemas,
+  LogEntryTypeSchema,
+  UuidSchema,
+} from "@familycradle/shared";
 import { createHash } from "node:crypto";
 import { and, desc, eq, gte, isNull, lt, lte, sql } from "drizzle-orm";
 import { Router } from "express";
@@ -15,11 +20,14 @@ import {
   userProfile,
 } from "../db/schema.js";
 import { familyDate } from "../health/rules.js";
+import { createUuidV7 } from "../ids.js";
 import {
+  bumpFamilyRev,
   sendError as sendApiError,
   sessionUserId as userId,
 } from "./_shared.js";
 import type { Database } from "./_shared.js";
+import { csvCell, parseCsv } from "./csv-utils.js";
 
 const ReportSchema = z.strictObject({
   from: z.iso.date(),
@@ -144,6 +152,29 @@ function entryDescription(
         ? ` (${(details.symptoms as string[]).join(", ")})`
         : "";
     return `${valueLabel(language, "Obat", "Medicine")}: ${String(details.name ?? "")} · ${String(details.dose ?? "")} ${String(details.unit ?? "")}${tempPart}${symptomsPart}`;
+  }
+  if (entry.type === "symptom") {
+    const tempPart =
+      typeof details.temperatureC === "number"
+        ? `${details.temperatureC.toFixed(1)}°C`
+        : "";
+    const sitePart =
+      typeof details.measurementSite === "string"
+        ? `(${details.measurementSite})`
+        : "";
+    const severityPart =
+      typeof details.severity === "string" ? details.severity : "";
+    const symptomsPart =
+      Array.isArray(details.symptoms) && details.symptoms.length > 0
+        ? (details.symptoms as string[]).join(", ")
+        : "";
+    return `${valueLabel(language, "Suhu & Gejala", "Fever & Symptoms")}: ${[
+      [tempPart, sitePart].filter(Boolean).join(" "),
+      severityPart,
+      symptomsPart,
+    ]
+      .filter(Boolean)
+      .join(" · ")}`;
   }
   if (entry.type === "mpasi")
     return `${valueLabel(language, "MPASI", "Food")} ${String(details.mealType ?? "")}`;
@@ -377,13 +408,18 @@ export function createReportRouter(db: Database) {
         }
         if (sections.includes("medicine")) {
           const rows = entries
-            .filter((entry) => entry.type === "medicine")
+            .filter(
+              (entry) => entry.type === "medicine" || entry.type === "symptom",
+            )
             .map(
               (entry) =>
                 `${formatDateTime(entry.startedAt)} · ${entryDescription(entry, language)}`,
             );
           writeSection(
-            label("Riwayat obat yang dicatat", "Recorded medicine history"),
+            label(
+              "Riwayat obat, suhu & gejala",
+              "Recorded medicine, fever & symptoms",
+            ),
             rows,
           );
         }
@@ -442,12 +478,6 @@ export function createReportRouter(db: Database) {
       }
     },
   );
-
-  function csvCell(value: unknown): string {
-    const raw = value === null || value === undefined ? "" : String(value);
-    const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-    return `"${safe.replaceAll('"', '""')}"`;
-  }
 
   router.get(
     "/families/:fid/export",
@@ -531,6 +561,7 @@ export function createReportRouter(db: Database) {
 
         if (format === "csv") {
           const header = [
+            "record_kind",
             "started_at",
             "ended_at",
             "child",
@@ -538,11 +569,15 @@ export function createReportRouter(db: Database) {
             "status",
             "amount_ml",
             "duration_sec",
+            "weight_g",
+            "length_mm",
+            "head_circ_mm",
             "details",
             "note",
           ].join(",");
-          const lines = logRows.map((row) =>
+          const logLines = logRows.map((row) =>
             [
+              csvCell("log"),
               csvCell(row.startedAt),
               csvCell(row.endedAt ?? ""),
               csvCell(row.childId ? (childNames.get(row.childId) ?? "") : ""),
@@ -550,16 +585,90 @@ export function createReportRouter(db: Database) {
               csvCell(row.status),
               csvCell(row.amountMl ?? ""),
               csvCell(row.durationSec ?? ""),
+              csvCell(""),
+              csvCell(""),
+              csvCell(""),
               csvCell(row.details),
+              csvCell(row.note ?? ""),
+            ].join(","),
+          );
+          const growthLines = growthRows.map((row) =>
+            [
+              csvCell("growth"),
+              csvCell(row.measuredAt),
+              csvCell(""),
+              csvCell(childNames.get(row.childId) ?? ""),
+              csvCell("growth"),
+              csvCell("completed"),
+              csvCell(""),
+              csvCell(""),
+              csvCell(row.weightG ?? ""),
+              csvCell(row.lengthMm ?? ""),
+              csvCell(row.headCircMm ?? ""),
+              csvCell("{}"),
+              csvCell(row.note ?? ""),
+            ].join(","),
+          );
+          const vaccineLines = vaccineRows.map((row) =>
+            [
+              csvCell("vaccine"),
+              csvCell(row.givenDate ?? row.dueDate),
+              csvCell(""),
+              csvCell(childNames.get(row.childId) ?? ""),
+              csvCell(row.vaccineCode),
+              csvCell(
+                row.givenDate
+                  ? "done"
+                  : (row.statusOverride ?? "scheduled"),
+              ),
+              csvCell(""),
+              csvCell(""),
+              csvCell(""),
+              csvCell(""),
+              csvCell(""),
+              csvCell(
+                JSON.stringify({
+                  dueDate: row.dueDate,
+                  givenDate: row.givenDate,
+                  customName: row.customName,
+                  givenPlace: row.givenPlace,
+                  batchNumber: row.batchNumber,
+                }),
+              ),
+              csvCell(row.note ?? ""),
+            ].join(","),
+          );
+          const milestoneLines = milestoneRows.map((row) =>
+            [
+              csvCell("milestone"),
+              csvCell(row.achievedOn ?? ""),
+              csvCell(""),
+              csvCell(childNames.get(row.childId) ?? ""),
+              csvCell(row.definitionId),
+              csvCell(row.achieved ? "achieved" : "pending"),
+              csvCell(""),
+              csvCell(""),
+              csvCell(""),
+              csvCell(""),
+              csvCell(""),
+              csvCell("{}"),
               csvCell(row.note ?? ""),
             ].join(","),
           );
           response.setHeader("content-type", "text/csv; charset=utf-8");
           response.setHeader(
             "content-disposition",
-            `attachment; filename="familycradle-logs-${stamp}.csv"`,
+            `attachment; filename="familycradle-full-${stamp}.csv"`,
           );
-          response.send([header, ...lines].join("\r\n"));
+          response.send(
+            [
+              header,
+              ...logLines,
+              ...growthLines,
+              ...vaccineLines,
+              ...milestoneLines,
+            ].join("\r\n"),
+          );
           return;
         }
 
@@ -596,6 +705,381 @@ export function createReportRouter(db: Database) {
             2,
           ),
         );
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  const CsvImportSchema = z.strictObject({
+    csv: z.string().min(1).max(1_800_000),
+    childId: UuidSchema.optional(),
+  });
+
+  function parseIsoDateTime(raw: string): string | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const normalized =
+      /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(trimmed)
+        ? trimmed.replace(" ", "T") + "Z"
+        : trimmed;
+    const ms = Date.parse(normalized);
+    if (!Number.isFinite(ms)) return null;
+    return new Date(ms).toISOString();
+  }
+
+  function parseIsoDateOnly(raw: string): string | null {
+    const trimmed = raw.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+    const iso = parseIsoDateTime(trimmed);
+    return iso ? iso.slice(0, 10) : null;
+  }
+
+  function parseOptionalInt(raw: string): number | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const n = Number(trimmed);
+    if (!Number.isFinite(n)) return null;
+    return Math.round(n);
+  }
+
+  function parseOptionalFloat(raw: string): number | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  router.post(
+    "/families/:fid/import/csv",
+    async (request: Request, response: Response, next) => {
+      try {
+        const uid = userId(response);
+        if (!uid) {
+          sendError(response, 401, "Authentication required.");
+          return;
+        }
+        const fid = String(request.params.fid ?? "");
+        const body = CsvImportSchema.safeParse(request.body);
+        if (!body.success) {
+          sendError(response, 400, "Invalid CSV import payload.");
+          return;
+        }
+
+        const memberRow = await db
+          .select({ role: familyMember.role })
+          .from(familyMember)
+          .innerJoin(family, eq(family.id, familyMember.familyId))
+          .where(
+            and(
+              eq(familyMember.familyId, fid),
+              eq(familyMember.userId, uid),
+              isNull(familyMember.removedAt),
+              isNull(family.deletedAt),
+            ),
+          )
+          .get();
+
+        if (!memberRow) {
+          sendError(response, 404, "Family not found.");
+          return;
+        }
+
+        const rows = parseCsv(body.data.csv);
+        if (rows.length < 2) {
+          sendError(
+            response,
+            400,
+            "CSV file must include a header row and at least one data row.",
+          );
+          return;
+        }
+        if (rows.length - 1 > 5000) {
+          sendError(
+            response,
+            400,
+            "CSV import is limited to 5,000 rows per upload.",
+          );
+          return;
+        }
+
+        const headers = rows[0]!.map((h) => h.trim().toLowerCase());
+        const col = (record: string[], ...names: string[]): string => {
+          for (const name of names) {
+            const idx = headers.indexOf(name);
+            if (idx >= 0 && record[idx] !== undefined) {
+              return record[idx]!.trim();
+            }
+          }
+          return "";
+        };
+
+        const [childrenRows, existingLogs, existingGrowth] = await Promise.all([
+          db
+            .select({ id: child.id, name: child.name })
+            .from(child)
+            .where(and(eq(child.familyId, fid), isNull(child.deletedAt))),
+          db
+            .select({
+              childId: logEntry.childId,
+              type: logEntry.type,
+              startedAt: logEntry.startedAt,
+            })
+            .from(logEntry)
+            .where(and(eq(logEntry.familyId, fid), isNull(logEntry.deletedAt))),
+          db
+            .select({
+              childId: growthMeasurement.childId,
+              measuredAt: growthMeasurement.measuredAt,
+              weightG: growthMeasurement.weightG,
+              lengthMm: growthMeasurement.lengthMm,
+              headCircMm: growthMeasurement.headCircMm,
+            })
+            .from(growthMeasurement)
+            .where(
+              and(
+                eq(growthMeasurement.familyId, fid),
+                isNull(growthMeasurement.deletedAt),
+              ),
+            ),
+        ]);
+
+        const childByName = new Map(
+          childrenRows.map((c) => [c.name.trim().toLowerCase(), c.id]),
+        );
+        const defaultChildId =
+          (body.data.childId &&
+          childrenRows.some((c) => c.id === body.data.childId)
+            ? body.data.childId
+            : childrenRows.length === 1
+              ? childrenRows[0]!.id
+              : null);
+
+        const existingLogKeys = new Set(
+          existingLogs.map(
+            (r) => `${r.childId ?? ""}|${r.type}|${r.startedAt}`,
+          ),
+        );
+        const existingGrowthKeys = new Set(
+          existingGrowth.map(
+            (r) =>
+              `${r.childId}|${r.measuredAt}|${r.weightG ?? ""}|${r.lengthMm ?? ""}|${r.headCircMm ?? ""}`,
+          ),
+        );
+
+        const logsToInsert: Array<typeof logEntry.$inferInsert> = [];
+        const growthToInsert: Array<typeof growthMeasurement.$inferInsert> = [];
+        const errors: Array<{ row: number; reason: string }> = [];
+        let skipped = 0;
+        const now = new Date().toISOString();
+
+        const pushError = (rowNumber: number, reason: string) => {
+          if (errors.length < 25) errors.push({ row: rowNumber, reason });
+        };
+
+        for (let i = 1; i < rows.length; i += 1) {
+          const record = rows[i]!;
+          const rowNum = i + 1;
+          const kind = (
+            col(record, "record_kind", "kind") || "log"
+          ).toLowerCase();
+
+          if (kind === "vaccine" || kind === "milestone") {
+            skipped += 1;
+            continue;
+          }
+
+          const rawChildName = col(record, "child", "child_name").toLowerCase();
+          const resolvedChildId =
+            (rawChildName ? childByName.get(rawChildName) : undefined) ??
+            defaultChildId;
+
+          if (kind === "growth") {
+            if (!resolvedChildId) {
+              pushError(rowNum, "Could not match child for growth row.");
+              continue;
+            }
+            const measuredAt = parseIsoDateOnly(
+              col(record, "started_at", "measured_at", "date"),
+            );
+            if (!measuredAt) {
+              pushError(rowNum, "Invalid growth measurement date.");
+              continue;
+            }
+            const weightGDirect = parseOptionalInt(col(record, "weight_g"));
+            const weightKg = parseOptionalFloat(col(record, "weight_kg"));
+            const weightG =
+              weightGDirect ??
+              (weightKg !== null ? Math.round(weightKg * 1000) : null);
+
+            const lengthMmDirect = parseOptionalInt(col(record, "length_mm"));
+            const lengthCm = parseOptionalFloat(
+              col(record, "length_cm", "height_cm"),
+            );
+            const lengthMm =
+              lengthMmDirect ??
+              (lengthCm !== null ? Math.round(lengthCm * 10) : null);
+
+            const headMmDirect = parseOptionalInt(col(record, "head_circ_mm"));
+            const headCm = parseOptionalFloat(col(record, "head_circ_cm"));
+            const headCircMm =
+              headMmDirect ??
+              (headCm !== null ? Math.round(headCm * 10) : null);
+
+            if (weightG === null && lengthMm === null && headCircMm === null) {
+              pushError(
+                rowNum,
+                "Growth row needs weight, length, or head circumference.",
+              );
+              continue;
+            }
+            if (
+              (weightG !== null && (weightG < 400 || weightG > 40000)) ||
+              (lengthMm !== null && (lengthMm < 250 || lengthMm > 1400)) ||
+              (headCircMm !== null && (headCircMm < 200 || headCircMm > 650))
+            ) {
+              pushError(rowNum, "Growth measurement values out of valid range.");
+              continue;
+            }
+            const gKey = `${resolvedChildId}|${measuredAt}|${weightG ?? ""}|${lengthMm ?? ""}|${headCircMm ?? ""}`;
+            if (existingGrowthKeys.has(gKey)) {
+              skipped += 1;
+              continue;
+            }
+            existingGrowthKeys.add(gKey);
+            const note = col(record, "note").slice(0, 300) || null;
+            growthToInsert.push({
+              id: createUuidV7(),
+              familyId: fid,
+              childId: resolvedChildId,
+              measuredAt,
+              weightG,
+              lengthMm,
+              headCircMm,
+              note,
+              createdBy: uid,
+              createdAt: now,
+              updatedAt: now,
+              updatedBy: uid,
+              version: 1,
+              rev: 0,
+            });
+            continue;
+          }
+
+          // Log row
+          const rawType = col(record, "type").toLowerCase();
+          const parsedType = LogEntryTypeSchema.safeParse(rawType);
+          if (!parsedType.success) {
+            pushError(rowNum, `Unsupported log type "${rawType || "(empty)"}".`);
+            continue;
+          }
+          const entryType = parsedType.data;
+          if (entryType !== "pumping" && !resolvedChildId) {
+            pushError(rowNum, "Could not match child for log row.");
+            continue;
+          }
+          const startedAt = parseIsoDateTime(
+            col(record, "started_at", "start_time", "time", "date"),
+          );
+          if (!startedAt) {
+            pushError(rowNum, "Invalid started_at timestamp.");
+            continue;
+          }
+          const endedAtRaw = col(record, "ended_at", "end_time");
+          const endedAt = endedAtRaw ? parseIsoDateTime(endedAtRaw) : null;
+          const amountMl = parseOptionalInt(col(record, "amount_ml"));
+          let durationSec = parseOptionalInt(col(record, "duration_sec"));
+          if (durationSec === null && endedAt) {
+            const diff = Math.round(
+              (Date.parse(endedAt) - Date.parse(startedAt)) / 1000,
+            );
+            if (diff >= 0) durationSec = diff;
+          }
+
+          let parsedDetails: unknown = {};
+          const rawDetails = col(record, "details");
+          if (rawDetails) {
+            try {
+              parsedDetails = JSON.parse(rawDetails) as unknown;
+            } catch {
+              pushError(rowNum, "Invalid JSON in details column.");
+              continue;
+            }
+          } else {
+            // Sensible defaults for simple CSVs without a JSON details column
+            if (entryType === "bottle") parsedDetails = { milkType: "formula" };
+            else if (entryType === "diaper") parsedDetails = { kind: "wet" };
+            else if (entryType === "sleep")
+              parsedDetails = { category: "nap" };
+            else if (entryType === "pumping")
+              parsedDetails = { sideMode: "combined" };
+            else if (entryType === "breastfeed")
+              parsedDetails = {
+                leftSec: Math.max(60, durationSec ?? 300),
+                rightSec: 0,
+              };
+          }
+
+          const detailsCheck =
+            LogEntryDetailsSchemas[entryType].safeParse(parsedDetails);
+          if (!detailsCheck.success) {
+            pushError(
+              rowNum,
+              `Invalid details for ${entryType}: ${detailsCheck.error.issues[0]?.message ?? "validation failed"}.`,
+            );
+            continue;
+          }
+
+          const childIdForRow = entryType === "pumping" ? null : resolvedChildId;
+          const lKey = `${childIdForRow ?? ""}|${entryType}|${startedAt}`;
+          if (existingLogKeys.has(lKey)) {
+            skipped += 1;
+            continue;
+          }
+          existingLogKeys.add(lKey);
+
+          const note = col(record, "note").slice(0, 500) || null;
+          logsToInsert.push({
+            id: createUuidV7(),
+            familyId: fid,
+            childId: childIdForRow,
+            type: entryType,
+            status: "completed",
+            startedAt,
+            endedAt,
+            amountMl,
+            durationSec,
+            details: JSON.stringify(detailsCheck.data),
+            note,
+            source: "manual",
+            createdBy: uid,
+            createdAt: now,
+            updatedAt: now,
+            updatedBy: uid,
+            version: 1,
+            rev: 0,
+          });
+        }
+
+        if (logsToInsert.length > 0 || growthToInsert.length > 0) {
+          await db.transaction(async (tx) => {
+            const rev = await bumpFamilyRev(tx, fid);
+            for (const row of logsToInsert) {
+              await tx.insert(logEntry).values({ ...row, rev });
+            }
+            for (const row of growthToInsert) {
+              await tx.insert(growthMeasurement).values({ ...row, rev });
+            }
+          });
+        }
+
+        response.status(200).json({
+          importedLogs: logsToInsert.length,
+          importedGrowth: growthToInsert.length,
+          skipped,
+          errors,
+        });
       } catch (error) {
         next(error);
       }

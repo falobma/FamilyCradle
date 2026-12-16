@@ -42,6 +42,7 @@
   justify-content: space-between;
   gap: 1rem;
 }
+.journal-heading h1,
 .journal-heading h2 {
   margin: 0;
 }
@@ -450,6 +451,8 @@
   border-bottom: 1px solid rgb(110 76 52 / 10%);
 }
 .journal-recent-header .portal-inline-button {
+  display: inline-flex;
+  align-items: center;
   min-height: 36px;
   padding: 0 0.75rem;
   border-radius: var(--radius-pill);
@@ -469,6 +472,8 @@
 .journal-recent-header h3 {
   margin: 0;
   font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.25;
 }
 .journal-quick-actions {
   display: grid;
@@ -509,6 +514,8 @@
 }
 .journal-form-header h3 {
   margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
 }
 .journal-sleep-choice {
   min-width: 0;
@@ -818,6 +825,10 @@
 }
 .journal-detail-header h2 {
   margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.25rem, 3.5vw, 1.5rem);
+  font-weight: 600;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 .journal-detail-header p:last-child {
@@ -825,15 +836,42 @@
   color: var(--color-cocoa-600);
 }
 .journal-detail-close {
-  flex: 0 0 44px;
-  width: 44px;
+  flex: 0 0 auto;
+  min-width: 44px;
   height: 44px;
-  border: 0;
-  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  border: 1.5px solid var(--color-cocoa-300);
+  border-radius: 999px;
   background: var(--color-cocoa-100);
-  color: var(--color-cocoa-800);
+  color: var(--color-cocoa-900);
   cursor: pointer;
-  font-size: 1.4rem;
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgb(79 54 38 / 10%);
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    transform 100ms ease-out;
+}
+.journal-detail-close:hover {
+  background: var(--color-cocoa-200);
+  border-color: var(--color-cocoa-500);
+}
+.journal-detail-close:active {
+  transform: scale(0.95);
+}
+.journal-detail-close.is-labeled {
+  padding: 0 0.9rem 0 0.75rem;
+  font-size: 0.88rem;
+  font-weight: 800;
+}
+.journal-detail-close-icon {
+  font-size: 1.25rem;
+  line-height: 1;
 }
 .journal-detail-summary {
   display: grid;

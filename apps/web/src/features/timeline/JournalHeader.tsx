@@ -34,13 +34,13 @@ export function JournalHeader({
       <div>
         {activeTab === "record" ? (
           <>
-            <h2>{t("today")}</h2>
+            <h1>{t("today")}</h1>
             {selectedChild && (
               <p className="journal-heading-child">{selectedChild.name}</p>
             )}
           </>
         ) : (
-          <h2>{t("timeline")}</h2>
+          <h1>{t("timeline")}</h1>
         )}
         {(syncOffline || pendingCount > 0) && (
           <p className="journal-sync-pill" role="status">
@@ -75,6 +75,8 @@ export function JournalHeader({
           <ChevronLeftIcon size={18} aria-hidden="true" />
         </button>
         <input
+          id="journal-selected-date"
+          name="selectedDate"
           type="date"
           aria-label={t("selectDate")}
           value={selectedDate}

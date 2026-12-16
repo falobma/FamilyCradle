@@ -44,6 +44,7 @@ export const types = [
   "mpasi",
   "pumping",
   "medicine",
+  "symptom",
 ] as const;
 
 export const actionIcons: Record<string, string> = {
@@ -54,6 +55,7 @@ export const actionIcons: Record<string, string> = {
   mpasi: "🥣",
   pumping: "🫙",
   medicine: "💊",
+  symptom: "🌡️",
 };
 
 export const sleepLocations = [

@@ -280,6 +280,10 @@
   background: var(--color-coral-100, #fce4df);
 }
 
+.quick-activity-icon.is-symptom {
+  background: #fde8d7;
+}
+
 /* Zone 3: Unified Today at a Glance Bento */
 .today-bento {
   display: grid;
@@ -468,7 +472,9 @@
   background: transparent;
   box-shadow: none;
 }
+.journal-record .journal-heading h1,
 .journal-record .journal-heading h2,
+.journal-timeline .journal-heading h1,
 .journal-timeline .journal-heading h2 {
   font-family: var(--font-display);
   font-size: clamp(1.7rem, 5vw, 2.15rem);
@@ -502,22 +508,50 @@
 .journal-record .journal-today-jump {
   margin-left: 0.25rem;
 }
+.schedule-checklist-section {
+  margin: 0.55rem 0 0.75rem;
+}
+.schedule-section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 26px;
+  margin-bottom: 0.35rem;
+}
 .schedule-checklist-grid {
   grid-template-columns: 1fr;
-  gap: 0.65rem;
+  gap: 0.5rem;
+}
+@media (min-width: 960px) {
+  .schedule-checklist-section {
+    margin: 0.85rem 0 1rem;
+  }
+  .schedule-checklist-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
 }
 .schedule-card,
 .schedule-card-feeding,
 .schedule-card-pumping {
-  gap: 0.6rem;
-  padding: 1.1rem 1.2rem;
+  gap: 0.25rem;
+  padding: 0.55rem 0.85rem;
   border: 1px solid var(--color-cocoa-200);
-  border-radius: 1.1rem;
+  border-radius: 1rem;
   background: var(--color-cocoa-50);
   box-shadow: none;
 }
+@media (min-width: 960px) {
+  .schedule-card,
+  .schedule-card-feeding,
+  .schedule-card-pumping {
+    gap: 0.4rem;
+    padding: 0.8rem 1rem;
+  }
+}
 .schedule-card.is-priority {
-  box-shadow: 0 10px 24px rgb(79 54 38 / 6%);
+  box-shadow: 0 8px 20px rgb(79 54 38 / 6%);
 }
 .schedule-card-feeding,
 .schedule-card-feeding.is-priority {
@@ -538,6 +572,20 @@
 .schedule-card.is-priority:hover {
   box-shadow: 0 10px 24px rgb(79 54 38 / 8%);
 }
+.schedule-card-header {
+  align-items: center;
+  gap: 0.5rem;
+}
+.schedule-card-title-group {
+  min-width: 0;
+  gap: 0.45rem;
+}
+.schedule-icon-badge {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 0.65rem;
+}
 .schedule-icon-badge.is-feeding {
   background: #f8eadb;
 }
@@ -545,11 +593,72 @@
   background: #dcece3;
 }
 .schedule-card-header h3 {
+  font-size: 0.9rem;
+  line-height: 1.2;
   font-weight: 800;
+}
+.schedule-card-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.4rem;
+  min-width: 0;
+}
+.schedule-card-child {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.06rem 0.45rem;
+  border-radius: 999px;
+  background: rgb(110 76 52 / 9%);
+  color: var(--color-cocoa-700);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
 }
 .schedule-progress-pill {
   background: rgb(255 255 255 / 70%);
   color: var(--color-cocoa-700);
+}
+.schedule-progress-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 32px;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid rgb(110 76 52 / 14%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 78%);
+  color: var(--color-cocoa-800);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.schedule-progress-toggle:hover {
+  background: #ffffff;
+  border-color: var(--color-cocoa-400, #a3866c);
+  color: var(--color-cocoa-900);
+}
+.schedule-progress-toggle:focus-visible {
+  outline: 2px solid var(--color-cocoa-700);
+  outline-offset: 2px;
+}
+.schedule-progress-toggle.is-expanded {
+  background: var(--color-cocoa-800);
+  border-color: var(--color-cocoa-800);
+  color: #fffdf9;
+}
+.schedule-expand-chevron {
+  font-size: 0.72rem;
+  opacity: 0.85;
 }
 .schedule-gear-button {
   width: 44px;
@@ -557,11 +666,16 @@
   border-color: transparent;
   background: transparent;
 }
+.schedule-section-bar .schedule-gear-button {
+  margin: -0.55rem -0.5rem -0.55rem 0;
+}
 .schedule-next-hero,
 .schedule-next-hero.is-overdue {
-  padding: 0.25rem 0;
+  min-height: 44px;
+  padding: 0.1rem 0;
+  gap: 0.6rem;
   border: 0;
-  border-radius: 0;
+  border-radius: 0.65rem;
   background: transparent;
 }
 .schedule-next-hero:hover {
@@ -570,20 +684,51 @@
   background: transparent;
   box-shadow: none;
 }
+.schedule-next-hero:focus-visible {
+  outline: 2px solid var(--color-cocoa-700);
+  outline-offset: 2px;
+}
+.schedule-next-hero-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.45rem;
+  min-width: 0;
+}
+.schedule-next-hero-time-row {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+}
 .schedule-next-hero-clock {
-  font-size: 1.8rem;
+  font-size: 1.25rem;
+  line-height: 1.1;
+}
+@media (min-width: 960px) {
+  .schedule-next-hero-clock {
+    font-size: 1.45rem;
+  }
 }
 .schedule-status-pill.is-next,
 .schedule-status-pill.is-overdue {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
   padding: 0;
   background: transparent;
   color: var(--color-cocoa-700);
+  font-size: 0.78rem;
 }
 .schedule-status-pill.is-overdue {
   color: #935019;
 }
+.schedule-status-dot {
+  opacity: 0.55;
+}
 .schedule-check-cta,
 .schedule-check-cta.is-overdue {
+  padding: 0.42rem 0.85rem;
+  font-size: 0.82rem;
   background: var(--color-cocoa-800);
   color: #fffdf9;
 }
@@ -592,22 +737,38 @@
   color: var(--color-cocoa-800);
   box-shadow: inset 0 0 0 1px var(--color-cocoa-300);
 }
+.schedule-expanded-body {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 0.35rem;
+  border-top: 1px dashed rgb(110 76 52 / 14%);
+}
+.schedule-expanded-body .schedule-card-meta {
+  margin: 0;
+  font-size: 0.78rem;
+}
 .schedule-expand-button {
   min-height: 36px;
   text-decoration: none;
 }
 .today-quick-panel {
-  gap: 1rem;
-  margin: 1.5rem 0;
+  gap: 0.8rem;
+  margin: 0.9rem 0;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
 }
+@media (min-width: 960px) {
+  .today-quick-panel {
+    gap: 1rem;
+    margin: 1.35rem 0;
+  }
+}
 .quick-instant-block,
 .quick-activity-block {
-  gap: 0.7rem;
+  gap: 0.6rem;
 }
 .quick-instant-pill,
 .quick-instant-pill.is-milk,
@@ -625,8 +786,14 @@
   color: var(--color-cocoa-600);
 }
 .today-bento {
-  gap: 0.75rem;
-  margin: 1.5rem 0;
+  gap: 0.65rem;
+  margin: 0.9rem 0;
+}
+@media (min-width: 960px) {
+  .today-bento {
+    gap: 0.75rem;
+    margin: 1.35rem 0;
+  }
 }
 .today-bento-primary {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
@@ -665,29 +832,60 @@
 
 /* Compact "Right now" status strip & handover share */
 .today-right-now-strip {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.75rem), 1fr));
   gap: 0.5rem;
-  margin-bottom: 0.75rem;
+  margin-bottom: 0;
 }
 
 .today-right-now-pill {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 0.45rem;
-  min-height: 40px;
-  padding: 0.4rem 0.8rem;
-  border-radius: 999px;
+  gap: 0.5rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.9rem;
   border: 1px solid var(--color-cocoa-200, #e6dccf);
   background: var(--color-cream-50, #fffdf9);
   color: var(--color-cocoa-900, #3f2d21);
   font: inherit;
-  font-size: 0.86rem;
+  font-size: 0.82rem;
+  line-height: 1.25;
+  text-align: left;
   cursor: pointer;
   transition:
     transform 140ms ease,
     border-color 160ms ease,
     background-color 160ms ease;
+}
+
+.today-right-now-pill svg {
+  flex: 0 0 auto;
+}
+
+.today-right-now-pill:focus-visible {
+  outline: 2px solid var(--color-cocoa-700);
+  outline-offset: 2px;
+}
+
+.today-right-now-text {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.today-right-now-primary {
+  color: var(--color-cocoa-900, #3f2d21);
+  font-size: 0.8rem;
+  line-height: 1.25;
+}
+
+.today-right-now-sub {
+  color: var(--color-cocoa-700, #7c6555);
+  font-size: 0.74rem;
+  line-height: 1.2;
 }
 
 .today-right-now-pill:hover {
@@ -713,7 +911,18 @@
 .handover-share-row {
   display: flex;
   justify-content: flex-end;
-  margin-top: 0.65rem;
+  margin-top: 0.75rem;
+}
+
+.handover-share-button {
+  min-height: 36px;
+  padding: 0.35rem 0.95rem;
+  font-size: 0.85rem;
+}
+
+.quick-activity-icon.is-handover {
+  background: #f5eadb;
+  color: var(--color-cocoa-700);
 }
 
 /* ASIP milk stash tracker & medicine symptom chips */
@@ -724,7 +933,21 @@
 .asip-stash-title-row {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.asip-stash-title-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.asip-stash-title-text small {
+  color: var(--color-cocoa-600);
+  font-size: 0.8rem;
+  line-height: 1.3;
 }
 
 .asip-stash-metric {
@@ -826,4 +1049,30 @@
   background: var(--color-cocoa-900);
   color: #fffdfa;
   border-color: var(--color-cocoa-900);
+}
+
+.symptom-temp-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: fit-content;
+  padding: 0.3rem 0.7rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.symptom-temp-badge.is-fever {
+  background: #fde2e1;
+  color: #a62626;
+}
+
+.symptom-temp-badge.is-elevated {
+  background: #fef1d6;
+  color: #9a5b00;
+}
+
+.symptom-temp-badge.is-normal {
+  background: #e5f4ea;
+  color: #1f6b3b;
 }
