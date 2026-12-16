@@ -36,6 +36,7 @@ const EnvironmentSchema = z
       .int()
       .positive()
       .default(200),
+    AI_WEEKLY_LIMIT_PER_FAMILY: z.coerce.number().int().positive().default(10),
     VAPID_PUBLIC_KEY: z.string().min(1).optional(),
     VAPID_PRIVATE_KEY: z.string().min(1).optional(),
     VAPID_SUBJECT: z.string().min(1).optional(),

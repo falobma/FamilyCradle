@@ -29,6 +29,7 @@ describe("server environment", () => {
     expect(environment.AI_API_KEY).toBeUndefined();
     expect(environment.AI_DAILY_ONDEMAND_LIMIT_PER_FAMILY).toBe(50);
     expect(environment.AI_DAILY_GLOBAL_LIMIT_PER_FAMILY).toBe(200);
+    expect(environment.AI_WEEKLY_LIMIT_PER_FAMILY).toBe(10);
   });
 
   it("accepts custom AI family quota limits", () => {
@@ -36,10 +37,12 @@ describe("server environment", () => {
       ...validEnvironment,
       AI_DAILY_ONDEMAND_LIMIT_PER_FAMILY: "75",
       AI_DAILY_GLOBAL_LIMIT_PER_FAMILY: "300",
+      AI_WEEKLY_LIMIT_PER_FAMILY: "12",
     });
 
     expect(environment.AI_DAILY_ONDEMAND_LIMIT_PER_FAMILY).toBe(75);
     expect(environment.AI_DAILY_GLOBAL_LIMIT_PER_FAMILY).toBe(300);
+    expect(environment.AI_WEEKLY_LIMIT_PER_FAMILY).toBe(12);
   });
 
   it("rejects auth URLs that do not match the app origin", () => {

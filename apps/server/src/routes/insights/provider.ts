@@ -94,6 +94,7 @@ export async function callOpenRouter(
     throw error;
   }
   const result = (await response.json()) as {
+    model?: string;
     choices?: Array<{
       message?: { content?: string };
       finish_reason?: string;
@@ -102,15 +103,28 @@ export async function callOpenRouter(
       prompt_tokens?: number;
       completion_tokens?: number;
       total_tokens?: number;
+      reasoning_tokens?: number;
+      completion_tokens_details?: {
+        reasoning_tokens?: number;
+      };
     };
   };
+  const resolvedModel =
+    typeof result.model === "string" && result.model.trim().length > 0
+      ? result.model.trim()
+      : model;
   return {
     text: result.choices?.[0]?.message?.content ?? "",
     finishReason: result.choices?.[0]?.finish_reason,
+    model: resolvedModel,
     usage: result.usage
       ? {
           prompt: result.usage.prompt_tokens ?? 0,
           completion: result.usage.completion_tokens ?? 0,
+          thinking:
+            result.usage.completion_tokens_details?.reasoning_tokens ??
+            result.usage.reasoning_tokens ??
+            0,
           total: result.usage.total_tokens ?? 0,
         }
       : null,

@@ -50,6 +50,20 @@ export function localMidnight(date: string, timezone: string) {
   return new Date(timestamp).toISOString();
 }
 
+export function currentWeek(now: Date, timezone: string) {
+  const today = dateParts(now, timezone);
+  const day = new Date(`${today}T00:00:00.000Z`).getUTCDay();
+  const mondayOffset = (day + 6) % 7;
+  const start = addDays(today, -mondayOffset);
+  const endExclusive = addDays(start, 7);
+  return {
+    start,
+    end: addDays(endExclusive, -1),
+    startAt: localMidnight(start, timezone),
+    endAt: localMidnight(endExclusive, timezone),
+  };
+}
+
 export function previousWeek(now: Date, timezone: string) {
   const today = dateParts(now, timezone);
   const day = new Date(`${today}T00:00:00.000Z`).getUTCDay();

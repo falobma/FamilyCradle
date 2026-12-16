@@ -31,8 +31,29 @@
 :root[data-theme="dark"] .ai-consent-prompt,
 :root[data-theme="dark"] .ai-doctor-note,
 :root[data-theme="dark"] .ai-population-note,
+:root[data-theme="dark"] .ai-quota-badge,
 :root[data-theme="dark"] .ai-feedback-button[aria-pressed="true"] {
   background-color: var(--surface-soft);
+}
+
+:root[data-theme="dark"] .ai-quota-badge {
+  border-color: var(--border-subtle);
+  color: var(--color-cocoa-700);
+}
+
+:root[data-theme="dark"] .ai-quota-badge[data-exhausted="true"],
+:root[data-theme="dark"] .ai-quota-notice {
+  border-color: rgb(248 113 113 / 35%);
+  background-color: rgb(127 29 29 / 28%);
+}
+
+:root[data-theme="dark"] .ai-quota-badge[data-exhausted="true"],
+:root[data-theme="dark"] .ai-quota-notice p {
+  color: #fecaca;
+}
+
+:root[data-theme="dark"] .ai-insight-footer {
+  border-top-color: var(--border-subtle);
 }
 
 :root[data-theme="dark"] .ai-feedback-button {

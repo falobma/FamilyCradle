@@ -18,21 +18,30 @@ type InsightContent = {
   askYourDoctor: string[];
   missingData?: string[];
 };
+type WeeklyQuota = {
+  used: number;
+  limit: number;
+  remaining: number;
+  resetsAt: string;
+};
 type SavedInsight = {
   id?: string;
   kind: InsightKind;
+  model?: string;
   content: InsightContent;
   createdAt: string;
   feedback: "helpful" | "not_helpful" | "unsafe" | null;
   tokenUsage?: {
     prompt: number;
     completion: number;
+    thinking?: number;
     total: number;
   } | null;
 };
 type Dashboard = {
   childId: string;
   consentEnabled: boolean;
+  weeklyQuota?: WeeklyQuota;
   populationComparison?: {
     source: string;
     status: string;
@@ -139,6 +148,7 @@ function InsightCard({
     dateStyle: "medium",
     timeStyle: "short",
   });
+  const numberFormat = new Intl.NumberFormat(locale);
   const insightId = insight.id;
   return (
     <article className="ai-insight-card">
@@ -191,15 +201,6 @@ function InsightCard({
             </ul>
           </div>
         )}
-      {insight.tokenUsage && insight.tokenUsage.total > 0 && (
-        <p className="ai-token-usage">
-          {t("aiTokenUsage", {
-            prompt: insight.tokenUsage.prompt,
-            completion: insight.tokenUsage.completion,
-            total: insight.tokenUsage.total,
-          })}
-        </p>
-      )}
       <div className="ai-feedback" aria-label={t("aiFeedback")}>
         {insightId &&
           (
@@ -221,6 +222,24 @@ function InsightCard({
             </button>
           ))}
       </div>
+      {(insight.model || insight.tokenUsage) && (
+        <footer className="ai-insight-footer">
+          {insight.model && (
+            <span className="ai-model-tag">
+              {t("aiModelLabel", { model: insight.model })}
+            </span>
+          )}
+          {insight.tokenUsage && (
+            <span className="ai-token-usage">
+              {t("aiTokenUsage", {
+                input: numberFormat.format(insight.tokenUsage.prompt),
+                output: numberFormat.format(insight.tokenUsage.completion),
+                thinking: numberFormat.format(insight.tokenUsage.thinking ?? 0),
+              })}
+            </span>
+          )}
+        </footer>
+      )}
     </article>
   );
 }
@@ -303,6 +322,7 @@ export function AiInsights({
       const result = await request<{
         id?: string;
         kind: InsightKind;
+        model?: string;
         content: InsightContent;
         createdAt: string;
         feedback?: SavedInsight["feedback"];
@@ -311,6 +331,7 @@ export function AiInsights({
         rejectionReason?: string;
         rejectionDetail?: string;
         tokenUsage?: SavedInsight["tokenUsage"];
+        weeklyQuota?: WeeklyQuota;
       }>(`/api/children/${childId}/insights`, "POST", {
         kind,
         language: selectedLanguage,
@@ -332,20 +353,26 @@ export function AiInsights({
         tokenUsage: result.tokenUsage ?? null,
       };
       setLatestResult({ childId, insight: generated });
-      if (result.id)
-        setDashboard((current) =>
-          current?.childId === childId
-            ? {
-                ...current,
-                insights: [
-                  generated,
-                  ...current.insights.filter(
-                    (insight) => insight.id !== result.id,
-                  ),
-                ].slice(0, 10),
-              }
-            : current,
-        );
+      setDashboard((current) =>
+        current?.childId === childId
+          ? {
+              ...current,
+              ...(result.weeklyQuota
+                ? { weeklyQuota: result.weeklyQuota }
+                : {}),
+              ...(result.id
+                ? {
+                    insights: [
+                      generated,
+                      ...current.insights.filter(
+                        (insight) => insight.id !== result.id,
+                      ),
+                    ].slice(0, 10),
+                  }
+                : {}),
+            }
+          : current,
+      );
     } catch (requestError) {
       setError({
         childId,
@@ -397,7 +424,16 @@ export function AiInsights({
   const currentError = error?.childId === childId ? error.message : "";
   const loading = Boolean(childId) && !currentDashboard && !currentError;
   const week = currentDashboard?.week;
+  const weeklyQuota = currentDashboard?.weeklyQuota;
+  const weeklyQuotaReached = Boolean(
+    weeklyQuota && weeklyQuota.remaining === 0,
+  );
   const locale = i18n.resolvedLanguage === "en" ? "en-US" : "id-ID";
+  const quotaResetLabel = weeklyQuota
+    ? new Intl.DateTimeFormat(locale, {
+        dateStyle: "medium",
+      }).format(new Date(weeklyQuota.resetsAt))
+    : "";
   const weekLabel = week
     ? new Intl.DateTimeFormat(locale, {
         dateStyle: "medium",
@@ -559,6 +595,25 @@ export function AiInsights({
                 <h2 id="ai-tools-heading">{t("aiToolsTitle")}</h2>
                 <p>{t("aiToolsDescription")}</p>
               </div>
+              {weeklyQuota && (
+                <div className="ai-quota-summary">
+                  <span
+                    className="ai-quota-badge"
+                    data-exhausted={weeklyQuotaReached ? "true" : "false"}
+                  >
+                    {t("aiWeeklyQuotaBadge", {
+                      remaining: weeklyQuota.remaining,
+                      limit: weeklyQuota.limit,
+                    })}
+                  </span>
+                  <small className="ai-quota-detail">
+                    {t("aiWeeklyQuotaDetail", {
+                      used: weeklyQuota.used,
+                      resetDate: quotaResetLabel,
+                    })}
+                  </small>
+                </div>
+              )}
             </div>
             {!consentEnabled && (
               <div className="ai-consent-prompt">
@@ -570,6 +625,16 @@ export function AiInsights({
                 >
                   {t("aiOpenSettings")}
                 </button>
+              </div>
+            )}
+            {weeklyQuota && weeklyQuotaReached && (
+              <div className="ai-quota-notice" role="status">
+                <p>
+                  {t("aiWeeklyQuotaExhausted", {
+                    limit: weeklyQuota.limit,
+                    resetDate: quotaResetLabel,
+                  })}
+                </p>
               </div>
             )}
             <div className="ai-action-grid">
@@ -585,6 +650,7 @@ export function AiInsights({
                       loading ||
                       !currentDashboard ||
                       pendingKind !== null ||
+                      weeklyQuotaReached ||
                       !childId
                     }
                     onClick={() => void generate(kind)}

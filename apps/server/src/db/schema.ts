@@ -209,6 +209,7 @@ export const logEntry = sqliteTable(
         "mpasi",
         "pumping",
         "medicine",
+        "symptom",
       ],
     }).notNull(),
     status: text("status", { enum: ["completed", "running", "paused"] })
@@ -601,6 +602,7 @@ export const aiInsight = sqliteTable(
     inputHash: text("input_hash").notNull(),
     promptTokens: integer("prompt_tokens"),
     completionTokens: integer("completion_tokens"),
+    thinkingTokens: integer("thinking_tokens"),
     totalTokens: integer("total_tokens"),
     createdBy: text("created_by")
       .notNull()
@@ -619,6 +621,7 @@ export const aiInsight = sqliteTable(
       table.childId,
       table.createdAt,
     ),
+    index("ai_insight_family_created_idx").on(table.familyId, table.createdAt),
     index("ai_insight_family_rev_idx").on(table.familyId, table.rev),
   ],
 );

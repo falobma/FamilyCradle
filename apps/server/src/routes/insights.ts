@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq, gte, isNull, lt, lte } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, lt, lte, sql } from "drizzle-orm";
 import { Router } from "express";
 import {
   aiInsight,
@@ -23,6 +23,7 @@ import type { Database as Db } from "./_shared.js";
 import {
   addDays,
   calculateMetrics,
+  currentWeek,
   dateParts,
   detailsFor,
   localMidnight,
@@ -43,12 +44,52 @@ import {
   GenerateSchema,
   PROMPT_VERSION,
   UuidSchema,
+  WEEKLY_SUCCESSFUL_LIMIT,
 } from "./insights/types.js";
 import type {
   JsonRecord,
   Language,
   ProviderResponse,
 } from "./insights/types.js";
+
+function normalizeTokenUsage(usage: ProviderResponse["usage"]) {
+  if (!usage) return null;
+  return {
+    prompt: usage.prompt,
+    completion: usage.completion,
+    thinking: usage.thinking ?? 0,
+    total: usage.total,
+  };
+}
+
+function buildWeeklyQuota(used: number, limit: number, resetsAt: string) {
+  return {
+    used,
+    limit,
+    remaining: Math.max(0, limit - used),
+    resetsAt,
+  };
+}
+
+async function countWeeklySuccessfulInsights(
+  executor: Pick<Db, "select">,
+  familyId: string,
+  weekStartAt: string,
+  weekEndAt: string,
+) {
+  const row = await executor
+    .select({ count: sql<number>`count(*)` })
+    .from(aiInsight)
+    .where(
+      and(
+        eq(aiInsight.familyId, familyId),
+        gte(aiInsight.createdAt, weekStartAt),
+        lt(aiInsight.createdAt, weekEndAt),
+      ),
+    )
+    .get();
+  return Number(row?.count ?? 0);
+}
 
 export function createInsightsRouter(
   db: Db,
@@ -57,6 +98,7 @@ export function createInsightsRouter(
     model?: string;
     onDemandLimit?: number;
     globalLimit?: number;
+    weeklyLimit?: number;
     generate?: (prompt: string) => Promise<ProviderResponse>;
     now?: () => Date;
   } = {},
@@ -66,6 +108,7 @@ export function createInsightsRouter(
   const model = options.model ?? "openai/gpt-6-luna";
   const onDemandLimit = options.onDemandLimit ?? DAILY_ON_DEMAND_LIMIT;
   const globalLimit = options.globalLimit ?? DAILY_GLOBAL_LIMIT;
+  const weeklyLimit = options.weeklyLimit ?? WEEKLY_SUCCESSFUL_LIMIT;
   const generate = options.generate
     ? (_apiKey: string, _model: string, prompt: string) =>
         options.generate!(prompt)
@@ -354,42 +397,65 @@ export function createInsightsRouter(
       const context = await getContext(childId, userId);
       if (!context)
         return void sendError(response, 404, "NOT_FOUND", "Child not found.");
-      const data = await loadData(context, userId, now());
-      const insights = await db
-        .select({
-          id: aiInsight.id,
-          kind: aiInsight.kind,
-          content: aiInsight.content,
-          createdAt: aiInsight.createdAt,
-          feedback: aiInsight.feedback,
-          promptTokens: aiInsight.promptTokens,
-          completionTokens: aiInsight.completionTokens,
-          totalTokens: aiInsight.totalTokens,
-        })
-        .from(aiInsight)
-        .where(
-          and(
-            eq(aiInsight.familyId, context.familyId),
-            eq(aiInsight.childId, childId),
-          ),
-        )
-        .orderBy(desc(aiInsight.createdAt))
-        .limit(10);
+      const currentTime = now();
+      const quotaWeek = currentWeek(currentTime, context.timezone);
+      const [data, insights, usedThisWeek] = await Promise.all([
+        loadData(context, userId, currentTime),
+        db
+          .select({
+            id: aiInsight.id,
+            kind: aiInsight.kind,
+            model: aiInsight.model,
+            content: aiInsight.content,
+            createdAt: aiInsight.createdAt,
+            feedback: aiInsight.feedback,
+            promptTokens: aiInsight.promptTokens,
+            completionTokens: aiInsight.completionTokens,
+            thinkingTokens: aiInsight.thinkingTokens,
+            totalTokens: aiInsight.totalTokens,
+          })
+          .from(aiInsight)
+          .where(
+            and(
+              eq(aiInsight.familyId, context.familyId),
+              eq(aiInsight.childId, childId),
+            ),
+          )
+          .orderBy(desc(aiInsight.createdAt))
+          .limit(10),
+        countWeeklySuccessfulInsights(
+          db,
+          context.familyId,
+          quotaWeek.startAt,
+          quotaWeek.endAt,
+        ),
+      ]);
       response.json({
         consentEnabled: context.aiConsent,
         week: data.week,
+        weeklyQuota: buildWeeklyQuota(
+          usedThisWeek,
+          weeklyLimit,
+          quotaWeek.endAt,
+        ),
         populationComparison: data.populationComparison,
         insights: insights.map((insight) => ({
-          ...insight,
+          id: insight.id,
+          kind: insight.kind,
+          model: insight.model,
           content: JSON.parse(insight.content),
+          createdAt: insight.createdAt,
+          feedback: insight.feedback,
           tokenUsage:
             insight.promptTokens === null &&
             insight.completionTokens === null &&
+            insight.thinkingTokens === null &&
             insight.totalTokens === null
               ? null
               : {
                   prompt: insight.promptTokens ?? 0,
                   completion: insight.completionTokens ?? 0,
+                  thinking: insight.thinkingTokens ?? 0,
                   total: insight.totalTokens ?? 0,
                 },
         })),
@@ -514,6 +580,7 @@ export function createInsightsRouter(
       const cutoff = new Date(
         currentTime.valueOf() - 24 * 60 * 60_000,
       ).toISOString();
+      const quotaWeek = currentWeek(currentTime, context.timezone);
       const cached = await db
         .select()
         .from(aiInsight)
@@ -528,21 +595,55 @@ export function createInsightsRouter(
         )
         .get();
       if (cached) {
+        const usedThisWeek = await countWeeklySuccessfulInsights(
+          db,
+          context.familyId,
+          quotaWeek.startAt,
+          quotaWeek.endAt,
+        );
         response.json({
           id: cached.id,
           kind: cached.kind,
+          model: cached.model,
           content: JSON.parse(cached.content),
           createdAt: cached.createdAt,
           feedback: cached.feedback,
-          tokenUsage: {
-            prompt: cached.promptTokens ?? 0,
-            completion: cached.completionTokens ?? 0,
-            total: cached.totalTokens ?? 0,
-          },
+          tokenUsage:
+            cached.promptTokens === null &&
+            cached.completionTokens === null &&
+            cached.thinkingTokens === null &&
+            cached.totalTokens === null
+              ? null
+              : {
+                  prompt: cached.promptTokens ?? 0,
+                  completion: cached.completionTokens ?? 0,
+                  thinking: cached.thinkingTokens ?? 0,
+                  total: cached.totalTokens ?? 0,
+                },
           cached: true,
           populationComparison: data.populationComparison,
+          weeklyQuota: buildWeeklyQuota(
+            usedThisWeek,
+            weeklyLimit,
+            quotaWeek.endAt,
+          ),
         });
         return;
+      }
+
+      const usedThisWeek = await countWeeklySuccessfulInsights(
+        db,
+        context.familyId,
+        quotaWeek.startAt,
+        quotaWeek.endAt,
+      );
+      if (usedThisWeek >= weeklyLimit) {
+        return void sendError(
+          response,
+          429,
+          "AI_WEEKLY_LIMIT_EXCEEDED",
+          `The family AI limit of ${weeklyLimit} successful insights per week has been reached. Please try again next week.`,
+        );
       }
 
       const usageDate = dateParts(currentTime, context.timezone);
@@ -606,6 +707,8 @@ export function createInsightsRouter(
         );
       if (!providerResponse) throw new Error("Missing AI provider response.");
       const { text: rawOutput, finishReason } = providerResponse;
+      const resolvedModel = providerResponse.model?.trim() || model;
+      const normalizedUsage = normalizeTokenUsage(providerResponse.usage);
       const parsedOutput = parseInsightOutput(rawOutput);
       const normalizedFinishReason = finishReason?.toLowerCase();
       const rejectionReason =
@@ -650,14 +753,20 @@ export function createInsightsRouter(
         );
         response.json({
           kind,
+          model: resolvedModel,
           content: fallbackOutput(language, baseRejectionReason),
           createdAt: currentTime.toISOString(),
           cached: false,
           fallback: true,
-          tokenUsage: providerResponse.usage ?? null,
+          tokenUsage: normalizedUsage,
           rejectionReason: baseRejectionReason,
           ...(unsupportedNumber ? { rejectionDetail: unsupportedNumber } : {}),
           populationComparison: data.populationComparison,
+          weeklyQuota: buildWeeklyQuota(
+            usedThisWeek,
+            weeklyLimit,
+            quotaWeek.endAt,
+          ),
         });
         return;
       }
@@ -669,7 +778,16 @@ export function createInsightsRouter(
       );
       const id = createUuidV7();
       const createdAt = currentTime.toISOString();
-      const saved = await db.transaction(async (transaction) => {
+      const saveResult = await db.transaction(async (transaction) => {
+        const usedInTx = await countWeeklySuccessfulInsights(
+          transaction,
+          context.familyId,
+          quotaWeek.startAt,
+          quotaWeek.endAt,
+        );
+        if (usedInTx >= weeklyLimit) {
+          return { quotaExceeded: true as const };
+        }
         const rev = await bumpFamilyRev(transaction, context.familyId);
         const [result] = await transaction
           .insert(aiInsight)
@@ -682,12 +800,13 @@ export function createInsightsRouter(
             periodEnd: createdAt,
             language,
             content: JSON.stringify(generated),
-            model,
+            model: resolvedModel,
             promptVersion: PROMPT_VERSION,
             inputHash,
-            promptTokens: providerResponse.usage?.prompt ?? null,
-            completionTokens: providerResponse.usage?.completion ?? null,
-            totalTokens: providerResponse.usage?.total ?? null,
+            promptTokens: normalizedUsage?.prompt ?? null,
+            completionTokens: normalizedUsage?.completion ?? null,
+            thinkingTokens: normalizedUsage?.thinking ?? null,
+            totalTokens: normalizedUsage?.total ?? null,
             createdBy: userId,
             createdAt,
             rev,
@@ -695,20 +814,40 @@ export function createInsightsRouter(
           .returning({
             id: aiInsight.id,
             kind: aiInsight.kind,
+            model: aiInsight.model,
             content: aiInsight.content,
             createdAt: aiInsight.createdAt,
           });
-        return result;
+        return {
+          quotaExceeded: false as const,
+          saved: result,
+          usedAfter: usedInTx + 1,
+        };
       });
-      if (!saved) throw new Error("AI insight insert did not return a row.");
+      if (saveResult.quotaExceeded) {
+        return void sendError(
+          response,
+          429,
+          "AI_WEEKLY_LIMIT_EXCEEDED",
+          `The family AI limit of ${weeklyLimit} successful insights per week has been reached. Please try again next week.`,
+        );
+      }
+      if (!saveResult.saved)
+        throw new Error("AI insight insert did not return a row.");
       response.json({
-        id: saved.id,
-        kind: saved.kind,
-        content: JSON.parse(saved.content),
-        createdAt: saved.createdAt,
-        tokenUsage: providerResponse.usage ?? null,
+        id: saveResult.saved.id,
+        kind: saveResult.saved.kind,
+        model: saveResult.saved.model,
+        content: JSON.parse(saveResult.saved.content),
+        createdAt: saveResult.saved.createdAt,
+        tokenUsage: normalizedUsage,
         cached: false,
         populationComparison: data.populationComparison,
+        weeklyQuota: buildWeeklyQuota(
+          saveResult.usedAfter,
+          weeklyLimit,
+          quotaWeek.endAt,
+        ),
       });
     }),
   );

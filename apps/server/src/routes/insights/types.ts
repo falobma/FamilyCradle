@@ -3,14 +3,16 @@ import { z } from "zod";
 export type InsightKind = "pattern" | "sleep_suggestion" | "mpasi_suggestion";
 export type Language = "id" | "en" | "mixed";
 export type JsonRecord = Record<string, unknown>;
-type TokenUsage = {
+export type TokenUsage = {
   prompt: number;
   completion: number;
+  thinking?: number;
   total: number;
 };
 export type ProviderResponse = {
   text: string;
   finishReason: string | undefined;
+  model?: string;
   usage?: TokenUsage | null;
 };
 
@@ -48,4 +50,5 @@ export const GenerateSchema = z.strictObject({
 export const UuidSchema = z.string().uuid();
 export const DAILY_ON_DEMAND_LIMIT = 50;
 export const DAILY_GLOBAL_LIMIT = 200;
+export const WEEKLY_SUCCESSFUL_LIMIT = 10;
 export const PROMPT_VERSION = "2026-11-29-v1";

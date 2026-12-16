@@ -2,7 +2,15 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { createClient } from "@libsql/client";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
@@ -24,6 +32,7 @@ import {
   userProfile,
 } from "../db/schema.js";
 import { createInsightsRouter } from "./insights.js";
+import { callOpenRouter } from "./insights/provider.js";
 
 const userId = "019ac600-0000-7000-8000-000000000081";
 const familyId = "019ac600-0000-7000-8000-000000000082";
@@ -35,6 +44,14 @@ const client = createClient({ url: `file:${dbPath.replaceAll("\\", "/")}` });
 const db = drizzle(client, { schema });
 const prompts: string[] = [];
 let finishReason: string | undefined;
+let providerError: Error | null = null;
+let generatedModel: string | undefined;
+let generatedUsage = {
+  prompt: 1200,
+  completion: 300,
+  thinking: 180,
+  total: 1500,
+};
 let generatedText = JSON.stringify({
   headline: "A gentle journal pattern is visible",
   highlights: [
@@ -59,10 +76,12 @@ const app = createApp({
     model: "openai/gpt-6-luna",
     generate: async (prompt) => {
       prompts.push(prompt);
+      if (providerError) throw providerError;
       return {
         text: generatedText,
         finishReason,
-        usage: { prompt: 1200, completion: 300, total: 1500 },
+        ...(generatedModel ? { model: generatedModel } : {}),
+        usage: generatedUsage,
       };
     },
     now: () => currentTime,
@@ -226,6 +245,14 @@ afterAll(async () => {
 beforeEach(async () => {
   prompts.length = 0;
   finishReason = "stop";
+  providerError = null;
+  generatedModel = undefined;
+  generatedUsage = {
+    prompt: 1200,
+    completion: 300,
+    thinking: 180,
+    total: 1500,
+  };
   generatedText = JSON.stringify({
     headline: "A gentle journal pattern is visible",
     highlights: [
@@ -314,10 +341,18 @@ describe("AI insight endpoints", () => {
     expect(first.body.content.headline).toBe(
       "A gentle journal pattern is visible",
     );
+    expect(first.body.model).toBe("openai/gpt-6-luna");
     expect(first.body.tokenUsage).toEqual({
       prompt: 1200,
       completion: 300,
+      thinking: 180,
       total: 1500,
+    });
+    expect(first.body.weeklyQuota).toEqual({
+      used: 1,
+      limit: 10,
+      remaining: 9,
+      resetsAt: "2026-03-22T17:00:00.000Z",
     });
     expect(prompts).toHaveLength(1);
     for (const privateValue of [
@@ -598,5 +633,205 @@ describe("AI insight endpoints", () => {
     expect(response.status).toBe(200);
     expect(response.body.fallback).toBeUndefined();
     expect(response.body.rejectionReason).toBeUndefined();
+  });
+
+  it("enforces a weekly limit of 10 successful insights per family and excludes failed or prior-week generations", async () => {
+    const seededContent = JSON.stringify({
+      headline: "Seeded insight",
+      highlights: [],
+      suggestions: [],
+      askYourDoctor: [],
+      missingData: [],
+    });
+
+    // Previous week insight (Sunday 2026-03-15 10:00 UTC = 17:00 Asia/Jakarta) should NOT count toward current week.
+    await db.insert(aiInsight).values({
+      id: "019ac600-0000-7000-8000-000000000100",
+      familyId,
+      childId,
+      kind: "pattern",
+      periodStart: "2026-03-01T17:00:00.000Z",
+      periodEnd: "2026-03-15T10:00:00.000Z",
+      language: "en",
+      content: seededContent,
+      model: "openai/gpt-6-luna",
+      promptVersion: "2026-11-29-v1",
+      inputHash: "prev-week-hash",
+      promptTokens: 500,
+      completionTokens: 100,
+      thinkingTokens: 40,
+      totalTokens: 600,
+      createdBy: userId,
+      createdAt: "2026-03-15T10:00:00.000Z",
+      rev: 1,
+    });
+
+    // Seed 9 successful insights in the current week (Monday 2026-03-16 in Asia/Jakarta starts 2026-03-15T17:00:00.000Z).
+    for (let index = 0; index < 9; index += 1) {
+      await db.insert(aiInsight).values({
+        id: `019ac600-0000-7000-8000-00000000011${index}`,
+        familyId,
+        childId,
+        kind: "pattern",
+        periodStart: "2026-03-02T17:00:00.000Z",
+        periodEnd: `2026-03-16T0${index}:00:00.000Z`,
+        language: "en",
+        content: seededContent,
+        model: "openai/gpt-6-luna",
+        promptVersion: "2026-11-29-v1",
+        inputHash: `seeded-hash-${index}`,
+        promptTokens: 800,
+        completionTokens: 200,
+        thinkingTokens: 75,
+        totalTokens: 1000,
+        createdBy: userId,
+        createdAt: `2026-03-16T0${index}:00:00.000Z`,
+        rev: index + 2,
+      });
+    }
+
+    const beforeGet = await request(app)
+      .get(`/api/children/${childId}/insights`)
+      .set(asParent());
+    expect(beforeGet.status).toBe(200);
+    expect(beforeGet.body.weeklyQuota).toEqual({
+      used: 9,
+      limit: 10,
+      remaining: 1,
+      resetsAt: "2026-03-22T17:00:00.000Z",
+    });
+    expect(beforeGet.body.insights[0].model).toBe("openai/gpt-6-luna");
+    expect(beforeGet.body.insights[0].tokenUsage).toEqual({
+      prompt: 800,
+      completion: 200,
+      thinking: 75,
+      total: 1000,
+    });
+
+    // 1) A provider error does NOT consume the remaining weekly slot.
+    providerError = new Error("Upstream failure");
+    const failedProvider = await request(app)
+      .post(`/api/children/${childId}/insights`)
+      .set(asParent())
+      .send({ kind: "sleep_suggestion" });
+    expect(failedProvider.status).toBe(502);
+    providerError = null;
+
+    // 2) A rejected fallback response does NOT consume the remaining weekly slot.
+    generatedText = "not valid json";
+    const fallbackRes = await request(app)
+      .post(`/api/children/${childId}/insights`)
+      .set(asParent())
+      .send({ kind: "sleep_suggestion" });
+    expect(fallbackRes.status).toBe(200);
+    expect(fallbackRes.body.fallback).toBe(true);
+    expect(fallbackRes.body.model).toBe("openai/gpt-6-luna");
+    expect(fallbackRes.body.tokenUsage).toEqual({
+      prompt: 1200,
+      completion: 300,
+      thinking: 180,
+      total: 1500,
+    });
+    expect(fallbackRes.body.weeklyQuota).toEqual({
+      used: 9,
+      limit: 10,
+      remaining: 1,
+      resetsAt: "2026-03-22T17:00:00.000Z",
+    });
+
+    // 3) The 10th successful generation succeeds and brings quota to 10/10.
+    generatedModel = "google/gemini-2.5-pro";
+    generatedUsage = {
+      prompt: 1400,
+      completion: 420,
+      thinking: 260,
+      total: 1820,
+    };
+    generatedText = JSON.stringify({
+      headline: "Sleep routine looks steady",
+      highlights: [],
+      suggestions: [],
+      askYourDoctor: [],
+    });
+    const tenth = await request(app)
+      .post(`/api/children/${childId}/insights`)
+      .set(asParent())
+      .send({ kind: "sleep_suggestion" });
+    expect(tenth.status, JSON.stringify(tenth.body)).toBe(200);
+    expect(tenth.body.model).toBe("google/gemini-2.5-pro");
+    expect(tenth.body.tokenUsage).toEqual({
+      prompt: 1400,
+      completion: 420,
+      thinking: 260,
+      total: 1820,
+    });
+    expect(tenth.body.weeklyQuota).toEqual({
+      used: 10,
+      limit: 10,
+      remaining: 0,
+      resetsAt: "2026-03-22T17:00:00.000Z",
+    });
+
+    // 4) Requesting the same cached insight still returns 200 without invoking provider.
+    const promptsBeforeCache = prompts.length;
+    const cachedHit = await request(app)
+      .post(`/api/children/${childId}/insights`)
+      .set(asParent())
+      .send({ kind: "sleep_suggestion" });
+    expect(cachedHit.status).toBe(200);
+    expect(cachedHit.body.cached).toBe(true);
+    expect(cachedHit.body.model).toBe("google/gemini-2.5-pro");
+    expect(cachedHit.body.tokenUsage.thinking).toBe(260);
+    expect(prompts).toHaveLength(promptsBeforeCache);
+
+    // 5) An 11th new generation is blocked with 429 AI_WEEKLY_LIMIT_EXCEEDED without calling provider.
+    const eleventh = await request(app)
+      .post(`/api/children/${childId}/insights`)
+      .set(asParent())
+      .send({ kind: "pattern" });
+    expect(eleventh.status).toBe(429);
+    expect(eleventh.body.error.code).toBe("AI_WEEKLY_LIMIT_EXCEEDED");
+    expect(prompts).toHaveLength(promptsBeforeCache);
+  });
+
+  it("extracts thinking tokens and resolved model from OpenRouter responses", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          model: "openai/gpt-6-luna-2026",
+          choices: [
+            {
+              message: { content: '{"headline":"ok"}' },
+              finish_reason: "stop",
+            },
+          ],
+          usage: {
+            prompt_tokens: 950,
+            completion_tokens: 410,
+            total_tokens: 1360,
+            completion_tokens_details: {
+              reasoning_tokens: 215,
+            },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    try {
+      const result = await callOpenRouter(
+        "test-key",
+        "openai/gpt-6-luna",
+        "hello",
+      );
+      expect(result.model).toBe("openai/gpt-6-luna-2026");
+      expect(result.usage).toEqual({
+        prompt: 950,
+        completion: 410,
+        thinking: 215,
+        total: 1360,
+      });
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

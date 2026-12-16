@@ -68,6 +68,7 @@ async function initApi(env: Environment, log: Logger) {
       model: env.AI_MODEL,
       onDemandLimit: env.AI_DAILY_ONDEMAND_LIMIT_PER_FAMILY,
       globalLimit: env.AI_DAILY_GLOBAL_LIMIT_PER_FAMILY,
+      weeklyLimit: env.AI_WEEKLY_LIMIT_PER_FAMILY,
     }),
   );
   apiRouter.use(createSyncRouter(database.db));
