@@ -663,5 +663,7 @@
   "trendAvgSleep": "Rata-rata tidur / hari",
   "trendAvgDiapers": "Rata-rata popok / hari",
   "trendFeedInterval": "Jarak antar feed",
-  "nextFeedEstimate": "Next ~{{time}}"
+  "nextFeedEstimate": "Next ~{{time}}",
+  "sleepNotLoggedRecently": "Tidur belum dicatat",
+  "logMissedSleep": "+ Catat tidur"
 }

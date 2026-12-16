@@ -35,6 +35,7 @@ export function TodayGlanceSummary({
   breastfeedSummary,
   detailSummary,
   onSelectEntry,
+  onLogSleep,
   medianFeedIntervalMs = null,
 }: {
   visible: boolean;
@@ -62,6 +63,7 @@ export function TodayGlanceSummary({
   breastfeedSummary: (entry: Entry) => string;
   detailSummary: (entry: Entry) => string;
   onSelectEntry: (entryId: string) => void;
+  onLogSleep?: () => void;
   medianFeedIntervalMs?: number | null;
 }) {
   const { t } = useTranslation();
@@ -86,8 +88,25 @@ export function TodayGlanceSummary({
       ? new Date(Date.parse(latestFeed.startedAt) + medianFeedIntervalMs)
       : null;
 
+  const STALE_AWAKE_MS = 12 * 60 * 60 * 1000;
+  const awakeMs =
+    latestCompletedSleep?.endedAt && latestSleep?.status !== "running"
+      ? Math.max(0, serverNow - Date.parse(latestCompletedSleep.endedAt))
+      : null;
+  const isSleepStale = awakeMs !== null && awakeMs > STALE_AWAKE_MS;
+
+  function formatAwakeDuration(ms: number): string {
+    const totalMinutes = Math.max(0, Math.floor(ms / 60_000));
+    if (totalMinutes < 1) return t("justNow");
+    const h = Math.floor(totalMinutes / 60);
+    const m = totalMinutes % 60;
+    if (h === 0) return `${m}m`;
+    return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  }
+
   const wakeStatus = (() => {
     if (latestSleep?.status === "running") return "sleeping" as const;
+    if (isSleepStale) return "stale" as const;
     const start = currentHealthSummary?.wakeWindow.suggestedStart;
     const end = currentHealthSummary?.wakeWindow.suggestedEnd;
     if (start && end) {
@@ -222,17 +241,28 @@ export function TodayGlanceSummary({
                           ? " is-sleeping"
                           : ""
                   }`}
-                  onClick={() => openCategory("sleep")}
+                  onClick={() => {
+                    if (wakeStatus === "stale" && onLogSleep) {
+                      onLogSleep();
+                    } else {
+                      openCategory("sleep");
+                    }
+                  }}
                 >
                   <ActivityIcon kind="sleep" size={15} />
                   <span>
                     {wakeStatus === "sleeping" ? (
                       <strong>{t("sleepingNow")}</strong>
+                    ) : wakeStatus === "stale" ? (
+                      <>
+                        {t("sleepNotLoggedRecently")} ·{" "}
+                        <strong>{t("logMissedSleep")}</strong>
+                      </>
                     ) : (
                       <>
                         {t("awakeFor")}{" "}
                         <strong>
-                          {formatTimeAgo(latestCompletedSleep!.endedAt!)}
+                          {awakeMs !== null ? formatAwakeDuration(awakeMs) : ""}
                         </strong>
                         {wakeStatus === "now" && ` · ${t("napWindowNow")}`}
                         {wakeStatus === "past" && ` · ${t("napWindowPast")}`}
@@ -340,7 +370,7 @@ export function TodayGlanceSummary({
                   <small>
                     {latestSleep?.status === "running"
                       ? t("timerRunning")
-                      : `${latestCompletedSleep?.endedAt ? `${t("awakeFor")} ${formatTimeAgo(latestCompletedSleep.endedAt)} · ` : ""}${t("sleep")}: ${formatElapsed(sleepTotal)}`}
+                      : `${awakeMs !== null && !isSleepStale ? `${t("awakeFor")} ${formatAwakeDuration(awakeMs)} · ` : ""}${t("sleep")}: ${formatElapsed(sleepTotal)}`}
                   </small>
                 </div>
                 <span className="today-card-chevron" aria-hidden="true">
@@ -349,7 +379,8 @@ export function TodayGlanceSummary({
               </div>
               {currentHealthSummary ? (
                 <>
-                  {currentHealthSummary.wakeWindow.suggestedStart &&
+                  {!isSleepStale &&
+                  currentHealthSummary.wakeWindow.suggestedStart &&
                   currentHealthSummary.wakeWindow.suggestedEnd ? (
                     <strong className="today-bento-metric">
                       {formatTime(
@@ -365,7 +396,8 @@ export function TodayGlanceSummary({
                     </strong>
                   )}
                   <span className="today-bento-sub">
-                    {latestSleep?.status !== "running" &&
+                    {!isSleepStale &&
+                      latestSleep?.status !== "running" &&
                       currentHealthSummary.wakeWindow.suggestedStart &&
                       currentHealthSummary.wakeWindow.suggestedEnd &&
                       `${t(

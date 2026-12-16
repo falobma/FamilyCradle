@@ -1399,6 +1399,7 @@ export function Journal({
         breastfeedSummary={breastfeedSummary}
         detailSummary={detailSummary}
         onSelectEntry={setSelectedEntryId}
+        onLogSleep={() => openSheet("sleep", null)}
         medianFeedIntervalMs={computeMedianFeedIntervalMs(
           combinedEntries.filter(
             (entry) =>

@@ -871,5 +871,7 @@
   "trendAvgSleep": "Avg sleep / day",
   "trendAvgDiapers": "Avg diapers / day",
   "trendFeedInterval": "Typical feed gap",
-  "nextFeedEstimate": "Next ~{{time}}"
+  "nextFeedEstimate": "Next ~{{time}}",
+  "sleepNotLoggedRecently": "No recent sleep logged",
+  "logMissedSleep": "+ Log sleep"
 }
