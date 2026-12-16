@@ -625,5 +625,68 @@ export const ApiErrorSchema = z.strictObject({
 });
 export type ApiError = z.infer<typeof ApiErrorSchema>;
 
+export const CHILD_AVATAR_PRESETS = [
+  "baby_girl_buns",
+  "baby_boy_curl",
+  "baby_sunny",
+  "baby_sleepy",
+  "baby_sprout",
+  "initials",
+  "photo",
+] as const;
+export type ChildAvatarPreset = (typeof CHILD_AVATAR_PRESETS)[number];
+
+export const MAX_CHILD_PHOTO_BYTES = 50 * 1024;
+export const MAX_CURHAT_AUDIO_BYTES = 450 * 1024;
+export const MAX_CURHAT_DURATION_SEC = 95;
+
+export const UploadChildPhotoSchema = z.strictObject({
+  photoBase64: z
+    .string()
+    .trim()
+    .min(1)
+    .max(Math.ceil((MAX_CHILD_PHOTO_BYTES * 4) / 3) + 64),
+});
+
+export const CurhatCreateEntrySchema = z
+  .strictObject({
+    entryDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    inputMode: z.enum(["voice", "text"]).default("text"),
+    content: z.string().trim().max(4000).default(""),
+    audioBase64: z
+      .string()
+      .trim()
+      .min(1)
+      .max(Math.ceil((MAX_CURHAT_AUDIO_BYTES * 4) / 3) + 128)
+      .optional(),
+    mimeType: z
+      .string()
+      .trim()
+      .regex(/^audio\/[a-z0-9.+-]+(;\s*codecs=[a-z0-9.,-]+)?$/i)
+      .max(60)
+      .optional(),
+    durationSec: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_CURHAT_DURATION_SEC)
+      .optional(),
+    language: LanguageSchema.optional(),
+  })
+  .refine((v) => v.content.length > 0 || Boolean(v.audioBase64), {
+    message: "Either text content or an audio recording is required.",
+  });
+
+export const CurhatSummarizeSchema = z.strictObject({
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  language: LanguageSchema.optional(),
+});
+
 export * from "./health.ts";
 export * from "./schedule.ts";

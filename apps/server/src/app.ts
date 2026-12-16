@@ -87,14 +87,17 @@ export function createApp({
   const photoJson = express.json({ limit: "512kb", strict: true });
   const standardJson = express.json({ limit: "100kb", strict: true });
   app.use((request, response, next) => {
-    const csvImport =
+    const largeUpload =
       request.method === "POST" &&
-      /^\/api\/families\/[^/]+\/import\/csv\/?$/.test(request.path);
-    if (csvImport) return importJson(request, response, next);
-    const growthCreate =
-      request.method === "POST" &&
-      /^\/api\/children\/[^/]+\/growth\/?$/.test(request.path);
-    return (growthCreate ? photoJson : standardJson)(request, response, next);
+      (/^\/api\/families\/[^/]+\/import\/csv\/?$/.test(request.path) ||
+        /^\/api\/children\/[^/]+\/curhat\/?$/.test(request.path));
+    if (largeUpload) return importJson(request, response, next);
+    const photoUpload =
+      (request.method === "POST" &&
+        /^\/api\/children\/[^/]+\/growth\/?$/.test(request.path)) ||
+      (request.method === "PUT" &&
+        /^\/api\/children\/[^/]+\/photo\/?$/.test(request.path));
+    return (photoUpload ? photoJson : standardJson)(request, response, next);
   });
   if (apiAuthMiddleware) {
     app.use("/api", apiAuthMiddleware);
@@ -161,7 +164,10 @@ export function createApp({
               filePath,
             )
           ) {
-            response.setHeader("Cache-Control", "no-cache");
+            response.setHeader(
+              "Cache-Control",
+              "no-cache, no-store, must-revalidate",
+            );
           }
         },
       }),
@@ -171,7 +177,10 @@ export function createApp({
         next();
         return;
       }
-      response.setHeader("Cache-Control", "no-cache");
+      response.setHeader(
+        "Cache-Control",
+        "no-cache, no-store, must-revalidate",
+      );
       response.sendFile(resolve(webBuild, "index.html"), (error) => {
         if (error) next(error);
       });

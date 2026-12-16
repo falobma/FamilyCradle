@@ -117,7 +117,10 @@ function mockHealthEndpoints(
           disclaimer: "Draft vaccine schedule.",
         });
       }
-      if (url === "/api/children/child-1/milestones/ms-1" && method === "PATCH") {
+      if (
+        url === "/api/children/child-1/milestones/ms-1" &&
+        method === "PATCH"
+      ) {
         const body = (calls[calls.length - 1]?.body ?? {}) as {
           achieved?: boolean;
           achievedOn?: string | null;
@@ -195,6 +198,7 @@ describe("HealthRecords", () => {
     await user.click(screen.getByRole("tab", { name: "Vaccines" }));
     expect(await screen.findByText("DTP 1")).toBeInTheDocument();
 
+    await user.click(screen.getByRole("button", { name: /⚙️ Schedule/i }));
     await user.selectOptions(screen.getByLabelText("DTP schedule"), "2-4-6");
     await waitFor(() =>
       expect(

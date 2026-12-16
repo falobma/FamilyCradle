@@ -591,7 +591,12 @@ export const aiInsight = sqliteTable(
       .notNull()
       .references(() => child.id, { onDelete: "cascade" }),
     kind: text("kind", {
-      enum: ["pattern", "sleep_suggestion", "mpasi_suggestion"],
+      enum: [
+        "pattern",
+        "milk_suggestion",
+        "sleep_suggestion",
+        "mpasi_suggestion",
+      ],
     }).notNull(),
     periodStart: text("period_start").notNull(),
     periodEnd: text("period_end").notNull(),
@@ -834,6 +839,91 @@ export const careScheduleCheck = sqliteTable(
   ],
 );
 
+export const childPhoto = sqliteTable("child_photo", {
+  childId: text("child_id")
+    .primaryKey()
+    .references(() => child.id, { onDelete: "cascade" }),
+  data: text("data").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const curhatEntry = sqliteTable(
+  "curhat_entry",
+  {
+    id: text("id").primaryKey(),
+    familyId: text("family_id")
+      .notNull()
+      .references(() => family.id, { onDelete: "cascade" }),
+    childId: text("child_id")
+      .notNull()
+      .references(() => child.id, { onDelete: "cascade" }),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+    entryDate: text("entry_date").notNull(),
+    role: text("role", { enum: ["user", "assistant"] }).notNull(),
+    inputMode: text("input_mode", { enum: ["voice", "text"] })
+      .notNull()
+      .default("text"),
+    content: text("content").notNull(),
+    hasAudio: integer("has_audio", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    durationSec: integer("duration_sec"),
+    createdAt: text("created_at").notNull(),
+    deletedAt: text("deleted_at"),
+    rev: integer("rev").notNull().default(1),
+  },
+  (table) => [
+    index("curhat_entry_child_date_idx").on(
+      table.childId,
+      table.entryDate,
+      table.createdAt,
+    ),
+    index("curhat_entry_family_rev_idx").on(table.familyId, table.rev),
+  ],
+);
+
+export const curhatAudio = sqliteTable("curhat_audio", {
+  entryId: text("entry_id")
+    .primaryKey()
+    .references(() => curhatEntry.id, { onDelete: "cascade" }),
+  mimeType: text("mime_type").notNull(),
+  data: text("data").notNull(),
+});
+
+export const curhatDailySummary = sqliteTable(
+  "curhat_daily_summary",
+  {
+    id: text("id").primaryKey(),
+    familyId: text("family_id")
+      .notNull()
+      .references(() => family.id, { onDelete: "cascade" }),
+    childId: text("child_id")
+      .notNull()
+      .references(() => child.id, { onDelete: "cascade" }),
+    summaryDate: text("summary_date").notNull(),
+    headline: text("headline").notNull(),
+    story: text("story").notNull(),
+    mood: text("mood").notNull().default("hangat"),
+    highlights: text("highlights").notNull().default("[]"),
+    model: text("model").notNull(),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    rev: integer("rev").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("curhat_daily_summary_child_date_unique").on(
+      table.childId,
+      table.summaryDate,
+    ),
+    index("curhat_daily_summary_family_rev_idx").on(table.familyId, table.rev),
+  ],
+);
+
 export const schema = {
   ...familyAuthSchema,
   sessionRelations,
@@ -847,9 +937,13 @@ export const schema = {
   aiInsight,
   aiUsage,
   child,
+  childPhoto,
   childMilestone,
   childVaccine,
   childVaccineOption,
+  curhatEntry,
+  curhatAudio,
+  curhatDailySummary,
   family,
   familyInvite,
   familyMember,

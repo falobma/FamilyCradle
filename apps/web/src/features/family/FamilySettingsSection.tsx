@@ -109,18 +109,26 @@ export function FamilyQuickLogCard({
   const { t } = useTranslation();
 
   return (
-    <div className="settings-card" id="settings-quick-log">
-      <div className="settings-section-head">
-        <span className="quick-activity-icon is-mpasi" aria-hidden="true">
-          ⚡
-        </span>
-        <div>
-          <h3>{t("quickLogSettingsTitle")}</h3>
-          <p className="portal-muted">{t("quickLogSettingsDesc")}</p>
+    <details
+      className="settings-card settings-card-collapsible"
+      id="settings-quick-log"
+    >
+      <summary className="settings-collapsible-summary">
+        <div className="settings-section-head">
+          <span className="quick-activity-icon is-mpasi" aria-hidden="true">
+            ⚡
+          </span>
+          <div>
+            <h3>{t("quickLogSettingsTitle")}</h3>
+            <p className="portal-muted">{t("quickLogSettingsDesc")}</p>
+          </div>
         </div>
-      </div>
+        <span className="disclosure-chevron" aria-hidden="true">
+          ▾
+        </span>
+      </summary>
       <form
-        className="portal-form settings-flat-form"
+        className="portal-form settings-flat-form settings-collapsible-body"
         key={`bottle-${familyDetails.id}-${familyDetails.version}-${familyDetails.quickBottleMl.join(",")}-${(familyDetails.quickLogActions ?? QUICK_LOG_ACTIONS).join(",")}`}
         onSubmit={(event) =>
           void onSubmitForm(event, () =>
@@ -164,7 +172,7 @@ export function FamilyQuickLogCard({
           {t("save")}
         </button>
       </form>
-    </div>
+    </details>
   );
 }
 

@@ -1,12 +1,11 @@
 import { useTranslation } from "react-i18next";
-import { ChevronLeftIcon } from "../../components/ui/icons/chevron-left";
-import { ChevronRightIcon } from "../../components/ui/icons/chevron-right";
-import { familyDateInTz, localDate } from "./journalHelpers";
+import { ChildAvatar } from "../../components/ChildAvatar";
+import { familyDateInTz } from "./journalHelpers";
 import type { Child } from "./journalHelpers";
+import { SleekDateBar } from "./SleekDateBar";
 
 export function JournalHeader({
   activeTab,
-  selectedChild,
   childrenList,
   selectedChildren,
   onSelectChildren,
@@ -17,7 +16,7 @@ export function JournalHeader({
   pendingCount,
 }: {
   activeTab: "record" | "timeline";
-  selectedChild: Child | undefined;
+  selectedChild?: Child | undefined;
   childrenList: Child[];
   selectedChildren: string[];
   onSelectChildren: (next: string[]) => void;
@@ -28,78 +27,40 @@ export function JournalHeader({
   pendingCount: number;
 }) {
   const { t } = useTranslation();
+  const todayIso = familyDateInTz(familyTimezone);
 
   return (
-    <div className="journal-heading">
-      <div>
-        {activeTab === "record" ? (
-          <>
-            <h1>{t("today")}</h1>
-            {selectedChild && (
-              <p className="journal-heading-child">{selectedChild.name}</p>
-            )}
-          </>
-        ) : (
+    <div
+      className={`journal-heading ${activeTab === "record" ? "is-compact-today" : ""}`}
+    >
+      {activeTab === "timeline" && (
+        <div>
           <h1>{t("timeline")}</h1>
-        )}
-        {(syncOffline || pendingCount > 0) && (
-          <p className="journal-sync-pill" role="status">
-            {pendingCount > 0
-              ? t("offlinePendingSync", { count: pendingCount })
-              : t("offlineReconnecting")}
-          </p>
-        )}
-      </div>
-      <div className="journal-day-picker" hidden={activeTab !== "record"}>
-        {selectedDate !== familyDateInTz(familyTimezone) && (
-          <button
-            className="journal-today-jump"
-            type="button"
-            onClick={() => onSelectDate(familyDateInTz(familyTimezone))}
-          >
-            {t("backToToday")}
-          </button>
-        )}
-        <button
-          className="journal-day-button"
-          type="button"
-          onClick={() =>
-            onSelectDate((date) => {
-              const d = new Date(`${date}T12:00:00`);
-              d.setDate(d.getDate() - 1);
-              return localDate(d);
-            })
-          }
-          aria-label={t("previousDay")}
-        >
-          <ChevronLeftIcon size={18} aria-hidden="true" />
-        </button>
-        <input
-          id="journal-selected-date"
-          name="selectedDate"
-          type="date"
-          aria-label={t("selectDate")}
-          value={selectedDate}
-          onChange={(event) => {
-            if (event.target.value) onSelectDate(event.target.value);
-          }}
-          required
-        />
-        <button
-          className="journal-day-button"
-          type="button"
-          onClick={() =>
-            onSelectDate((date) => {
-              const d = new Date(`${date}T12:00:00`);
-              d.setDate(d.getDate() + 1);
-              return localDate(d);
-            })
-          }
-          aria-label={t("nextDay")}
-        >
-          <ChevronRightIcon size={18} aria-hidden="true" />
-        </button>
-      </div>
+          {(syncOffline || pendingCount > 0) && (
+            <p className="journal-sync-pill" role="status">
+              {pendingCount > 0
+                ? t("offlinePendingSync", { count: pendingCount })
+                : t("offlineReconnecting")}
+            </p>
+          )}
+        </div>
+      )}
+
+      {activeTab === "record" && (syncOffline || pendingCount > 0) && (
+        <p className="journal-sync-pill" role="status">
+          {pendingCount > 0
+            ? t("offlinePendingSync", { count: pendingCount })
+            : t("offlineReconnecting")}
+        </p>
+      )}
+
+      <SleekDateBar
+        selectedDate={selectedDate}
+        todayIso={todayIso}
+        onSelectDate={onSelectDate}
+        hidden={activeTab !== "record"}
+      />
+
       {childrenList.length > 1 &&
         (activeTab === "record" || activeTab === "timeline") && (
           <div
@@ -119,9 +80,7 @@ export function JournalHeader({
                   aria-pressed={isSelected}
                   onClick={() => onSelectChildren([child.id])}
                 >
-                  <span className="journal-child-pill-dot" aria-hidden="true">
-                    {child.name.slice(0, 1).toUpperCase()}
-                  </span>
+                  <ChildAvatar child={child} size={22} />
                   <span>{child.name}</span>
                 </button>
               );

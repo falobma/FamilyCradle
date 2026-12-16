@@ -66,7 +66,11 @@ function ScheduleCheckModalInner({
   const { t } = useTranslation();
 
   const [timeInput, setTimeInput] = useState(modal.defaultTime);
-  const [submitMode, setSubmitMode] = useState<CheckSubmitMode>("time-only");
+  const [submitMode, setSubmitMode] = useState<CheckSubmitMode>(() =>
+    modal.mode === "check" && modal.kind === "pumping"
+      ? "pumping"
+      : "time-only",
+  );
   const [bottleType, setBottleType] = useState<"formula" | "asip" | "mixed">(
     "asip",
   );
@@ -499,20 +503,20 @@ function ScheduleCheckModalInner({
             <button
               type="button"
               role="tab"
-              aria-selected={submitMode === "time-only"}
-              className={`schedule-mode-tab${submitMode === "time-only" ? " is-active" : ""}`}
-              onClick={() => setSubmitMode("time-only")}
-            >
-              {t("scheduleModeTimeOnly")}
-            </button>
-            <button
-              type="button"
-              role="tab"
               aria-selected={submitMode === "pumping"}
               className={`schedule-mode-tab${submitMode === "pumping" ? " is-active" : ""}`}
               onClick={() => setSubmitMode("pumping")}
             >
               {t("pumping")}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={submitMode === "time-only"}
+              className={`schedule-mode-tab${submitMode === "time-only" ? " is-active" : ""}`}
+              onClick={() => setSubmitMode("time-only")}
+            >
+              {t("scheduleModeTimeOnly")}
             </button>
           </div>
 

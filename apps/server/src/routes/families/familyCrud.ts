@@ -4,6 +4,7 @@ import type { Router } from "express";
 import {
   auditLog,
   child,
+  childPhoto,
   family,
   familyMember,
   familyRevCounter,
@@ -315,11 +316,20 @@ export function registerFamilyCrudRoutes(router: Router, database: Database) {
             isNull(familyMember.removedAt),
           ),
         );
-      const children = await database
-        .select()
+      const childRows = await database
+        .select({
+          child,
+          photoUpdatedAt: childPhoto.updatedAt,
+        })
         .from(child)
+        .leftJoin(childPhoto, eq(child.id, childPhoto.childId))
         .where(and(eq(child.familyId, familyId), isNull(child.deletedAt)))
         .orderBy(child.sortOrder);
+      const children = childRows.map(({ child: item, photoUpdatedAt }) => ({
+        ...item,
+        hasPhoto: Boolean(photoUpdatedAt),
+        photoUpdatedAt: photoUpdatedAt ?? null,
+      }));
       const deletedChildren =
         access.member.role === "caregiver"
           ? []

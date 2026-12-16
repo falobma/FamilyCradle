@@ -1,7 +1,23 @@
+import { useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { isParentRole } from "./familyApi";
+import { ChildAvatar } from "../../components/ChildAvatar";
+import { formatChildLiveAge } from "../../lib/childAge";
+import {
+  clearChildPhotoCache,
+  encodeChildAvatarPhoto,
+} from "../../lib/child-photo";
+import { apiRequest, isParentRole } from "./familyApi";
 import type { Child, FamilyDetails } from "./familyApi";
+
+const AVATAR_CHOICES = [
+  { id: "baby_girl_buns", label: "Buns" },
+  { id: "baby_boy_curl", label: "Curl" },
+  { id: "baby_sunny", label: "Sunny" },
+  { id: "baby_sleepy", label: "Sleepy" },
+  { id: "baby_sprout", label: "Sprout" },
+  { id: "initials", label: "Abc" },
+] as const;
 
 export function ChildrenSection({
   familyDetails,
@@ -19,6 +35,7 @@ export function ChildrenSection({
   onRestoreChild,
   onPermanentDeleteChild,
   onReorderChild,
+  onRefreshFamily,
 }: {
   familyDetails: FamilyDetails;
   busy: boolean;
@@ -41,8 +58,57 @@ export function ChildrenSection({
   onRestoreChild: (item: Child) => Promise<void>;
   onPermanentDeleteChild: (item: Child) => Promise<void>;
   onReorderChild: (item: Child, offset: -1 | 1) => Promise<void>;
+  onRefreshFamily?: () => Promise<void>;
 }) {
-  const { t } = useTranslation();
+  const { i18n, t } = useTranslation();
+  const [selectedAvatarByChild, setSelectedAvatarByChild] = useState<
+    Record<string, string>
+  >({});
+  const [newAvatar, setNewAvatar] = useState<string>("baby_girl_buns");
+  const [photoBusyId, setPhotoBusyId] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState("");
+
+  async function handlePhotoUpload(child: Child, file: File | null) {
+    if (!file) return;
+    setPhotoError("");
+    setPhotoBusyId(child.id);
+    try {
+      const photoBase64 = await encodeChildAvatarPhoto(file);
+      await apiRequest(`/api/children/${child.id}/photo`, "PUT", {
+        photoBase64,
+      });
+      clearChildPhotoCache(child.id);
+      setSelectedAvatarByChild((prev) => ({ ...prev, [child.id]: "photo" }));
+      await onRefreshFamily?.();
+    } catch (err) {
+      setPhotoError(
+        err instanceof Error
+          ? err.message
+          : t("childPhotoError", "Gagal mengunggah foto."),
+      );
+    } finally {
+      setPhotoBusyId(null);
+    }
+  }
+
+  async function handlePhotoRemove(child: Child) {
+    setPhotoError("");
+    setPhotoBusyId(child.id);
+    try {
+      await apiRequest(`/api/children/${child.id}/photo`, "DELETE");
+      clearChildPhotoCache(child.id);
+      setSelectedAvatarByChild((prev) => ({ ...prev, [child.id]: "initials" }));
+      await onRefreshFamily?.();
+    } catch (err) {
+      setPhotoError(
+        err instanceof Error
+          ? err.message
+          : t("childPhotoError", "Gagal menghapus foto."),
+      );
+    } finally {
+      setPhotoBusyId(null);
+    }
+  }
 
   return (
     <div className="portal-section">
@@ -67,11 +133,19 @@ export function ChildrenSection({
         <ul className="portal-child-list">
           {familyDetails.children.map((child) => (
             <li key={child.id}>
-              <div className="portal-child-summary">
-                <strong>{child.name}</strong>
-                <span>
-                  {child.dateOfBirth} · {child.birthWeightG} g
-                </span>
+              <div className="portal-child-summary portal-child-summary-with-avatar">
+                <ChildAvatar child={child} size={44} />
+                <div>
+                  <strong>{child.name}</strong>
+                  <span>
+                    {formatChildLiveAge(
+                      child.dateOfBirth,
+                      i18n.resolvedLanguage ?? "id",
+                      familyDetails.timezone,
+                    )}{" "}
+                    · {child.dateOfBirth} · {child.birthWeightG} g
+                  </span>
+                </div>
               </div>
               {isParentRole(familyDetails.role) && (
                 <div className="portal-child-actions">
@@ -129,6 +203,84 @@ export function ChildrenSection({
                     void onSubmitForm(event, () => onUpdateChild(event, child))
                   }
                 >
+                  <div className="child-avatar-picker">
+                    <span className="child-avatar-picker-label">
+                      {t("childAvatarLabel", "Ikon & foto anak")}
+                    </span>
+                    <input
+                      type="hidden"
+                      name="avatar"
+                      value={
+                        selectedAvatarByChild[child.id] ??
+                        child.avatar ??
+                        (child.sex === "female"
+                          ? "baby_girl_buns"
+                          : "baby_boy_curl")
+                      }
+                    />
+                    <div className="child-avatar-choice-row">
+                      {AVATAR_CHOICES.map((choice) => {
+                        const currentVal =
+                          selectedAvatarByChild[child.id] ??
+                          child.avatar ??
+                          (child.sex === "female"
+                            ? "baby_girl_buns"
+                            : "baby_boy_curl");
+                        const active = currentVal === choice.id;
+                        return (
+                          <button
+                            key={choice.id}
+                            type="button"
+                            className={`child-avatar-choice ${active ? "is-selected" : ""}`}
+                            onClick={() =>
+                              setSelectedAvatarByChild((prev) => ({
+                                ...prev,
+                                [child.id]: choice.id,
+                              }))
+                            }
+                            aria-pressed={active}
+                            title={choice.label}
+                          >
+                            <ChildAvatar
+                              child={child}
+                              size={36}
+                              previewPreset={choice.id}
+                            />
+                          </button>
+                        );
+                      })}
+                      <label className="child-avatar-upload-btn">
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={photoBusyId === child.id}
+                          onChange={(e) => {
+                            const file = e.currentTarget.files?.[0] ?? null;
+                            e.currentTarget.value = "";
+                            void handlePhotoUpload(child, file);
+                          }}
+                        />
+                        {photoBusyId === child.id
+                          ? t("uploading", "Mengunggah...")
+                          : t("uploadPhoto", "📷 Foto")}
+                      </label>
+                      {child.hasPhoto && (
+                        <button
+                          type="button"
+                          className="portal-inline-button"
+                          disabled={photoBusyId === child.id}
+                          onClick={() => void handlePhotoRemove(child)}
+                        >
+                          {t("removePhoto", "Hapus foto")}
+                        </button>
+                      )}
+                    </div>
+                    {photoError && (
+                      <p className="portal-message portal-error" role="alert">
+                        {photoError}
+                      </p>
+                    )}
+                  </div>
                   <label>
                     {t("childName")}
                     <input
@@ -272,6 +424,30 @@ export function ChildrenSection({
             )
           }
         >
+          <div className="child-avatar-picker">
+            <span className="child-avatar-picker-label">
+              {t("childAvatarLabel", "Ikon anak")}
+            </span>
+            <input type="hidden" name="avatar" value={newAvatar} />
+            <div className="child-avatar-choice-row">
+              {AVATAR_CHOICES.map((choice) => (
+                <button
+                  key={choice.id}
+                  type="button"
+                  className={`child-avatar-choice ${newAvatar === choice.id ? "is-selected" : ""}`}
+                  onClick={() => setNewAvatar(choice.id)}
+                  aria-pressed={newAvatar === choice.id}
+                  title={choice.label}
+                >
+                  <ChildAvatar
+                    child={{ id: "new", name: "B", sex: "female" }}
+                    size={36}
+                    previewPreset={choice.id}
+                  />
+                </button>
+              ))}
+            </div>
+          </div>
           <label>
             {t("childName")}
             <input autoComplete="off" name="childName" required />
@@ -383,7 +559,9 @@ export function ChildrenSection({
                     <button
                       className="portal-inline-button"
                       disabled={busy}
-                      onClick={() => void runAction(() => onRestoreChild(child))}
+                      onClick={() =>
+                        void runAction(() => onRestoreChild(child))
+                      }
                       type="button"
                     >
                       {t("restoreChild")}

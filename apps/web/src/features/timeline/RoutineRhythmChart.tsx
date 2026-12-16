@@ -1,27 +1,39 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { localDate } from "./journalHelpers";
+import { formatElapsed, localDate } from "./journalHelpers";
 import type { Entry } from "./journalHelpers";
 
 type Block = {
   id: string;
+  entryId: string;
   kind: "sleep" | "feed" | "diaper";
   leftPct: number;
   widthPct: number;
+  centerPct: number;
   title: string;
+  kindLabel: string;
+  timeText: string;
+  detailText: string;
 };
 
 export function RoutineRhythmChart({
   entries,
   timeLocale,
   nowMs,
+  onSelectEntry,
 }: {
   entries: Entry[];
   timeLocale: string;
   nowMs: number;
+  onSelectEntry?: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(true);
+  const [hovered, setHovered] = useState<{
+    dayKey: string;
+    dayLabel: string;
+    block: Block;
+  } | null>(null);
 
   const fmtClock = (ms: number) =>
     new Date(ms).toLocaleTimeString(timeLocale, {
@@ -58,33 +70,106 @@ export function RoutineRhythmChart({
           1.4,
           ((clampedEnd - clampedStart) / 86_400_000) * 100,
         );
+        const durSec = Math.max(
+          0,
+          Math.floor((clampedEnd - clampedStart) / 1000),
+        );
+        const category =
+          entry.details.category === "night"
+            ? t("night", "Night")
+            : entry.details.category === "nap"
+              ? t("nap", "Nap")
+              : "";
+        const timeText = `${fmtClock(clampedStart)}–${entry.endedAt ? fmtClock(clampedEnd) : t("timeNowLabel", "Now")}`;
+        const detailText = [formatElapsed(durSec), category]
+          .filter(Boolean)
+          .join(" · ");
         blocks.push({
           id: `${entry.id}-${dateKey}`,
+          entryId: entry.id,
           kind: "sleep",
           leftPct,
           widthPct,
-          title: `${t("routineRhythmSleep")} · ${fmtClock(clampedStart)}–${fmtClock(clampedEnd)}`,
+          centerPct: Math.min(92, Math.max(8, leftPct + widthPct / 2)),
+          kindLabel: t("routineRhythmSleep"),
+          timeText,
+          detailText,
+          title: `${t("routineRhythmSleep")} · ${timeText}${detailText ? ` (${detailText})` : ""}`,
         });
       } else if (entry.type === "bottle" || entry.type === "breastfeed") {
         if (startMs < dayStartMs || startMs >= dayEndMs) continue;
         const leftPct = ((startMs - dayStartMs) / 86_400_000) * 100;
-        const amountSuffix = entry.amountMl ? ` (${entry.amountMl} ml)` : "";
+        const timeText = fmtClock(startMs);
+        let detailText: string;
+        if (entry.type === "bottle") {
+          const leftover =
+            typeof entry.details.leftoverMl === "number"
+              ? entry.details.leftoverMl
+              : 0;
+          const netMl =
+            entry.amountMl != null
+              ? Math.max(0, entry.amountMl - leftover)
+              : null;
+          const milkType =
+            entry.details.milkType === "formula"
+              ? t("formula")
+              : entry.details.milkType === "mixed"
+                ? t("mixedMilk")
+                : "ASI";
+          detailText = [netMl != null ? `${netMl} ml` : "", milkType]
+            .filter(Boolean)
+            .join(" · ");
+        } else {
+          const durMin = entry.durationSec
+            ? Math.max(1, Math.round(entry.durationSec / 60))
+            : null;
+          detailText = [t("recordBreastfeed"), durMin ? `${durMin} min` : ""]
+            .filter(Boolean)
+            .join(" · ");
+        }
         blocks.push({
           id: `${entry.id}-${dateKey}`,
+          entryId: entry.id,
           kind: "feed",
           leftPct,
           widthPct: 1.6,
-          title: `${t("routineRhythmFeed")} · ${fmtClock(startMs)}${amountSuffix}`,
+          centerPct: Math.min(92, Math.max(8, leftPct + 0.8)),
+          kindLabel: t("routineRhythmFeed"),
+          timeText,
+          detailText,
+          title: `${t("routineRhythmFeed")} · ${timeText}${detailText ? ` (${detailText})` : ""}`,
         });
       } else if (entry.type === "diaper") {
         if (startMs < dayStartMs || startMs >= dayEndMs) continue;
         const leftPct = ((startMs - dayStartMs) / 86_400_000) * 100;
+        const timeText = fmtClock(startMs);
+        const kindVal =
+          typeof entry.details.kind === "string"
+            ? t(`diaperKind_${entry.details.kind}`)
+            : t("routineRhythmDiaper");
+        const colorVal =
+          typeof entry.details.color === "string" && entry.details.color
+            ? t(`diaperColor_${entry.details.color}`)
+            : "";
+        const consistencyVal =
+          typeof entry.details.consistency === "string" &&
+          entry.details.consistency
+            ? t(`consistency_${entry.details.consistency}`)
+            : "";
+        const detailText = [kindVal, colorVal, consistencyVal]
+          .filter(Boolean)
+          .join(" · ");
         blocks.push({
           id: `${entry.id}-${dateKey}`,
+          entryId: entry.id,
           kind: "diaper",
           leftPct,
-          widthPct: 1.2,
-          title: `${t("routineRhythmDiaper")} · ${fmtClock(startMs)}`,
+          widthPct: 1.4,
+          centerPct: Math.min(92, Math.max(8, leftPct + 0.7)),
+          kindLabel: t("routineRhythmDiaper"),
+          timeText,
+          detailText,
+          title: `${t("routineRhythmDiaper")} · ${timeText}${detailText ? ` (${detailText})` : ""}`,
         });
       }
     }
@@ -123,7 +208,10 @@ export function RoutineRhythmChart({
           </span>
         </div>
       </summary>
-      <div className="routine-rhythm-grid">
+      <div
+        className="routine-rhythm-grid"
+        onMouseLeave={() => setHovered(null)}
+      >
         <div className="routine-rhythm-axis" aria-hidden="true">
           <span />
           <div className="routine-rhythm-hours">
@@ -134,26 +222,87 @@ export function RoutineRhythmChart({
             <span>24</span>
           </div>
         </div>
-        {days.map((day) => (
-          <div className="routine-rhythm-row" key={day.dateKey}>
-            <span className="routine-rhythm-day">{day.label}</span>
-            <div className="routine-rhythm-track">
-              {day.blocks.map((block) => (
-                <span
-                  key={block.id}
-                  className={`routine-rhythm-block is-${block.kind}`}
-                  style={{
-                    left: `${block.leftPct.toFixed(2)}%`,
-                    width: `${block.widthPct.toFixed(2)}%`,
-                  }}
-                  title={block.title}
-                  aria-label={`${day.label}: ${block.title}`}
-                  tabIndex={0}
-                />
-              ))}
+        {days.map((day) => {
+          const dayHovered =
+            hovered?.dayKey === day.dateKey ? hovered.block : null;
+          return (
+            <div className="routine-rhythm-row" key={day.dateKey}>
+              <span className="routine-rhythm-day">{day.label}</span>
+              <div className="routine-rhythm-track">
+                {day.blocks.map((block) => {
+                  const isActive = hovered?.block.id === block.id;
+                  return (
+                    <button
+                      key={block.id}
+                      type="button"
+                      className={`routine-rhythm-block is-${block.kind}${isActive ? " is-hovered" : ""}`}
+                      style={{
+                        left: `${block.leftPct.toFixed(2)}%`,
+                        width: `${block.widthPct.toFixed(2)}%`,
+                      }}
+                      aria-label={`${day.label}: ${block.title}`}
+                      onMouseEnter={() =>
+                        setHovered({
+                          dayKey: day.dateKey,
+                          dayLabel: day.label,
+                          block,
+                        })
+                      }
+                      onFocus={() =>
+                        setHovered({
+                          dayKey: day.dateKey,
+                          dayLabel: day.label,
+                          block,
+                        })
+                      }
+                      onBlur={() =>
+                        setHovered((cur) =>
+                          cur?.block.id === block.id ? null : cur,
+                        )
+                      }
+                      onClick={() => {
+                        if (hovered?.block.id === block.id && onSelectEntry) {
+                          onSelectEntry(block.entryId);
+                        } else {
+                          setHovered({
+                            dayKey: day.dateKey,
+                            dayLabel: day.label,
+                            block,
+                          });
+                        }
+                      }}
+                    />
+                  );
+                })}
+                {dayHovered && (
+                  <div
+                    className={`routine-rhythm-tooltip is-${dayHovered.kind}`}
+                    style={{ left: `${dayHovered.centerPct.toFixed(1)}%` }}
+                    role="tooltip"
+                  >
+                    <div className="routine-rhythm-tooltip-head">
+                      <span
+                        className={`routine-tooltip-dot is-${dayHovered.kind}`}
+                      />
+                      <strong>{dayHovered.kindLabel}</strong>
+                      <span className="routine-rhythm-tooltip-time">
+                        {dayHovered.timeText}
+                      </span>
+                    </div>
+                    {dayHovered.detailText && (
+                      <div className="routine-rhythm-tooltip-detail">
+                        {dayHovered.detailText}
+                      </div>
+                    )}
+                    <div className="routine-rhythm-tooltip-day">
+                      {day.label}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </details>
   );

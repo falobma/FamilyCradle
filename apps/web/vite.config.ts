@@ -8,12 +8,12 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: "autoUpdate",
+      registerType: "prompt",
       manifest: {
         name: "FamilyCradle",
         short_name: "FamilyCradle",
         description: "A shared daily journal for your baby and family.",
-        theme_color: "#A97C55",
+        theme_color: "#FBF7F2",
         background_color: "#FBF7F2",
         display: "standalone",
         icons: [
@@ -48,6 +48,7 @@ export default defineConfig({
         ],
       },
       workbox: {
+        cleanupOutdatedCaches: true,
         globPatterns: ["**/*.{css,html,js,png,svg,woff2}"],
         importScripts: ["/push-sw.js"],
         navigateFallbackDenylist: [/^\/api\//],
@@ -58,16 +59,25 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes("node_modules/react") || id.includes("node_modules/scheduler")) {
+          if (
+            id.includes("node_modules/react") ||
+            id.includes("node_modules/scheduler")
+          ) {
             return "vendor-react";
           }
-          if (id.includes("node_modules/recharts") || id.includes("node_modules/d3-")) {
+          if (
+            id.includes("node_modules/recharts") ||
+            id.includes("node_modules/d3-")
+          ) {
             return "vendor-recharts";
           }
           if (id.includes("node_modules/motion")) {
             return "vendor-motion";
           }
-          if (id.includes("node_modules/i18next") || id.includes("node_modules/react-i18next")) {
+          if (
+            id.includes("node_modules/i18next") ||
+            id.includes("node_modules/react-i18next")
+          ) {
             return "vendor-i18n";
           }
           return undefined;

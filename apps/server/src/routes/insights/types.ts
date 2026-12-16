@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-export type InsightKind = "pattern" | "sleep_suggestion" | "mpasi_suggestion";
+export type InsightKind =
+  "pattern" | "milk_suggestion" | "sleep_suggestion" | "mpasi_suggestion";
 export type Language = "id" | "en" | "mixed";
 export type JsonRecord = Record<string, unknown>;
 export type TokenUsage = {
@@ -44,7 +45,12 @@ export const FeedbackSchema = z.strictObject({
   feedback: z.enum(["helpful", "not_helpful", "unsafe"]),
 });
 export const GenerateSchema = z.strictObject({
-  kind: z.enum(["pattern", "sleep_suggestion", "mpasi_suggestion"]),
+  kind: z.enum([
+    "pattern",
+    "milk_suggestion",
+    "sleep_suggestion",
+    "mpasi_suggestion",
+  ]),
   language: z.enum(["id", "en", "mixed"]).optional(),
 });
 export const UuidSchema = z.string().uuid();

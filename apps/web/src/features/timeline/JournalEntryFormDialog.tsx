@@ -19,6 +19,14 @@ import {
 } from "./journalHelpers";
 import type { Child, Entry } from "./journalHelpers";
 import { PumpingAmount } from "./PumpingAmount";
+import { PoopSelectorFields } from "./PoopSelectorFields";
+import { TimeFieldPicker } from "./TimeFieldPicker";
+
+const STANDARD_BOTTLE_ML_STEPS = [
+  5, 10, 15, 20, 25, 30, 40, 45, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140,
+  150, 160, 170, 180, 190, 200, 210, 220, 240, 260, 280, 300,
+];
+const LEFTOVER_ML_STEPS = [0, 5, 10, 15, 20, 30, 40, 50, 60, 80, 100];
 
 type ActivityKind = (typeof types)[number];
 
@@ -115,7 +123,7 @@ function JournalEntryFormInner({
   const [sleepEndTime, setSleepEndTime] = useState(() =>
     editingEntry?.endedAt
       ? localDateTimeInput(new Date(editingEntry.endedAt))
-      : "",
+      : localDateTimeInput(new Date()),
   );
   const [sleepEndError, setSleepEndError] = useState(false);
   const [sleepDetailsOpen, setSleepDetailsOpen] = useState(() =>
@@ -126,7 +134,54 @@ function JournalEntryFormInner({
       editingEntry?.details.quality,
     ),
   );
-  const sleepEndRef = useRef<HTMLInputElement>(null);
+  const bottleOptions = Array.from(
+    new Set([
+      ...STANDARD_BOTTLE_ML_STEPS,
+      ...quickBottleMl,
+      ...(editingEntry?.amountMl ? [editingEntry.amountMl] : []),
+    ]),
+  ).sort((a, b) => a - b);
+  const defaultBottleMl =
+    editingEntry?.amountMl ??
+    entries.find((e) => e.type === "bottle" && e.amountMl != null)?.amountMl ??
+    quickBottleMl[0] ??
+    60;
+  const [bottleAmountChoice, setBottleAmountChoice] = useState<string>(() =>
+    bottleOptions.includes(defaultBottleMl)
+      ? String(defaultBottleMl)
+      : "custom",
+  );
+  const [bottleCustomMl, setBottleCustomMl] = useState<string>(() =>
+    String(defaultBottleMl),
+  );
+  const [bottleMilkType, setBottleMilkType] = useState<
+    "asip" | "formula" | "mixed"
+  >(() => {
+    const raw = String(editingEntry?.details.milkType ?? "asip");
+    return raw === "formula" || raw === "mixed" ? raw : "asip";
+  });
+  const [bottleLeftoverMl, setBottleLeftoverMl] = useState<string>(() =>
+    editingEntry?.details.leftoverMl != null
+      ? String(editingEntry.details.leftoverMl)
+      : "0",
+  );
+  const [diaperKind, setDiaperKind] = useState<"wet" | "pup" | "mixed" | "dry">(
+    () => {
+      const raw = String(editingEntry?.details.kind ?? "mixed");
+      return raw === "wet" || raw === "pup" || raw === "mixed" || raw === "dry"
+        ? raw
+        : "mixed";
+    },
+  );
+  const [diaperConsistency, setDiaperConsistency] = useState(() =>
+    String(editingEntry?.details.consistency ?? ""),
+  );
+  const [diaperPupAmount, setDiaperPupAmount] = useState(() =>
+    String(editingEntry?.details.pupAmount ?? ""),
+  );
+  const [diaperRash, setDiaperRash] = useState(
+    () => editingEntry?.details.rash === true,
+  );
 
   const [breastfeedMode, setBreastfeedMode] = useState<"manual" | "timer">(
     () =>
@@ -156,6 +211,27 @@ function JournalEntryFormInner({
       (editingEntry?.details.sideMode as "combined" | "separate") ??
       pumpingSideMode,
   );
+  const [pumpingLogMode, setPumpingLogMode] = useState<"completed" | "timer">(
+    "completed",
+  );
+  const [pumpingDurationMin, setPumpingDurationMin] = useState<number>(0);
+  const latestPumpingEntry = entries.find(
+    (e) => e.type === "pumping" && e.amountMl != null && e.amountMl > 0,
+  );
+  const defaultPumpCombinedMl =
+    editingEntry?.amountMl ?? latestPumpingEntry?.amountMl ?? 60;
+  const defaultPumpLeftMl = editingEntry
+    ? Number(editingEntry.details.leftMl ?? 0)
+    : latestPumpingEntry?.details.leftMl != null
+      ? Number(latestPumpingEntry.details.leftMl)
+      : Math.round(defaultPumpCombinedMl / 2);
+  const defaultPumpRightMl = editingEntry
+    ? Number(editingEntry.details.rightMl ?? 0)
+    : latestPumpingEntry?.details.rightMl != null
+      ? Number(latestPumpingEntry.details.rightMl)
+      : Math.max(0, defaultPumpCombinedMl - defaultPumpLeftMl);
+  const [pumpLeftLive, setPumpLeftLive] = useState(defaultPumpLeftMl);
+  const [pumpRightLive, setPumpRightLive] = useState(defaultPumpRightMl);
   const [diaperColor, setDiaperColor] = useState(() =>
     String(editingEntry?.details.color ?? ""),
   );
@@ -242,7 +318,7 @@ function JournalEntryFormInner({
       setFormMessage(t("requestError"));
       return;
     }
-    const startedAt =
+    let startedAt =
       kind === "breastfeed" &&
       editingEntry &&
       Array.isArray(editingEntry.details.segments)
@@ -252,7 +328,6 @@ function JournalEntryFormInner({
     if (kind === "sleep" && sleepMode === "completed") {
       if (sleepDurationBetween(time, sleepEndTime) === null) {
         setSleepEndError(true);
-        sleepEndRef.current?.focus();
         return;
       }
     }
@@ -260,13 +335,21 @@ function JournalEntryFormInner({
     let amountMl: number | undefined;
     let endedAt: string | undefined;
     if (kind === "bottle") {
-      amountMl = Number(data("amountMl"));
+      amountMl =
+        bottleAmountChoice === "custom"
+          ? Number(bottleCustomMl)
+          : Number(bottleAmountChoice);
+      if (!Number.isFinite(amountMl) || amountMl < 1 || amountMl > 400) {
+        setFormMessage(t("requestError"));
+        return;
+      }
+      const leftoverVal = Number(bottleLeftoverMl || 0);
       details = {
-        milkType: data("milkType"),
-        ...(data("brand") ? { formulaBrand: data("brand") } : {}),
-        ...(data("leftoverMl")
-          ? { leftoverMl: Number(data("leftoverMl")) }
+        milkType: bottleMilkType,
+        ...(bottleMilkType !== "asip" && data("brand")
+          ? { formulaBrand: data("brand") }
           : {}),
+        ...(leftoverVal > 0 ? { leftoverMl: leftoverVal } : {}),
       };
     }
     if (
@@ -299,14 +382,18 @@ function JournalEntryFormInner({
         ...(manual ? { leftSec, rightSec } : {}),
       };
     }
-    if (kind === "diaper")
+    if (kind === "diaper") {
+      const hasPoop = diaperKind === "pup" || diaperKind === "mixed";
       details = {
-        kind: data("diaperKind"),
-        ...(data("pupAmount") ? { pupAmount: data("pupAmount") } : {}),
-        ...(data("consistency") ? { consistency: data("consistency") } : {}),
-        ...(data("color") ? { color: data("color") } : {}),
-        ...(data("rash") ? { rash: true } : {}),
+        kind: diaperKind,
+        ...(hasPoop && diaperPupAmount ? { pupAmount: diaperPupAmount } : {}),
+        ...(hasPoop && diaperConsistency
+          ? { consistency: diaperConsistency }
+          : {}),
+        ...(hasPoop && diaperColor ? { color: diaperColor } : {}),
+        ...(diaperRash ? { rash: true } : {}),
       };
+    }
     if (kind === "sleep") {
       details = {
         category: data("category"),
@@ -331,21 +418,34 @@ function JournalEntryFormInner({
           : {}),
       };
     if (kind === "pumping") {
-      const sideMode = data("sideMode") || "combined";
-      const leftMl = Number(data("leftMl") || 0);
-      const rightMl = Number(data("rightMl") || 0);
-      amountMl =
-        sideMode === "separate"
-          ? leftMl + rightMl
-          : Number(data("amountMl") || 0);
+      const isTimer = !editingEntry && pumpingLogMode === "timer";
+      const sideMode = isTimer ? pumpingMode : data("sideMode") || pumpingMode;
+      const clampMl = (raw: number, max: number) =>
+        Math.min(max, Math.max(0, Math.round(Number.isFinite(raw) ? raw : 0)));
+      const leftMl = isTimer ? 0 : clampMl(Number(data("leftMl") || 0), 1000);
+      const rightMl = isTimer ? 0 : clampMl(Number(data("rightMl") || 0), 1000);
+      amountMl = isTimer
+        ? 0
+        : sideMode === "separate"
+          ? clampMl(leftMl + rightMl, 2000)
+          : clampMl(Number(data("amountMl") || 0), 2000);
       details = {
         sideMode,
-        ...(sideMode === "separate" ? { leftMl, rightMl } : {}),
+        ...(sideMode === "separate" && !isTimer ? { leftMl, rightMl } : {}),
         ...(typeof editingEntry?.details.pumpedBy === "string"
           ? { pumpedBy: editingEntry.details.pumpedBy }
           : {}),
       };
-      if (data("endTime")) endedAt = new Date(data("endTime")).toISOString();
+      if (!editingEntry && !isTimer) {
+        const durationMs = Math.max(0, pumpingDurationMin) * 60_000;
+        const baseMs = parsedStartedAt.valueOf();
+        if (durationMs > 0 && baseMs + durationMs > Date.now() + 60_000) {
+          startedAt = new Date(baseMs - durationMs).toISOString();
+          endedAt = new Date(baseMs).toISOString();
+        } else {
+          endedAt = new Date(baseMs + durationMs).toISOString();
+        }
+      }
     }
     if (kind === "medicine")
       details = {
@@ -611,85 +711,67 @@ function JournalEntryFormInner({
           </div>
         </fieldset>
       )}
+      {kind === "pumping" && !editingEntry && (
+        <div className="clean-segmented-field">
+          <div
+            className="clean-segmented-row"
+            role="group"
+            aria-label={t("pumping")}
+          >
+            {(["completed", "timer"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className={`clean-segmented-btn ${pumpingLogMode === mode ? "is-active" : ""}`}
+                aria-pressed={pumpingLogMode === mode}
+                onClick={() => {
+                  onRefreshClock();
+                  setPumpingLogMode(mode);
+                }}
+              >
+                {t(mode === "completed" ? "pumpModeLog" : "pumpModeTimer")}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {!editingEntry &&
       ((kind === "sleep" && sleepMode === "running") ||
-        (kind === "breastfeed" && breastfeedMode === "timer")) ? (
+        (kind === "breastfeed" && breastfeedMode === "timer") ||
+        (kind === "pumping" && pumpingLogMode === "timer")) ? (
         <>
           <input name="time" type="hidden" value={timeValue} />
           <p className="journal-sleep-hint">
             {t(
-              kind === "sleep" ? "sleepServerStartHint" : "dbfServerStartHint",
+              kind === "sleep"
+                ? "sleepServerStartHint"
+                : kind === "pumping"
+                  ? "pumpTimerHint"
+                  : "dbfServerStartHint",
             )}
           </p>
         </>
       ) : (
-        <label>
-          {t(
+        <TimeFieldPicker
+          name="time"
+          label={t(
             kind === "sleep"
               ? "sleepStartTime"
               : kind === "breastfeed"
                 ? "dbfStartTime"
                 : "time",
           )}
-          <input
-            name="time"
-            type="datetime-local"
-            value={timeValue}
-            onChange={(event) => {
-              setTimeValue(event.target.value);
-              setSleepEndError(false);
-            }}
-            required
-          />
-        </label>
+          value={timeValue}
+          onChange={(next) => {
+            setTimeValue(next);
+            setSleepEndError(false);
+          }}
+          defaultExpanded={
+            Boolean(editingEntry) ||
+            (kind === "sleep" && sleepMode === "completed")
+          }
+        />
       )}
-      {!editingEntry &&
-        (kind !== "sleep" || sleepMode === "completed") &&
-        (kind !== "breastfeed" || breastfeedMode === "manual") && (
-          <div className="journal-time-chips">
-            <button
-              className={
-                kind === "sleep" ||
-                kind === "breastfeed" ||
-                kind === "pumping"
-                  ? "journal-sleep-shortcut"
-                  : "portal-inline-button"
-              }
-              type="button"
-              onClick={() => {
-                setTimeValue(localDateTimeInput(new Date()));
-                setSleepEndError(false);
-              }}
-            >
-              {t("timeChipNow")}
-            </button>
-            {[5, 15, 30, 60].map((minutes) => (
-              <button
-                className={
-                  kind === "sleep" ||
-                  kind === "breastfeed" ||
-                  kind === "pumping"
-                    ? "journal-sleep-shortcut"
-                    : "portal-inline-button"
-                }
-                key={minutes}
-                type="button"
-                onClick={() => {
-                  setTimeValue(
-                    localDateTimeInput(new Date(Date.now() - minutes * 60000)),
-                  );
-                  setSleepEndError(false);
-                }}
-              >
-                {kind === "sleep" || kind === "breastfeed" || kind === "pumping"
-                  ? t("sleepMinutesAgo", { count: minutes })
-                  : minutes === 60
-                    ? "-1h"
-                    : `-${minutes}m`}
-              </button>
-            ))}
-          </div>
-        )}
       {editingEntry?.amountMl !== null &&
         editingEntry &&
         kind !== "bottle" &&
@@ -707,68 +789,100 @@ function JournalEntryFormInner({
         )}
       {kind === "bottle" && (
         <>
+          <div className="clean-segmented-field">
+            <span className="clean-field-label">{t("milkType")}</span>
+            <input type="hidden" name="milkType" value={bottleMilkType} />
+            <div
+              className="clean-segmented-row"
+              role="group"
+              aria-label={t("milkType")}
+            >
+              {(
+                [
+                  { value: "asip", label: "ASI" },
+                  { value: "formula", label: t("formula") },
+                  { value: "mixed", label: t("mixedMilk") },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`clean-segmented-btn ${bottleMilkType === opt.value ? "is-active" : ""}`}
+                  aria-pressed={bottleMilkType === opt.value}
+                  onClick={() => setBottleMilkType(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <label>
             {t("amountMl")}
-            <input
-              name="amountMl"
-              type="number"
-              min="1"
-              max="400"
-              step="1"
-              required
-              defaultValue={editingEntry?.amountMl ?? undefined}
-            />
-          </label>
-          <div className="journal-time-chips">
-            {quickBottleMl.map((ml) => (
-              <button
-                className="portal-inline-button"
-                key={ml}
-                type="button"
-                onClick={(event) => {
-                  const input = event.currentTarget
-                    .closest("form")
-                    ?.querySelector<HTMLInputElement>('input[name="amountMl"]');
-                  if (input) input.value = String(ml);
-                }}
-              >
-                {ml} ml
-              </button>
-            ))}
-          </div>
-          <label>
-            {t("milkType")}
             <select
-              name="milkType"
-              defaultValue={String(editingEntry?.details.milkType ?? "asip")}
+              name="amountMlSelect"
+              value={bottleAmountChoice}
+              onChange={(event) => {
+                const next = event.currentTarget.value;
+                setBottleAmountChoice(next);
+                if (next !== "custom") setBottleCustomMl(next);
+              }}
             >
-              <option value="asip">ASI</option>
-              <option value="formula">{t("formula")}</option>
-              <option value="mixed">{t("mixedMilk")}</option>
+              {bottleOptions.map((ml) => (
+                <option key={ml} value={String(ml)}>
+                  {ml} ml
+                </option>
+              ))}
+              <option value="custom">
+                {t("customAmountOption", "Jumlah lain...")}
+              </option>
             </select>
           </label>
+          {bottleAmountChoice === "custom" && (
+            <label>
+              {t("customAmountInputLabel", "Masukkan jumlah (ml)")}
+              <input
+                name="amountMl"
+                type="number"
+                min="1"
+                max="400"
+                step="1"
+                required
+                value={bottleCustomMl}
+                onChange={(event) =>
+                  setBottleCustomMl(event.currentTarget.value)
+                }
+              />
+            </label>
+          )}
           <label>
             {t("leftoverMl")}
-            <input
+            <select
               name="leftoverMl"
-              type="number"
-              min="0"
-              max="400"
-              defaultValue={
-                editingEntry?.details.leftoverMl != null
-                  ? String(editingEntry.details.leftoverMl)
-                  : ""
+              value={bottleLeftoverMl}
+              onChange={(event) =>
+                setBottleLeftoverMl(event.currentTarget.value)
               }
-            />
+            >
+              {LEFTOVER_ML_STEPS.map((ml) => (
+                <option key={ml} value={String(ml)}>
+                  {ml === 0
+                    ? t("noLeftoverOption", "Tidak ada sisa (0 ml)")
+                    : `${ml} ml`}
+                </option>
+              ))}
+            </select>
           </label>
-          <label>
-            {t("brand")}
-            <input
-              name="brand"
-              maxLength={60}
-              defaultValue={String(editingEntry?.details.formulaBrand ?? "")}
-            />
-          </label>
+          {bottleMilkType !== "asip" && (
+            <label>
+              {t("brand")}
+              <input
+                name="brand"
+                maxLength={60}
+                defaultValue={String(editingEntry?.details.formulaBrand ?? "")}
+              />
+            </label>
+          )}
         </>
       )}
       {kind === "breastfeed" && (
@@ -926,84 +1040,191 @@ function JournalEntryFormInner({
       )}
       {kind === "diaper" && (
         <>
-          <label>
-            {t("diaperKind")}
-            <select
-              name="diaperKind"
-              defaultValue={String(editingEntry?.details.kind ?? "wet")}
-            >
-              {["wet", "pup", "mixed", "dry"].map((v) => (
-                <option key={v} value={v}>
-                  {t(`diaperKind_${v}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="portal-form-row">
-            <label>
-              {t("pupAmount")}
-              <select
-                name="pupAmount"
-                defaultValue={String(editingEntry?.details.pupAmount ?? "")}
-              >
-                <option value="">—</option>
-                {["banyak", "sedang", "sedikit", "cepirit"].map((v) => (
-                  <option key={v} value={v}>
-                    {t(`pupAmount_${v}`)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {t("consistency")}
-              <select
-                name="consistency"
-                defaultValue={String(editingEntry?.details.consistency ?? "")}
-              >
-                <option value="">—</option>
-                {["cair", "lembek", "normal", "keras", "berbiji"].map((v) => (
-                  <option key={v} value={v}>
-                    {t(`consistency_${v}`)}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <input type="hidden" name="diaperKind" value={diaperKind} />
+          <div
+            className="diaper-kind-grid"
+            role="group"
+            aria-label={t("diaperKind")}
+          >
+            {(["wet", "pup", "mixed", "dry"] as const).map((v) => {
+              const active = diaperKind === v;
+              const shortLabel =
+                v === "mixed"
+                  ? t("diaperTile_mixed", "Mixed")
+                  : t(`diaperKind_${v}`);
+              return (
+                <button
+                  key={v}
+                  type="button"
+                  className={`diaper-kind-tile is-${v} ${active ? "is-active" : ""}`}
+                  aria-pressed={active}
+                  title={t(`diaperKind_${v}`)}
+                  onClick={() => setDiaperKind(v)}
+                >
+                  <span className="diaper-kind-icon" aria-hidden="true">
+                    {v === "wet" && (
+                      <svg
+                        viewBox="0 0 20 20"
+                        width="20"
+                        height="20"
+                        fill="none"
+                      >
+                        <path
+                          d="M10 2.6C10 2.6 4.8 8.3 4.8 12.1A5.2 5.2 0 0 0 15.2 12.1C15.2 8.3 10 2.6 10 2.6Z"
+                          fill="currentColor"
+                          fillOpacity="0.18"
+                          stroke="currentColor"
+                          strokeWidth="1.65"
+                          strokeLinejoin="round"
+                        />
+                        <path
+                          d="M8 13.4C7.4 12.7 7.3 11.7 7.7 10.7"
+                          stroke="currentColor"
+                          strokeWidth="1.4"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    )}
+                    {v === "pup" && (
+                      <svg
+                        viewBox="0 0 20 20"
+                        width="20"
+                        height="20"
+                        fill="none"
+                      >
+                        <path
+                          d="M10.4 3.5C11.4 4.6 11.2 6.2 10 6.8C12 6.8 13.6 8.1 13.6 9.8C15.2 10.1 16.4 11.4 16.4 13C16.4 14.9 14.9 16.2 12.8 16.2H7.2C5.1 16.2 3.6 14.9 3.6 13C3.6 11.4 4.8 10.1 6.4 9.8C6.4 8.2 7.8 6.9 9.6 6.8C8.8 5.9 9.1 4.4 10.4 3.5Z"
+                          fill="currentColor"
+                          fillOpacity="0.18"
+                          stroke="currentColor"
+                          strokeWidth="1.55"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    )}
+                    {v === "mixed" && (
+                      <svg
+                        viewBox="0 0 20 20"
+                        width="20"
+                        height="20"
+                        fill="none"
+                      >
+                        <path
+                          d="M6.8 3.2C6.8 3.2 3.4 7.1 3.4 9.7A3.4 3.4 0 0 0 10.2 9.7C10.2 7.1 6.8 3.2 6.8 3.2Z"
+                          fill="currentColor"
+                          fillOpacity="0.18"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinejoin="round"
+                        />
+                        <path
+                          d="M13.3 8.8C14.8 9.1 16.4 10.3 16.4 12.1C16.4 14 14.9 15.6 12.8 15.6H9.2C7.4 15.6 6.4 14.4 6.6 12.9"
+                          fill="currentColor"
+                          fillOpacity="0.16"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    )}
+                    {v === "dry" && (
+                      <svg
+                        viewBox="0 0 20 20"
+                        width="20"
+                        height="20"
+                        fill="none"
+                      >
+                        <path
+                          d="M10 3L11.5 7.7L16.2 9.2L11.5 10.7L10 15.4L8.5 10.7L3.8 9.2L8.5 7.7L10 3Z"
+                          fill="currentColor"
+                          fillOpacity="0.18"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinejoin="round"
+                        />
+                        <path
+                          d="M15.3 3.8L15.8 5.2L17.2 5.7L15.8 6.2L15.3 7.6L14.8 6.2L13.4 5.7L14.8 5.2L15.3 3.8Z"
+                          fill="currentColor"
+                        />
+                      </svg>
+                    )}
+                  </span>
+                  <span className="diaper-kind-label">{shortLabel}</span>
+                </button>
+              );
+            })}
           </div>
-          <label>
-            {t("color")}
-            <select
-              name="color"
-              onChange={(event) => setDiaperColor(event.currentTarget.value)}
-              value={diaperColor}
-            >
-              <option value="">—</option>
-              {[
-                "kuning",
-                "hijau",
-                "coklat",
-                "hitam",
-                "merah",
-                "pucat_putih",
-                "lainnya",
-              ].map((v) => (
-                <option key={v} value={v}>
-                  {t(`diaperColor_${v}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-          {needsDiaperColorWarning && (
-            <p className="portal-message portal-error" role="note">
-              {t("diaperColorWarning")}
-            </p>
-          )}
-          <label>
+
+          <div className="diaper-stool-card">
+            <PoopSelectorFields
+              color={diaperColor}
+              onColorChange={(nextColor) => {
+                setDiaperColor(nextColor);
+                if (nextColor && diaperKind === "wet") {
+                  setDiaperKind("mixed");
+                } else if (nextColor && diaperKind === "dry") {
+                  setDiaperKind("pup");
+                }
+              }}
+              consistency={diaperConsistency}
+              onConsistencyChange={setDiaperConsistency}
+              showWarning={needsDiaperColorWarning}
+              includeHiddenInputs
+              showTexture={diaperKind === "pup" || diaperKind === "mixed"}
+              headerHint={
+                diaperKind === "wet" || diaperKind === "dry"
+                  ? t("diaperTapColorAddsPoop")
+                  : undefined
+              }
+            />
+            {(diaperKind === "pup" || diaperKind === "mixed") && (
+              <div className="poop-amount-section">
+                <span className="poop-section-label">{t("pupAmount")}</span>
+                <input type="hidden" name="pupAmount" value={diaperPupAmount} />
+                <div
+                  className="poop-amount-grid"
+                  role="group"
+                  aria-label={t("pupAmount")}
+                >
+                  {(["sedikit", "sedang", "banyak", "cepirit"] as const).map(
+                    (v) => {
+                      const active = diaperPupAmount === v;
+                      return (
+                        <button
+                          key={v}
+                          type="button"
+                          className={`pump-preset-chip ${active ? "is-active" : ""}`}
+                          aria-pressed={active}
+                          onClick={() => setDiaperPupAmount(active ? "" : v)}
+                        >
+                          {t(`pupAmount_${v}`)}
+                        </button>
+                      );
+                    },
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <label
+            className={`diaper-rash-toggle ${diaperRash ? "is-checked" : ""}`}
+          >
+            <span className="diaper-rash-copy">
+              <span className="diaper-rash-title">{t("rash")}</span>
+              <span className="diaper-rash-hint">{t("diaperRashHint")}</span>
+            </span>
             <input
               type="checkbox"
+              className="diaper-switch-input"
               name="rash"
-              defaultChecked={editingEntry?.details.rash === true}
+              checked={diaperRash}
+              onChange={(event) => setDiaperRash(event.target.checked)}
             />
-            {t("rash")}
+            <span className="diaper-switch-track" aria-hidden="true">
+              <span className="diaper-switch-thumb" />
+            </span>
           </label>
         </>
       )}
@@ -1030,24 +1251,16 @@ function JournalEntryFormInner({
           </fieldset>
           {sleepMode === "completed" && (
             <>
-              <label>
-                {t("sleepEndTime")}
-                <input
-                  ref={sleepEndRef}
-                  name="endTime"
-                  type="datetime-local"
-                  value={sleepEndTime}
-                  onChange={(event) => {
-                    setSleepEndTime(event.target.value);
-                    setSleepEndError(false);
-                  }}
-                  aria-invalid={sleepEndError}
-                  aria-describedby={
-                    sleepEndError ? "sleep-end-error" : undefined
-                  }
-                  required
-                />
-              </label>
+              <TimeFieldPicker
+                name="endTime"
+                label={t("sleepEndTime")}
+                value={sleepEndTime}
+                onChange={(next) => {
+                  setSleepEndTime(next);
+                  setSleepEndError(false);
+                }}
+                defaultExpanded
+              />
               {sleepEndError && (
                 <p
                   id="sleep-end-error"
@@ -1297,51 +1510,90 @@ function JournalEntryFormInner({
       )}
       {kind === "pumping" && (
         <>
-          <fieldset className="journal-sleep-choice">
-            <legend>{t("sideMode")}</legend>
-            <div>
+          <div className="clean-segmented-field">
+            <span className="clean-field-label">{t("sideMode")}</span>
+            <input type="hidden" name="sideMode" value={pumpingMode} />
+            <div
+              className="clean-segmented-row"
+              role="group"
+              aria-label={t("sideMode")}
+            >
               {(["combined", "separate"] as const).map((mode) => (
-                <label key={mode}>
-                  <input
-                    type="radio"
-                    name="sideMode"
-                    value={mode}
-                    checked={pumpingMode === mode}
-                    onChange={() => setPumpingMode(mode)}
-                  />
-                  <span>{t(mode)}</span>
-                </label>
+                <button
+                  key={mode}
+                  type="button"
+                  className={`clean-segmented-btn ${pumpingMode === mode ? "is-active" : ""}`}
+                  aria-pressed={pumpingMode === mode}
+                  onClick={() => setPumpingMode(mode)}
+                >
+                  {t(mode)}
+                </button>
               ))}
             </div>
-          </fieldset>
-          {pumpingMode === "combined" ? (
-            <PumpingAmount
-              name="amountMl"
-              label={t("amountMl")}
-              maximum={2000}
-              initialValue={editingEntry?.amountMl ?? 0}
-            />
-          ) : (
-            <div className="portal-form-row">
-              <PumpingAmount
-                name="leftMl"
-                label={t("leftMl")}
-                maximum={1000}
-                initialValue={Number(editingEntry?.details.leftMl ?? 0)}
-              />
-              <PumpingAmount
-                name="rightMl"
-                label={t("rightMl")}
-                maximum={1000}
-                initialValue={Number(editingEntry?.details.rightMl ?? 0)}
-              />
-            </div>
-          )}
-          {!editingEntry && (
-            <label>
-              {t("endTimeOptional")}
-              <input name="endTime" type="datetime-local" />
-            </label>
+          </div>
+          {(editingEntry || pumpingLogMode === "completed") && (
+            <>
+              {pumpingMode === "combined" ? (
+                <PumpingAmount
+                  name="amountMl"
+                  label={t("amountMl")}
+                  maximum={2000}
+                  initialValue={defaultPumpCombinedMl}
+                />
+              ) : (
+                <div className="pump-separate-wrap">
+                  <div className="pump-separate-grid">
+                    <PumpingAmount
+                      name="leftMl"
+                      label={t("leftMl")}
+                      maximum={1000}
+                      initialValue={defaultPumpLeftMl}
+                      compact
+                      onValueChange={setPumpLeftLive}
+                    />
+                    <PumpingAmount
+                      name="rightMl"
+                      label={t("rightMl")}
+                      maximum={1000}
+                      initialValue={defaultPumpRightMl}
+                      compact
+                      onValueChange={setPumpRightLive}
+                    />
+                  </div>
+                  <div className="pump-total-pill">
+                    <span>{t("total")}</span>
+                    <strong>{pumpLeftLive + pumpRightLive} ml</strong>
+                  </div>
+                </div>
+              )}
+              {!editingEntry && (
+                <div className="clean-segmented-field">
+                  <span className="clean-field-label">
+                    {t("pumpDurationOptional")}
+                  </span>
+                  <div
+                    className="pump-duration-chips"
+                    role="group"
+                    aria-label={t("pumpDurationOptional")}
+                  >
+                    {[0, 10, 15, 20, 30].map((mins) => {
+                      const active = pumpingDurationMin === mins;
+                      return (
+                        <button
+                          key={mins}
+                          type="button"
+                          className={`pump-preset-chip ${active ? "is-active" : ""}`}
+                          aria-pressed={active}
+                          onClick={() => setPumpingDurationMin(mins)}
+                        >
+                          {mins === 0 ? "—" : `${mins}m`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </>
       )}
@@ -1623,7 +1875,7 @@ function JournalEntryFormInner({
         ) : (
           <button
             className={
-              kind === "breastfeed" || kind === "pumping"
+              kind === "breastfeed" || kind === "pumping" || kind === "diaper"
                 ? "portal-secondary journal-dbf-note"
                 : "portal-inline-button"
             }
@@ -1642,7 +1894,11 @@ function JournalEntryFormInner({
                   !editingEntry &&
                   breastfeedMode === "timer"
                 ? "dbfStartTimer"
-                : "save",
+                : kind === "pumping" &&
+                    !editingEntry &&
+                    pumpingLogMode === "timer"
+                  ? "pumpStartCta"
+                  : "save",
           )}
         </button>
         <button className="portal-secondary" type="button" onClick={onClose}>

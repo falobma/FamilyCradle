@@ -83,6 +83,8 @@ export function registerVaccineRoutes(router: Router, database: Database) {
       const items = rows.map(({ vaccine, definition }) => ({
         ...vaccine,
         status: vaccineStatus(vaccine, today),
+        dueOffset: definition?.dueOffset ?? null,
+        windowEndOffset: definition?.windowEndOffset ?? null,
         notesId: definition?.notesId ?? null,
         notesEn: definition?.notesEn ?? null,
         comboHintId: definition?.comboHintId ?? null,

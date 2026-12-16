@@ -24,6 +24,7 @@ async function initApi(env: Environment, log: Logger) {
     { createLogRouter },
     { createHealthRouter },
     { createInsightsRouter },
+    { createCurhatRouter },
     { createSyncRouter },
     { createInternalJobHandlers },
     { createReportRouter },
@@ -43,6 +44,7 @@ async function initApi(env: Environment, log: Logger) {
     import("./routes/logs.js"),
     import("./routes/health.js"),
     import("./routes/insights.js"),
+    import("./routes/curhat.js"),
     import("./routes/sync.js"),
     import("./routes/internal.js"),
     import("./routes/reports.js"),
@@ -69,6 +71,12 @@ async function initApi(env: Environment, log: Logger) {
       onDemandLimit: env.AI_DAILY_ONDEMAND_LIMIT_PER_FAMILY,
       globalLimit: env.AI_DAILY_GLOBAL_LIMIT_PER_FAMILY,
       weeklyLimit: env.AI_WEEKLY_LIMIT_PER_FAMILY,
+    }),
+  );
+  apiRouter.use(
+    createCurhatRouter(database.db, {
+      ...(env.AI_API_KEY ? { apiKey: env.AI_API_KEY } : {}),
+      model: env.AI_MODEL,
     }),
   );
   apiRouter.use(createSyncRouter(database.db));

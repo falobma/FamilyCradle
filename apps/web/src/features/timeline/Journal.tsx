@@ -15,6 +15,7 @@ import { ActivityPickerDialog } from "./ActivityPickerDialog";
 import { EntryDetailDialog } from "./EntryDetailDialog";
 import { JournalEntryFormDialog } from "./JournalEntryFormDialog";
 import { JournalHeader } from "./JournalHeader";
+import { PoopQuickSheet } from "./PoopQuickSheet";
 import { RecentTodayList } from "./RecentTodayList";
 import { ScheduleChecklist } from "./ScheduleChecklist";
 import { TimelineHistory } from "./TimelineHistory";
@@ -77,6 +78,8 @@ export function Journal({
   defaultChildId,
   familyTimezone,
   initialTab,
+  dailySection,
+  onSelectActiveChild,
   onOpenSettings,
   onRunningTimersChange,
 }: {
@@ -88,7 +91,11 @@ export function Journal({
   defaultChildId: string | null;
   familyTimezone: string;
   initialTab?: "record" | "timeline";
-  onOpenSettings?: () => void;
+  dailySection?: "schedules" | "asip-stash" | "handover" | undefined;
+  onSelectActiveChild?: ((childId: string) => void) | undefined;
+  onOpenSettings?: (
+    tab?: "children" | "routines" | "members" | "account",
+  ) => void;
   onRunningTimersChange?: (timers: Entry[], serverOffsetMs: number) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -140,6 +147,19 @@ export function Journal({
       return defaultChild ? [defaultChild.id] : [];
     },
   );
+  const [prevDefaultChildId, setPrevDefaultChildId] = useState(defaultChildId);
+  if (defaultChildId !== prevDefaultChildId) {
+    setPrevDefaultChildId(defaultChildId);
+    if (defaultChildId && children.some((c) => c.id === defaultChildId)) {
+      setSelectedChildren([defaultChildId]);
+    }
+  }
+  const handleSelectChildren = (next: string[]) => {
+    setSelectedChildren(next);
+    if (next.length === 1 && next[0]) {
+      onSelectActiveChild?.(next[0]);
+    }
+  };
   const validSelectedChildren = selectedChildrenState.filter((id) =>
     children.some((child) => child.id === id),
   );
@@ -151,6 +171,7 @@ export function Journal({
         : [];
   const [kind, setKind] = useState<(typeof types)[number] | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [poopSheetOpen, setPoopSheetOpen] = useState(false);
   const [healthSummary, setHealthSummary] = useState<{
     childId: string;
     data: TodayHealthSummary;
@@ -174,7 +195,21 @@ export function Journal({
   const [selectedDate, setSelectedDate] = useState(() =>
     familyDateInTz(familyTimezone),
   );
-  const [selectedTypes, setSelectedTypes] = useState<string[]>([...types]);
+  const [selectedTypes, setSelectedTypes] = useState<string[]>(() =>
+    searchParams.get("filter") === "health"
+      ? ["medicine", "symptom"]
+      : [...types],
+  );
+  const filterParam = searchParams.get("filter");
+  const [prevFilterParam, setPrevFilterParam] = useState(filterParam);
+  if (filterParam !== prevFilterParam) {
+    setPrevFilterParam(filterParam);
+    if (filterParam === "health") {
+      setSelectedTypes(["medicine", "symptom"]);
+    } else if (!filterParam) {
+      setSelectedTypes([...types]);
+    }
+  }
   const [newestFirst, setNewestFirst] = useState(true);
   const [timelineSearch, setTimelineSearch] = useState("");
   const [timelineDate, setTimelineDate] = useState("");
@@ -188,8 +223,7 @@ export function Journal({
 
   function scheduleUndoClear(
     action:
-      | { kind: "deleted"; entry: Entry }
-      | { kind: "quick"; ids: string[] },
+      { kind: "deleted"; entry: Entry } | { kind: "quick"; ids: string[] },
   ) {
     if (undoTimeoutRef.current !== null) {
       window.clearTimeout(undoTimeoutRef.current);
@@ -387,7 +421,12 @@ export function Journal({
     let hasMore = true;
     let changed = false;
     const wasInitial = syncRevision.current === 0;
-    const deltaItems: Array<{ table: string; id: string; rev: number; row: unknown }> = [];
+    const deltaItems: Array<{
+      table: string;
+      id: string;
+      rev: number;
+      row: unknown;
+    }> = [];
     try {
       const queued = await listPendingMutations(familyId);
       if (queued.length > 0) {
@@ -499,7 +538,8 @@ export function Journal({
             setSchedules((current) => {
               const map = new Map(current.map((s) => [s.id, s]));
               for (const item of scheduleDeltas) {
-                const raw = item.row as (CareScheduleItem & { deletedAt?: string | null }) | null;
+                const raw = item.row as
+                  (CareScheduleItem & { deletedAt?: string | null }) | null;
                 if (!raw?.id) continue;
                 if (raw.deletedAt) map.delete(raw.id);
                 else map.set(raw.id, raw);
@@ -608,9 +648,11 @@ export function Journal({
       setMessage(t("requestError"));
     }
   }
-  async function stop(entry: Entry) {
+  async function stop(entry: Entry, offsetMinutes = 0) {
     setBusy(true);
-    const endedAt = new Date(Date.now() + serverOffsetMs).toISOString();
+    const rawEndMs = Date.now() + serverOffsetMs - offsetMinutes * 60_000;
+    const minEndMs = Date.parse(entry.startedAt);
+    const endedAt = new Date(Math.max(rawEndMs, minEndMs)).toISOString();
     try {
       await api(`/api/logs/${entry.id}/timer/stop`, "POST", { endedAt });
       await refresh();
@@ -802,6 +844,115 @@ export function Journal({
       setBusy(false);
     }
   }
+  async function saveQuickPoop(payload: {
+    color?: string;
+    consistency?: string;
+    startedAt: string;
+  }) {
+    if (selectedChildren.length === 0) {
+      setMessage(t("selectChild"));
+      return;
+    }
+    setBusy(true);
+    const id = uuidV7();
+    const body = {
+      id,
+      childId: selectedChildren[0],
+      ...(selectedChildren.length > 1
+        ? { childIds: selectedChildren, batchId: id }
+        : {}),
+      type: "diaper" as const,
+      startedAt: payload.startedAt,
+      details: {
+        kind: "pup",
+        ...(payload.color ? { color: payload.color } : {}),
+        ...(payload.consistency ? { consistency: payload.consistency } : {}),
+      },
+      source: "quick" as const,
+    };
+    try {
+      const result = await api<{ items: Entry[] }>(
+        `/api/families/${familyId}/logs`,
+        "POST",
+        body,
+      );
+      const action = {
+        kind: "quick" as const,
+        ids: result.items.map((entry) => entry.id),
+      };
+      setPoopSheetOpen(false);
+      setRecentAction(action);
+      setMessage(t("quickSaved"));
+      await refresh();
+      scheduleUndoClear(action);
+    } catch (error) {
+      if (isRetryableApiError(error)) {
+        await enqueueMutation({
+          id: uuidV7(),
+          familyId,
+          url: `/api/families/${familyId}/logs`,
+          method: "POST",
+          body,
+        });
+        setPoopSheetOpen(false);
+        await refreshPending();
+        setSyncOffline(true);
+        setMessage(t("savedOfflineQueued"));
+      } else {
+        setMessage(error instanceof Error ? error.message : t("requestError"));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function startSleepWithOffset(offsetMinutes = 0) {
+    if (offsetMinutes <= 0) {
+      await startQuickTimer("sleep");
+      return;
+    }
+    if (selectedChildren.length === 0) {
+      setMessage(t("selectChild"));
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    const id = uuidV7();
+    const backdatedStart = new Date(
+      serverNow - offsetMinutes * 60_000,
+    ).toISOString();
+    const payload = {
+      id,
+      childId: selectedChildren[0],
+      ...(selectedChildren.length > 1
+        ? { childIds: selectedChildren, batchId: id }
+        : {}),
+      type: "sleep" as const,
+      startedAt: backdatedStart,
+      details: { category: sleepCategoryDefault },
+      source: "quick" as const,
+    };
+    try {
+      const created = await api<{ items: Entry[] }>(
+        `/api/families/${familyId}/logs`,
+        "POST",
+        payload,
+      );
+      for (const entry of created.items) {
+        await api(`/api/logs/${entry.id}`, "PATCH", {
+          version: entry.version,
+          startedAt: backdatedStart,
+        });
+      }
+      setMessage(t("timerStarted"));
+      await refresh();
+    } catch (error) {
+      await reportTimerError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function startQuickTimer(type: "sleep" | "breastfeed") {
     if (selectedChildren.length === 0) {
       setMessage(t("selectChild"));
@@ -989,11 +1140,18 @@ export function Journal({
   }, [familyId, observeServerDate, timelineDate]);
 
   async function adjustQuickEntryMinus15m() {
-    if (!recentAction || recentAction.kind !== "quick" || recentAction.ids.length !== 1) return;
+    if (
+      !recentAction ||
+      recentAction.kind !== "quick" ||
+      recentAction.ids.length !== 1
+    )
+      return;
     const targetId = recentAction.ids[0];
     const target = entries.find((item) => item.id === targetId);
     if (!target) return;
-    const shiftedStart = new Date(Date.parse(target.startedAt) - 15 * 60_000).toISOString();
+    const shiftedStart = new Date(
+      Date.parse(target.startedAt) - 15 * 60_000,
+    ).toISOString();
     setBusy(true);
     try {
       await api(`/api/logs/${target.id}`, "PATCH", {
@@ -1295,30 +1453,49 @@ export function Journal({
     openSheet(type, entry);
   }
 
+  const isDailyView = Boolean(dailySection);
+  const isTodayHome = activeTab === "record" && !isDailyView;
+
   return (
     <section
       className={`journal ${activeTab === "record" ? "journal-record" : "journal-timeline"}`}
       aria-label={t(activeTab === "timeline" ? "timeline" : "newRecord")}
     >
-      <JournalHeader
-        activeTab={activeTab}
-        selectedChild={selectedChild}
-        childrenList={children}
-        selectedChildren={selectedChildren}
-        onSelectChildren={setSelectedChildren}
-        selectedDate={selectedDate}
-        onSelectDate={setSelectedDate}
-        familyTimezone={familyTimezone}
-        syncOffline={syncOffline}
-        pendingCount={pendingMutations.length}
-      />
-      {activeTab === "record" && children.length === 0 && (
+      {!isDailyView && (
+        <JournalHeader
+          activeTab={activeTab}
+          selectedChild={selectedChild}
+          childrenList={children}
+          selectedChildren={selectedChildren}
+          onSelectChildren={handleSelectChildren}
+          selectedDate={selectedDate}
+          onSelectDate={setSelectedDate}
+          familyTimezone={familyTimezone}
+          syncOffline={syncOffline}
+          pendingCount={pendingMutations.length}
+        />
+      )}
+      {isDailyView && (
+        <div className="daily-tool-header">
+          <h1>
+            {dailySection === "schedules"
+              ? t("drawerCaregiverTasks", "Tugas & jadwal pengasuh")
+              : dailySection === "asip-stash"
+                ? t("drawerAsipStash", "Stok ASIP & pompa")
+                : t("drawerHandover", "Ritme harian & serah terima")}
+          </h1>
+          {selectedChild && (
+            <p className="portal-muted">{selectedChild.name}</p>
+          )}
+        </div>
+      )}
+      {isTodayHome && children.length === 0 && (
         <div className="journal-empty-child">
           <p className="portal-muted">{t("insightsNoChild")}</p>
           {onOpenSettings && (
             <button
               className="portal-primary"
-              onClick={onOpenSettings}
+              onClick={() => onOpenSettings("children")}
               type="button"
             >
               {t("addFirstChildCta")}
@@ -1327,8 +1504,8 @@ export function Journal({
         </div>
       )}
       <ActiveTimersBar
-        runningTimers={runningTimers}
-        visible={activeTab === "record"}
+        runningTimers={runningTimers.filter((entry) => entry.type !== "sleep")}
+        visible={isTodayHome}
         labels={labels}
         childrenList={children}
         serverOffsetMs={serverOffsetMs}
@@ -1337,7 +1514,7 @@ export function Journal({
         onTimerAction={timerAction}
       />
 
-      {activeTab === "record" && children.length > 0 && (
+      {(isTodayHome || dailySection === "schedules") && children.length > 0 && (
         <ScheduleChecklist
           familyId={familyId}
           selectedChild={selectedChild}
@@ -1356,32 +1533,38 @@ export function Journal({
             setSyncOffline(true);
             setMessage(t("savedOfflineQueued"));
           }}
-          onOpenSettings={onOpenSettings}
+          onOpenSettings={
+            onOpenSettings ? () => onOpenSettings("routines") : undefined
+          }
           onSelectEntry={(entryId) => setSelectedEntryId(entryId)}
         />
       )}
 
-      {activeTab === "record" &&
-        children.length > 0 &&
-        quickLogActions.length > 0 && (
-          <TodayQuickLogPanel
-            quickLogActions={quickLogActions}
-            quickBottleMl={quickBottleMl}
-            labels={labels}
-            busy={busy}
-            hasRunningSleep={hasRunningSleep}
-            hasRunningBreastfeed={hasRunningBreastfeed}
-            hasLastSideUsed={Boolean(lastSideUsed)}
-            nextSide={nextSide}
-            onQuickLog={quickLog}
-            onStartQuickTimer={startQuickTimer}
-            onOpenSheet={(type) => openSheet(type, null)}
-          />
-        )}
+      {isTodayHome && children.length > 0 && quickLogActions.length > 0 && (
+        <TodayQuickLogPanel
+          quickLogActions={quickLogActions}
+          quickBottleMl={quickBottleMl}
+          labels={labels}
+          busy={busy}
+          hasRunningSleep={hasRunningSleep}
+          hasRunningBreastfeed={hasRunningBreastfeed}
+          hasLastSideUsed={Boolean(lastSideUsed)}
+          nextSide={nextSide}
+          onQuickLog={quickLog}
+          onOpenPoopSheet={() => setPoopSheetOpen(true)}
+          onStartQuickTimer={startQuickTimer}
+          onOpenSheet={(type) => openSheet(type, null)}
+        />
+      )}
 
       <TodayGlanceSummary
-        visible={activeTab === "record" && children.length > 0}
+        visible={
+          (isTodayHome || dailySection === "handover") && children.length > 0
+        }
+        handoverOnly={dailySection === "handover"}
+        showHandover={dailySection === "handover"}
         serverNow={serverNow}
+        serverOffsetMs={serverOffsetMs}
         childrenList={children}
         labels={labels}
         dayEntries={dayEntries}
@@ -1409,6 +1592,9 @@ export function Journal({
         detailSummary={detailSummary}
         onSelectEntry={setSelectedEntryId}
         onLogSleep={() => openSheet("sleep", null)}
+        onStartSleepTimer={startSleepWithOffset}
+        onStopSleepTimer={stop}
+        busy={busy}
         medianFeedIntervalMs={computeMedianFeedIntervalMs(
           combinedEntries.filter(
             (entry) =>
@@ -1421,7 +1607,7 @@ export function Journal({
       />
       <AsipStashCard
         key={familyId}
-        visible={activeTab === "record" && children.length > 0}
+        visible={dailySection === "asip-stash" && children.length > 0}
         familyId={familyId}
         entries={combinedEntries}
         serverNow={serverNow}
@@ -1555,8 +1741,15 @@ export function Journal({
         onClose={() => setPickerOpen(false)}
         onPick={(type) => openSheet(type, null)}
       />
+      <PoopQuickSheet
+        open={poopSheetOpen}
+        child={selectedChild}
+        busy={busy}
+        onClose={() => setPoopSheetOpen(false)}
+        onSave={saveQuickPoop}
+      />
       <RecentTodayList
-        visible={activeTab === "record" && children.length > 0}
+        visible={isTodayHome && children.length > 0}
         entries={recentTodayEntries}
         childrenList={children}
         labels={labels}
@@ -1566,6 +1759,7 @@ export function Journal({
       />
       <TimelineHistory
         visible={activeTab === "timeline"}
+        selectedChildId={selectedChild?.id}
         selectedTypes={selectedTypes}
         onToggleType={(type) =>
           setSelectedTypes((current) => {

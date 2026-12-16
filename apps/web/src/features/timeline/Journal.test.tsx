@@ -184,10 +184,23 @@ describe("Journal", () => {
     );
 
     await user.click(screen.getByRole("button", { name: /^Diaper$/ }));
-    expect(screen.getByRole("option", { name: "Pale / white" })).toHaveValue(
-      "pucat_putih",
+    // Optional baby poop color swatches are immediately visible on the Diaper modal
+    const paleBtn = screen.getByRole("button", { name: "Pale / white" });
+    expect(paleBtn).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "pucat_putih" })).toBeNull();
+    // Selecting a poop color while Wet is active auto-switches to Mixed so poop details save cleanly
+    await user.click(paleBtn);
+    expect(screen.getByRole("button", { name: /Mixed/i })).toHaveAttribute(
+      "aria-pressed",
+      "true",
     );
-    expect(screen.queryByRole("option", { name: "pucat_putih" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    // Bottle form hides formula brand on ASI and shows it on Formula
+    await user.click(screen.getByRole("button", { name: /^Bottle$/ }));
+    expect(screen.queryByLabelText(/Formula brand/i)).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^Formula$/ }));
+    expect(screen.getByLabelText(/Formula brand/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
     await user.click(screen.getByRole("button", { name: /MPASI/ }));
@@ -290,11 +303,15 @@ describe("Journal", () => {
       screen.queryByRole("button", { name: /\+ More/ }),
     ).not.toBeInTheDocument();
     const quickLog = screen.getByRole("region", { name: "Quick log" });
-    expect(within(quickLog).getByRole("button", { name: /Pumping/ })).toBeInTheDocument();
+    expect(
+      within(quickLog).getByRole("button", { name: /Pumping/ }),
+    ).toBeInTheDocument();
     expect(
       within(quickLog).getByRole("button", { name: /Medicine/ }),
     ).toBeInTheDocument();
-    await user.click(within(quickLog).getByRole("button", { name: /Medicine/ }));
+    await user.click(
+      within(quickLog).getByRole("button", { name: /Medicine/ }),
+    );
     expect(
       screen.getByRole("heading", { name: "Medicine" }),
     ).toBeInTheDocument();
@@ -428,6 +445,8 @@ describe("Journal", () => {
     });
     await user.click(recordButton);
 
-    expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Edit" }),
+    ).toBeInTheDocument();
   });
 });

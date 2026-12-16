@@ -3,6 +3,10 @@ export type Child = {
   name: string;
   dateOfBirth: string;
   sex: "male" | "female";
+  avatar?: string;
+  color?: string;
+  hasPhoto?: boolean;
+  photoUpdatedAt?: string | null;
 };
 
 export type Entry = {

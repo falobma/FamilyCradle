@@ -124,6 +124,9 @@ export function createInsightsRouter(
         dateOfBirth: child.dateOfBirth,
         sex: child.sex,
         feedingMode: child.feedingMode,
+        milkTargetMode: child.milkTargetMode,
+        milkTargetManualMl: child.milkTargetManualMl,
+        birthWeightG: child.birthWeightG,
         gestationalAgeWeeks: child.gestationalAgeWeeks,
         gestationalAgeDays: child.gestationalAgeDays,
       })
@@ -546,6 +549,19 @@ export function createInsightsRouter(
           missingData.push("No feeding records.");
         if (recent.sleep.sessions === 0) missingData.push("No sleep records.");
         if (recent.mpasiMeals === 0) missingData.push("No MPASI records.");
+      } else if (kind === "milk_suggestion") {
+        const totalMilkLogs =
+          recent.feeding.bottleSessions +
+          recent.feeding.breastfeedingSessions +
+          recent.feeding.pumpingSessions;
+        if (totalMilkLogs === 0)
+          missingData.push(
+            "No recent milk, breastfeeding, or pumping records.",
+          );
+        else if (totalMilkLogs < 3)
+          missingData.push(
+            `Only ${totalMilkLogs} feeding/pumping record(s) are available in the 14-day window.`,
+          );
       } else if (kind === "sleep_suggestion") {
         if (recent.sleep.sessions === 0)
           missingData.push("No recent sleep records.");
@@ -565,6 +581,15 @@ export function createInsightsRouter(
           correctedAgeDays: data.correctedAgeDays,
           sex: data.sex,
           feedingMode: data.feedingMode,
+          ...(kind === "milk_suggestion"
+            ? {
+                milkTargetMode: context.milkTargetMode,
+                ...(context.milkTargetManualMl !== null
+                  ? { milkTargetManualMl: context.milkTargetManualMl }
+                  : {}),
+                birthWeightG: context.birthWeightG,
+              }
+            : {}),
         },
         language,
         kind,

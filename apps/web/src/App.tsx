@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Link,
@@ -8,14 +8,15 @@ import {
   useLocation,
   useNavigate,
 } from "react-router";
+import { SideDrawerMenu } from "./components/SideDrawerMenu";
+import { TopbarChildPill } from "./components/TopbarChildPill";
+import type { TopbarChild } from "./components/TopbarChildPill";
 import { ActivityIcon as PulseActivityIcon } from "./components/ui/icons/activity";
 import { ClockIcon } from "./components/ui/icons/clock";
 import { HomeIcon } from "./components/ui/icons/home";
-import { MoonIcon } from "./components/ui/icons/moon";
-import { SettingsIcon } from "./components/ui/icons/settings";
 import { SparklesIcon } from "./components/ui/icons/sparkles";
-import { SunIcon } from "./components/ui/icons/sun";
 import { FamilyPortal } from "./features/family/FamilyPortal";
+import type { FamilyContextSummary } from "./features/family/FamilyPortal";
 import { PENDING_INVITE_STORAGE_KEY } from "./features/family/JoinFamilyPanel";
 import { PrivacyPage, TermsPage } from "./features/legal/LegalPages";
 import { clearOfflineCache, loadSessionSnapshot } from "./lib/offlineCache";
@@ -24,12 +25,6 @@ import {
   prefetchHealth,
   prefetchJournal,
 } from "./lib/prefetch";
-
-const languages = [
-  { code: "id", label: "ID" },
-  { code: "en", label: "EN" },
-  { code: "mixed", label: "MIX" },
-] as const;
 
 const themes = [
   { value: "auto", labelKey: "themeAuto" },
@@ -80,17 +75,50 @@ function routeToPortalView(
   | "account"
   | "today"
   | "timeline"
+  | "daily"
   | "health"
   | "ai-insights"
+  | "curhat"
   | "settings"
   | "reset-password" {
   if (pathname === "/reset-password") return "reset-password";
   if (pathname === "/timeline") return "timeline";
-  if (pathname === "/health") return "health";
+  if (pathname.startsWith("/daily/")) return "daily";
+  if (pathname === "/health" || pathname.startsWith("/health/"))
+    return "health";
   if (pathname === "/insights") return "ai-insights";
+  if (pathname === "/curhat") return "curhat";
   if (pathname === "/settings" || pathname === "/join") return "settings";
   if (pathname === "/today") return "today";
   return "account";
+}
+
+function routeToHealthSection(
+  pathname: string,
+):
+  | "overview"
+  | "vaccines"
+  | "growth"
+  | "milestones"
+  | "foods"
+  | "report"
+  | undefined {
+  if (pathname === "/health/vaccines") return "vaccines";
+  if (pathname === "/health/growth") return "growth";
+  if (pathname === "/health/milestones") return "milestones";
+  if (pathname === "/health/foods") return "foods";
+  if (pathname === "/health/report") return "report";
+  if (pathname === "/health") return "overview";
+  return undefined;
+}
+
+function routeToDailySection(
+  pathname: string,
+): "schedules" | "asip-stash" | "handover" | undefined {
+  if (pathname === "/daily/schedules") return "schedules";
+  if (pathname === "/daily/asip-stash") return "asip-stash";
+  if (pathname === "/daily/handover") return "handover";
+  return undefined;
 }
 
 function App() {
@@ -113,7 +141,12 @@ function App() {
     () => readStorage("familycradle.dimScreen") === "1",
   );
   const [signedIn, setSignedIn] = useState(false);
-  const menuRef = useRef<HTMLDetailsElement>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [familyContext, setFamilyContext] =
+    useState<FamilyContextSummary | null>(null);
+  const [activeChildId, setActiveChildId] = useState<string | null>(() =>
+    readStorage("familycradle.activeChildId"),
+  );
   const [resetToken] = useState(() =>
     new URLSearchParams(window.location.search).get("token"),
   );
@@ -157,30 +190,12 @@ function App() {
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
   }, []);
 
-  useEffect(() => {
-    function dismissMenu(event: PointerEvent) {
-      const menu = menuRef.current;
-      if (
-        menu?.open &&
-        event.target instanceof Node &&
-        !menu.contains(event.target)
-      )
-        menu.open = false;
-    }
-    function dismissMenuOnEscape(event: KeyboardEvent) {
-      const menu = menuRef.current;
-      if (event.key === "Escape" && menu?.open) {
-        menu.open = false;
-        menu.querySelector("summary")?.focus();
-      }
-    }
-    document.addEventListener("pointerdown", dismissMenu);
-    document.addEventListener("keydown", dismissMenuOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", dismissMenu);
-      document.removeEventListener("keydown", dismissMenuOnEscape);
-    };
-  }, []);
+  const routeKey = `${location.pathname}${location.search}`;
+  const [prevRouteKey, setPrevRouteKey] = useState(routeKey);
+  if (routeKey !== prevRouteKey) {
+    setPrevRouteKey(routeKey);
+    if (drawerOpen) setDrawerOpen(false);
+  }
 
   useEffect(() => {
     const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
@@ -196,6 +211,12 @@ function App() {
               : "light"
             : theme;
       document.documentElement.dataset.theme = next;
+      const metaTheme = document.querySelector<HTMLMetaElement>(
+        'meta[name="theme-color"]',
+      );
+      if (metaTheme) {
+        metaTheme.content = next === "dark" ? "#1E1814" : "#FBF7F2";
+      }
     };
 
     applyTheme();
@@ -364,12 +385,55 @@ function App() {
     [location.pathname, navigate, syncProfileFromServer],
   );
 
+  const handleSelectActiveChild = useCallback((childId: string) => {
+    setActiveChildId(childId);
+    writeStorage("familycradle.activeChildId", childId);
+  }, []);
+
+  const handleFamilyContextChange = useCallback(
+    (ctx: FamilyContextSummary | null) => {
+      setFamilyContext(ctx);
+      if (ctx && ctx.children.length > 0) {
+        setActiveChildId((prev) => {
+          if (prev && ctx.children.some((c) => c.id === prev)) return prev;
+          const fallback =
+            (ctx.defaultChildId &&
+              ctx.children.some((c) => c.id === ctx.defaultChildId) &&
+              ctx.defaultChildId) ||
+            ctx.children[0]?.id ||
+            null;
+          if (fallback) writeStorage("familycradle.activeChildId", fallback);
+          return fallback;
+        });
+      }
+    },
+    [],
+  );
+
+  const handleDrawerSignOut = useCallback(() => {
+    window.dispatchEvent(new Event("familycradle:sign-out"));
+  }, []);
+
   const portalView = routeToPortalView(location.pathname);
+  const healthSection = routeToHealthSection(location.pathname);
+  const dailySection = routeToDailySection(location.pathname);
+
+  const activeChild: TopbarChild | null =
+    familyContext?.children.find((c) => c.id === activeChildId) ??
+    familyContext?.children[0] ??
+    null;
 
   const portalElement = (
     <FamilyPortal
       view={portalView}
-      onOpenSettings={() => void navigate("/settings")}
+      healthSection={healthSection}
+      dailySection={dailySection}
+      activeChildId={activeChildId}
+      onSelectActiveChild={handleSelectActiveChild}
+      onFamilyContextChange={handleFamilyContextChange}
+      onOpenSettings={(tab) =>
+        void navigate(tab ? `/settings?tab=${tab}` : "/settings")
+      }
       onOpenToday={() => void navigate("/today")}
       resetToken={resetToken}
       onReturnToSignIn={() => {
@@ -381,21 +445,36 @@ function App() {
 
   return (
     <div
-      className={`page-shell${signedIn ? " has-bottom-nav" : ""}${signedIn && (location.pathname === "/today" || location.pathname === "/timeline") ? " is-journal-page" : ""}`}
+      className={`page-shell${signedIn ? " has-bottom-nav" : ""}${signedIn && (location.pathname === "/today" || location.pathname === "/timeline" || location.pathname.startsWith("/daily/")) ? " is-journal-page" : ""}`}
     >
       {dimScreen && <div className="dim-screen-overlay" aria-hidden="true" />}
       <header className="topbar">
         <div className="topbar-inner">
-          <Link
-            className="brand"
-            to={signedIn ? "/today" : "/"}
-            aria-label="FamilyCradle home"
-          >
-            <span className="brand-mark" aria-hidden="true">
-              <img src="/icons/familycradle.png" alt="" />
-            </span>
-            <span className="brand-name">FamilyCradle</span>
-          </Link>
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="topbar-hamburger-button"
+              aria-label={t("drawerMenuTitle", "Menu")}
+              aria-expanded={drawerOpen}
+              onClick={() => setDrawerOpen(true)}
+            >
+              <span className="hamburger-lines" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+            </button>
+            <Link
+              className="brand"
+              to={signedIn ? "/today" : "/"}
+              aria-label="FamilyCradle home"
+            >
+              <span className="brand-mark" aria-hidden="true">
+                <img src="/icons/familycradle.png" alt="" />
+              </span>
+              <span className="brand-name">FamilyCradle</span>
+            </Link>
+          </div>
 
           <nav className="topbar-actions" aria-label={t("journalSections")}>
             {signedIn && (
@@ -431,10 +510,22 @@ function App() {
                   onTouchStart={prefetchHealth}
                   onFocus={prefetchHealth}
                   aria-current={
-                    location.pathname === "/health" ? "page" : undefined
+                    location.pathname === "/health" ||
+                    location.pathname.startsWith("/health/")
+                      ? "page"
+                      : undefined
                   }
                 >
                   {t("healthNav")}
+                </Link>
+                <Link
+                  className="today-nav-button desktop-nav-item"
+                  to="/curhat"
+                  aria-current={
+                    location.pathname === "/curhat" ? "page" : undefined
+                  }
+                >
+                  {t("curhatNav", "Curhat")}
                 </Link>
                 <Link
                   className="today-nav-button desktop-nav-item"
@@ -459,112 +550,50 @@ function App() {
                 </Link>
               </>
             )}
-            <details className="topbar-menu" ref={menuRef}>
-              <summary aria-label={t("configuration")}>
-                <SettingsIcon size={21} aria-hidden="true" />
-              </summary>
-              <div className="topbar-menu-panel">
-                <div className="topbar-menu-section">
-                  <span className="topbar-menu-section-label">
-                    {t("languageName")}
-                  </span>
-                  <div
-                    className="language-picker"
-                    role="group"
-                    aria-label={t("language")}
-                  >
-                    {languages.map(({ code, label }) => (
-                      <button
-                        aria-pressed={i18n.resolvedLanguage === code}
-                        className="language-option"
-                        key={code}
-                        onClick={() => changeLanguage(code)}
-                        type="button"
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              <div className="topbar-menu-section">
-                <span className="topbar-menu-section-label">{t("theme")}</span>
-                <div
-                  className="theme-picker"
-                  role="group"
-                  aria-label={t("theme")}
-                >
-                  {themes.map(({ value, labelKey }) => (
-                    <button
-                      aria-pressed={theme === value}
-                      className="theme-option"
-                      key={value}
-                      onClick={() => changeTheme(value)}
-                      type="button"
-                    >
-                      {t(labelKey)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <button
-                type="button"
-                className="topbar-dim-button"
-                aria-pressed={dimScreen}
-                onClick={() =>
-                  setDimScreen((value) => {
-                    const next = !value;
-                    writeStorage("familycradle.dimScreen", next ? "1" : "0");
-                    return next;
-                  })
+            {signedIn && familyContext && familyContext.children.length > 0 && (
+              <TopbarChildPill
+                childrenList={familyContext.children}
+                activeChildId={activeChild?.id ?? null}
+                timezone={familyContext.timezone}
+                onSelectChild={handleSelectActiveChild}
+                onOpenChildSettings={() =>
+                  void navigate("/settings?tab=children")
                 }
-              >
-                <span>{t("dimScreen")}</span>
-                {dimScreen ? (
-                  <MoonIcon size={18} aria-hidden="true" />
-                ) : (
-                  <SunIcon size={18} aria-hidden="true" />
-                )}
-              </button>
-              {signedIn && (
-                <div className="topbar-menu-links">
-                  <button
-                    className="topbar-settings-button"
-                    onClick={() => {
-                      if (menuRef.current) menuRef.current.open = false;
-                      void navigate("/settings?tab=account");
-                    }}
-                    type="button"
-                  >
-                    {t("account")}
-                  </button>
-                  <button
-                    className="topbar-settings-button"
-                    onClick={() => {
-                      if (menuRef.current) menuRef.current.open = false;
-                      void navigate("/settings");
-                    }}
-                    type="button"
-                  >
-                    {t("familySettings")}
-                  </button>
-                </div>
-              )}
-            </div>
-          </details>
-          {!signedIn &&
-            (location.pathname === "/privacy" ||
-              location.pathname === "/terms") && (
-              <button
-                className="portal-open-button"
-                onClick={() => void navigate("/account")}
-                type="button"
-              >
-                {t("openJournal")}
-              </button>
+              />
             )}
+            {!signedIn &&
+              (location.pathname === "/privacy" ||
+                location.pathname === "/terms") && (
+                <button
+                  className="portal-open-button"
+                  onClick={() => void navigate("/account")}
+                  type="button"
+                >
+                  {t("openJournal")}
+                </button>
+              )}
           </nav>
         </div>
       </header>
+
+      <SideDrawerMenu
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        signedIn={signedIn}
+        activeChild={activeChild}
+        theme={theme}
+        onChangeTheme={changeTheme}
+        dimScreen={dimScreen}
+        onToggleDimScreen={() =>
+          setDimScreen((value) => {
+            const next = !value;
+            writeStorage("familycradle.dimScreen", next ? "1" : "0");
+            return next;
+          })
+        }
+        onChangeLanguage={changeLanguage}
+        onSignOut={handleDrawerSignOut}
+      />
 
       <main className="main-content">
         {installPrompt && !installDismissed && (
@@ -605,8 +634,11 @@ function App() {
           <Route path="/account" element={portalElement} />
           <Route path="/today" element={portalElement} />
           <Route path="/timeline" element={portalElement} />
+          <Route path="/daily/:section" element={portalElement} />
           <Route path="/health" element={portalElement} />
+          <Route path="/health/:section" element={portalElement} />
           <Route path="/insights" element={portalElement} />
+          <Route path="/curhat" element={portalElement} />
           <Route path="/settings" element={portalElement} />
           <Route path="/join" element={portalElement} />
           <Route path="/reset-password" element={portalElement} />
@@ -644,9 +676,7 @@ function App() {
             if (location.pathname !== "/today") {
               void navigate("/today?quick=open");
             } else {
-              window.dispatchEvent(
-                new Event("familycradle:open-quick-picker"),
-              );
+              window.dispatchEvent(new Event("familycradle:open-quick-picker"));
             }
           }}
         >
@@ -708,32 +738,23 @@ function App() {
             onPointerEnter={prefetchHealth}
             onTouchStart={prefetchHealth}
             onFocus={prefetchHealth}
-            aria-current={location.pathname === "/health" ? "page" : undefined}
+            aria-current={
+              location.pathname === "/health" ||
+              location.pathname.startsWith("/health/")
+                ? "page"
+                : undefined
+            }
           >
             <PulseActivityIcon size={22} aria-hidden="true" />
             <span>{t("healthNav")}</span>
           </Link>
           <Link
-            to="/insights"
+            to="/curhat"
             className="bottom-nav-item"
-            onPointerEnter={() => {
-              prefetchHealth();
-              prefetchAiInsights();
-            }}
-            onTouchStart={() => {
-              prefetchHealth();
-              prefetchAiInsights();
-            }}
-            onFocus={() => {
-              prefetchHealth();
-              prefetchAiInsights();
-            }}
-            aria-current={
-              location.pathname === "/insights" ? "page" : undefined
-            }
+            aria-current={location.pathname === "/curhat" ? "page" : undefined}
           >
             <SparklesIcon size={22} aria-hidden="true" />
-            <span>{t("insights")}</span>
+            <span>{t("curhatNav", "Curhat")}</span>
           </Link>
         </nav>
       )}
@@ -745,7 +766,7 @@ function App() {
             type="button"
             onClick={() => {
               window.dispatchEvent(new Event("pwa-apply-update"));
-              window.setTimeout(() => window.location.reload(), 500);
+              window.setTimeout(() => window.location.reload(), 1500);
             }}
           >
             {t("reload")}

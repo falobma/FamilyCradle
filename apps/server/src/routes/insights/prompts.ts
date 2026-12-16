@@ -30,6 +30,8 @@ This is not medical advice.`;
 export const taskInstructions: Record<InsightKind, string> = {
   pattern:
     "Describe up to four notable patterns in the last 14 days from the provided feeding, sleep, and recorded growth metrics. Each highlight must be directly supported by an input metric. Do not make a medical interpretation. When missingData is non-empty, describe the available categories and repeat the missing categories clearly in missingData.",
+  milk_suggestion:
+    "Analyze the child's milk and feeding patterns from the provided 14-day data: daily bottle volume and breastfeeding frequency versus feedingMode/milkTarget, average and median feeding intervals, ASI (direct nursing & ASIP bottle) versus formula/mixed balance, pumping output versus ASIP bottle usage (stash balance), and leftover milk waste trends. Be warm, encouraging, and non-judgmental for any feeding mode (exclusive ASI, mixed, or formula). Never recommend specific formula brands, supplements, or medical doses. Use only numbers present in the input. Offer up to four practical, gentle suggestions and up to three helpful questions to ask a pediatrician or lactation consultant if relevant.",
   sleep_suggestion:
     "Offer up to three gentle, practical sleep-routine ideas grounded in the provided age and recorded sleep pattern. Do not promise outcomes or recommend sleep-training methods. If missingData is non-empty, give only ideas supported by available data and list what is missing.",
   mpasi_suggestion:

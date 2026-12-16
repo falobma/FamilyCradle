@@ -1,11 +1,13 @@
 import {
   ChildProfileSchema,
+  MAX_CHILD_PHOTO_BYTES,
   ReorderChildrenSchema,
   UpdateChildProfileSchema,
+  UploadChildPhotoSchema,
 } from "@familycradle/shared";
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Router } from "express";
-import { auditLog, child, family } from "../../db/schema.js";
+import { auditLog, child, childPhoto, family } from "../../db/schema.js";
 import { ensureHealthDefinitions } from "../../health/definitions.js";
 import { createChildHealthRecords } from "../../health/schedule.js";
 import { createUuidV7 } from "../../ids.js";
@@ -468,6 +470,182 @@ export function registerChildrenRoutes(router: Router, database: Database) {
           changes: JSON.stringify({ permanent: true }),
           at: now,
         });
+      });
+      response.status(204).end();
+    }),
+  );
+
+  router.get(
+    "/children/:cid/photo",
+    route(async (request, response) => {
+      const userId = sessionUserId(response);
+      const childId = routeParam(request, "cid");
+      if (!userId) {
+        sendError(response, 401, "UNAUTHENTICATED", "Authentication required.");
+        return;
+      }
+      if (!validParam(childId)) {
+        sendError(response, 400, "VALIDATION_ERROR", "Invalid child ID.");
+        return;
+      }
+      const [current] = await database
+        .select({ id: child.id, familyId: child.familyId })
+        .from(child)
+        .where(and(eq(child.id, childId), isNull(child.deletedAt)));
+      if (!current) {
+        sendError(response, 404, "NOT_FOUND", "Child not found.");
+        return;
+      }
+      const access = await getMembership(database, current.familyId, userId);
+      if (!access) {
+        sendError(response, 404, "NOT_FOUND", "Child not found.");
+        return;
+      }
+      const [photo] = await database
+        .select({ data: childPhoto.data, updatedAt: childPhoto.updatedAt })
+        .from(childPhoto)
+        .where(eq(childPhoto.childId, childId));
+      if (!photo) {
+        sendError(response, 404, "NOT_FOUND", "Child photo not found.");
+        return;
+      }
+      response.json({ photoBase64: photo.data, updatedAt: photo.updatedAt });
+    }),
+  );
+
+  router.put(
+    "/children/:cid/photo",
+    route(async (request, response) => {
+      const userId = sessionUserId(response);
+      const childId = routeParam(request, "cid");
+      if (!userId) {
+        sendError(response, 401, "UNAUTHENTICATED", "Authentication required.");
+        return;
+      }
+      if (!validParam(childId)) {
+        sendError(response, 400, "VALIDATION_ERROR", "Invalid child ID.");
+        return;
+      }
+      const body = parseBody(request, response, UploadChildPhotoSchema);
+      if (!body) return;
+      const bytes = Buffer.from(body.photoBase64, "base64");
+      const isJpeg =
+        bytes.length >= 3 &&
+        bytes[0] === 0xff &&
+        bytes[1] === 0xd8 &&
+        bytes[2] === 0xff;
+      const isWebp =
+        bytes.length >= 12 &&
+        bytes.subarray(0, 4).toString("ascii") === "RIFF" &&
+        bytes.subarray(8, 12).toString("ascii") === "WEBP";
+      if (bytes.length > MAX_CHILD_PHOTO_BYTES) {
+        sendError(
+          response,
+          413,
+          "TOO_LARGE",
+          "Child photo exceeds size limit.",
+        );
+        return;
+      }
+      if (!isJpeg && !isWebp) {
+        sendError(
+          response,
+          400,
+          "VALIDATION_ERROR",
+          "Child photo must be a JPEG or WebP image.",
+        );
+        return;
+      }
+      const [current] = await database
+        .select()
+        .from(child)
+        .where(and(eq(child.id, childId), isNull(child.deletedAt)));
+      if (!current) {
+        sendError(response, 404, "NOT_FOUND", "Child not found.");
+        return;
+      }
+      const access = await getMembership(database, current.familyId, userId);
+      if (!access) {
+        sendError(response, 404, "NOT_FOUND", "Child not found.");
+        return;
+      }
+      if (access.member.role === "caregiver") {
+        sendError(response, 403, "FORBIDDEN", "Parent permission required.");
+        return;
+      }
+      const now = new Date().toISOString();
+      await database.transaction(async (transaction) => {
+        const rev = await bumpFamilyRev(transaction, current.familyId);
+        await transaction
+          .insert(childPhoto)
+          .values({ childId, data: body.photoBase64, updatedAt: now })
+          .onConflictDoUpdate({
+            target: childPhoto.childId,
+            set: { data: body.photoBase64, updatedAt: now },
+          });
+        await transaction
+          .update(child)
+          .set({
+            avatar: "photo",
+            updatedAt: now,
+            updatedBy: userId,
+            version: current.version + 1,
+            rev,
+          })
+          .where(eq(child.id, childId));
+      });
+      response.json({ hasPhoto: true, updatedAt: now });
+    }),
+  );
+
+  router.delete(
+    "/children/:cid/photo",
+    route(async (request, response) => {
+      const userId = sessionUserId(response);
+      const childId = routeParam(request, "cid");
+      if (!userId) {
+        sendError(response, 401, "UNAUTHENTICATED", "Authentication required.");
+        return;
+      }
+      if (!validParam(childId)) {
+        sendError(response, 400, "VALIDATION_ERROR", "Invalid child ID.");
+        return;
+      }
+      const [current] = await database
+        .select()
+        .from(child)
+        .where(and(eq(child.id, childId), isNull(child.deletedAt)));
+      if (!current) {
+        sendError(response, 404, "NOT_FOUND", "Child not found.");
+        return;
+      }
+      const access = await getMembership(database, current.familyId, userId);
+      if (!access) {
+        sendError(response, 404, "NOT_FOUND", "Child not found.");
+        return;
+      }
+      if (access.member.role === "caregiver") {
+        sendError(response, 403, "FORBIDDEN", "Parent permission required.");
+        return;
+      }
+      const now = new Date().toISOString();
+      await database.transaction(async (transaction) => {
+        const rev = await bumpFamilyRev(transaction, current.familyId);
+        await transaction
+          .delete(childPhoto)
+          .where(eq(childPhoto.childId, childId));
+        if (current.avatar === "photo") {
+          await transaction
+            .update(child)
+            .set({
+              avatar: "initials",
+              updatedAt: now,
+              updatedBy: userId,
+              version: current.version + 1,
+              rev,
+            })
+            .where(eq(child.id, childId));
+        }
       });
       response.status(204).end();
     }),

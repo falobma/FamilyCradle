@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { ActivityIcon } from "../../components/ActivityIcon";
+import { LiveTimer } from "../../components/LiveTimer";
 import { formatElapsed } from "./journalHelpers";
 import type { Child, Entry } from "./journalHelpers";
 import type { TodayHealthSummary } from "./journalFormatting";
@@ -12,6 +13,7 @@ type GlanceCategory =
 export function TodayGlanceSummary({
   visible,
   serverNow,
+  serverOffsetMs = 0,
   childrenList,
   labels,
   dayEntries,
@@ -37,10 +39,16 @@ export function TodayGlanceSummary({
   detailSummary,
   onSelectEntry,
   onLogSleep,
+  onStartSleepTimer,
+  onStopSleepTimer,
+  busy = false,
   medianFeedIntervalMs = null,
+  showHandover = false,
+  handoverOnly = false,
 }: {
   visible: boolean;
   serverNow: number;
+  serverOffsetMs?: number;
   childrenList: Child[];
   labels: Record<string, string>;
   dayEntries: Entry[];
@@ -66,7 +74,12 @@ export function TodayGlanceSummary({
   detailSummary: (entry: Entry) => string;
   onSelectEntry: (entryId: string) => void;
   onLogSleep?: () => void;
+  onStartSleepTimer?: (offsetMinutes?: number) => Promise<void>;
+  onStopSleepTimer?: (entry: Entry, offsetMinutes?: number) => Promise<void>;
+  busy?: boolean;
   medianFeedIntervalMs?: number | null;
+  showHandover?: boolean;
+  handoverOnly?: boolean;
 }) {
   const { t } = useTranslation();
   const [activeCategory, setActiveCategory] = useState<GlanceCategory | null>(
@@ -97,7 +110,9 @@ export function TodayGlanceSummary({
       (entry): entry is Entry => Boolean(entry),
     );
     if (candidates.length === 0) return null;
-    return candidates.sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0]!;
+    return candidates.sort((a, b) =>
+      b.startedAt.localeCompare(a.startedAt),
+    )[0]!;
   })();
 
   const nextFeedEstimateTime =
@@ -147,7 +162,10 @@ export function TodayGlanceSummary({
     ];
     const text = lines.join("\n");
     try {
-      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      if (
+        typeof navigator !== "undefined" &&
+        typeof navigator.share === "function"
+      ) {
         await navigator.share({
           title: t("handoverShareTitle"),
           text,
@@ -211,7 +229,7 @@ export function TodayGlanceSummary({
 
   return (
     <>
-      {visible && (
+      {visible && !handoverOnly && (
         <section className="today-bento" aria-label={t("todayAtAGlance")}>
           {(latestFeed || latestSleep || latestCompletedSleep) && (
             <div
@@ -253,94 +271,137 @@ export function TodayGlanceSummary({
                 </button>
               )}
               {(latestSleep?.status === "running" ||
-                latestCompletedSleep?.endedAt) && (
-                <button
-                  type="button"
-                  className={`today-right-now-pill${
-                    wakeStatus === "now"
-                      ? " is-attention"
-                      : wakeStatus === "past"
-                        ? " is-overdue"
-                        : wakeStatus === "sleeping"
-                          ? " is-sleeping"
-                          : ""
-                  }`}
-                  onClick={() => {
-                    if (wakeStatus === "stale" && onLogSleep) {
-                      onLogSleep();
-                    } else {
-                      openCategory("sleep");
-                    }
-                  }}
-                >
-                  <ActivityIcon kind="sleep" size={16} />
-                  <span className="today-right-now-text">
-                    {wakeStatus === "sleeping" ? (
-                      <span className="today-right-now-primary">
-                        <strong>{t("sleepingNow")}</strong>
+                latestCompletedSleep?.endedAt) &&
+                (wakeStatus === "sleeping" && latestSleep ? (
+                  <div className="today-right-now-pill is-sleeping is-sleeping-live">
+                    <button
+                      type="button"
+                      className="today-sleeping-pill-main"
+                      onClick={() => openCategory("sleep")}
+                    >
+                      <ActivityIcon kind="sleep" size={16} />
+                      <span className="today-right-now-text">
+                        <span className="today-right-now-primary">
+                          <strong>{t("sleepingNow")}</strong> ·{" "}
+                          <LiveTimer
+                            startedAt={latestSleep.startedAt}
+                            status={latestSleep.status}
+                            pauses={
+                              Array.isArray(latestSleep.details.pauses)
+                                ? (latestSleep.details.pauses as Array<{
+                                    startedAt: string;
+                                    endedAt?: string;
+                                  }>)
+                                : undefined
+                            }
+                            serverOffsetMs={serverOffsetMs}
+                            label={t("sleep")}
+                          />
+                          {latestSleep.createdByDisplayName
+                            ? ` · ${latestSleep.createdByDisplayName}`
+                            : ""}
+                        </span>
                       </span>
-                    ) : wakeStatus === "stale" ? (
-                      <>
-                        <span className="today-right-now-sub">
-                          {t("sleepNotLoggedRecently")}
-                        </span>
-                        <span className="today-right-now-primary">
-                          <strong>{t("logMissedSleep")}</strong>
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="today-right-now-primary">
-                          {t("awakeFor")}{" "}
-                          <strong>
-                            {awakeMs !== null
-                              ? formatAwakeDuration(awakeMs)
-                              : ""}
-                          </strong>
-                        </span>
-                        {(wakeStatus === "now" || wakeStatus === "past") && (
-                          <span className="today-right-now-sub">
-                            {wakeStatus === "now"
-                              ? t("napWindowNow")
-                              : t("napWindowPast")}
-                          </span>
-                        )}
-                      </>
+                    </button>
+                    {onStopSleepTimer && (
+                      <button
+                        type="button"
+                        className="today-sleeping-stop-btn"
+                        disabled={busy}
+                        onClick={() => void onStopSleepTimer(latestSleep, 0)}
+                      >
+                        {t("sleepWakeStop")}
+                      </button>
                     )}
-                  </span>
-                </button>
-              )}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className={`today-right-now-pill${
+                      wakeStatus === "now"
+                        ? " is-attention"
+                        : wakeStatus === "past"
+                          ? " is-overdue"
+                          : ""
+                    }`}
+                    onClick={() => {
+                      if (wakeStatus === "stale" && onLogSleep) {
+                        onLogSleep();
+                      } else {
+                        openCategory("sleep");
+                      }
+                    }}
+                  >
+                    <ActivityIcon kind="sleep" size={16} />
+                    <span className="today-right-now-text">
+                      {wakeStatus === "stale" ? (
+                        <>
+                          <span className="today-right-now-sub">
+                            {t("sleepNotLoggedRecently")}
+                          </span>
+                          <span className="today-right-now-primary">
+                            <strong>{t("logMissedSleep")}</strong>
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="today-right-now-primary">
+                            {t("awakeFor")}{" "}
+                            <strong>
+                              {awakeMs !== null
+                                ? formatAwakeDuration(awakeMs)
+                                : ""}
+                            </strong>
+                          </span>
+                          {(wakeStatus === "now" || wakeStatus === "past") && (
+                            <span className="today-right-now-sub">
+                              {wakeStatus === "now"
+                                ? t("napWindowNow")
+                                : t("napWindowPast")}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </span>
+                  </button>
+                ))}
             </div>
           )}
           <span className="today-section-label">{t("todayAtAGlance")}</span>
           <div className="today-bento-primary">
-            <button
-              className="today-bento-card"
-              onClick={() => openCategory("bottle")}
-              type="button"
-            >
-              <div className="today-bento-head">
-                <span
-                  className="quick-activity-icon is-bottle"
-                  aria-hidden="true"
+            <div className="today-bento-card is-milk-card">
+              <div className="today-bento-head-row">
+                <button
+                  type="button"
+                  className="today-bento-head today-bento-head-btn"
+                  onClick={() => openCategory("bottle")}
                 >
-                  <ActivityIcon kind="bottle" size={20} />
-                </span>
-                <div className="today-bento-head-text">
-                  <h3>
-                    {currentHealthSummary
-                      ? t("milkTargetTitle")
-                      : t("bottleTotal")}
-                  </h3>
-                  <small>
-                    {latestBottle
-                      ? `${t("lastEntry")}: ${formatTime(latestBottle.startedAt)} · ${formatTimeAgo(latestBottle.startedAt)}`
-                      : t("noEntries")}
-                  </small>
-                </div>
-                <span className="today-card-chevron" aria-hidden="true">
-                  ›
-                </span>
+                  <span
+                    className="quick-activity-icon is-bottle"
+                    aria-hidden="true"
+                  >
+                    <ActivityIcon kind="bottle" size={18} />
+                  </span>
+                  <div className="today-bento-head-text">
+                    <h3>
+                      {currentHealthSummary
+                        ? t("milkTargetTitle")
+                        : t("bottleTotal")}
+                    </h3>
+                    <small>
+                      {latestBottle
+                        ? `${formatTime(latestBottle.startedAt)} · ${formatTimeAgo(latestBottle.startedAt)}`
+                        : t("noEntries")}
+                    </small>
+                  </div>
+                </button>
+                <Link
+                  to="/insights?kind=milk_suggestion"
+                  className="today-ai-chip"
+                  title={t("milkAiInsightShortcut", "Milk AI Insight")}
+                >
+                  ✨ AI
+                </Link>
               </div>
               {currentHealthSummary ? (
                 currentHealthSummary.milkTarget.targetMl === null ? (
@@ -395,14 +456,14 @@ export function TodayGlanceSummary({
               ) : (
                 <strong className="today-bento-metric">{bottleMl} ml</strong>
               )}
-            </button>
+            </div>
 
-            <button
-              className="today-bento-card"
-              onClick={() => openCategory("sleep")}
-              type="button"
-            >
-              <div className="today-bento-head">
+            <div className="today-bento-card is-sleep-card">
+              <button
+                type="button"
+                className="today-bento-head today-bento-head-btn"
+                onClick={() => openCategory("sleep")}
+              >
                 <span
                   className="quick-activity-icon is-sleep"
                   aria-hidden="true"
@@ -415,17 +476,30 @@ export function TodayGlanceSummary({
                   </h3>
                   <small>
                     {latestSleep?.status === "running"
-                      ? t("timerRunning")
-                      : sleepTotal === 0 && (awakeMs === null || isSleepStale)
-                        ? t("sleepNotLoggedRecently")
-                        : `${awakeMs !== null && !isSleepStale ? `${t("awakeFor")} ${formatAwakeDuration(awakeMs)} · ` : ""}${t("sleep")}: ${formatElapsed(sleepTotal)}`}
+                      ? `${t("sleepingSince", "Tidur sejak")} ${formatTime(latestSleep.startedAt)}`
+                      : latestCompletedSleep?.endedAt
+                        ? `${t("wokeAt", "Bangun")} ${formatTime(latestCompletedSleep.endedAt)}${sleepTotal > 0 ? ` · ${formatElapsed(sleepTotal)}` : ""}`
+                        : sleepTotal === 0 && (awakeMs === null || isSleepStale)
+                          ? t("sleepNotLoggedRecently")
+                          : `${t("sleep")}: ${formatElapsed(sleepTotal)}`}
                   </small>
                 </div>
                 <span className="today-card-chevron" aria-hidden="true">
                   ›
                 </span>
-              </div>
-              {currentHealthSummary ? (
+              </button>
+              {latestSleep?.status === "running" ? (
+                <strong className="today-bento-metric">
+                  {formatElapsed(
+                    Math.max(
+                      0,
+                      Math.floor(
+                        (serverNow - Date.parse(latestSleep.startedAt)) / 1000,
+                      ),
+                    ),
+                  )}
+                </strong>
+              ) : currentHealthSummary ? (
                 <>
                   {!isSleepStale &&
                   currentHealthSummary.wakeWindow.suggestedStart &&
@@ -445,7 +519,6 @@ export function TodayGlanceSummary({
                   )}
                   <span className="today-bento-sub">
                     {!isSleepStale &&
-                      latestSleep?.status !== "running" &&
                       currentHealthSummary.wakeWindow.suggestedStart &&
                       currentHealthSummary.wakeWindow.suggestedEnd &&
                       `${t(
@@ -472,7 +545,89 @@ export function TodayGlanceSummary({
                   {formatElapsed(sleepTotal)}
                 </strong>
               )}
-            </button>
+              {(onStartSleepTimer || onStopSleepTimer) && (
+                <div className="sleep-card-quick-actions">
+                  {latestSleep?.status === "running" && onStopSleepTimer ? (
+                    <>
+                      <button
+                        type="button"
+                        className="sleep-card-primary-btn is-wake"
+                        disabled={busy}
+                        onClick={() => void onStopSleepTimer(latestSleep, 0)}
+                      >
+                        ☀️ {t("alreadyAwakeBtn", "Sudah bangun")}
+                      </button>
+                      <select
+                        aria-label={t("wakeEarlierSelect", "Bangun lebih awal")}
+                        className="sleep-card-offset-select"
+                        disabled={busy}
+                        value=""
+                        onChange={(e) => {
+                          const val = e.currentTarget.value;
+                          e.currentTarget.value = "";
+                          if (val === "manual") {
+                            onLogSleep?.();
+                          } else if (val) {
+                            void onStopSleepTimer(latestSleep, Number(val));
+                          }
+                        }}
+                      >
+                        <option value="">
+                          {t("otherTimeLink", "jam lain")}
+                        </option>
+                        <option value="5">5 mnt lalu</option>
+                        <option value="15">15 mnt lalu</option>
+                        <option value="30">30 mnt lalu</option>
+                        <option value="manual">
+                          {t("pickExactTime", "Pilih jam...")}
+                        </option>
+                      </select>
+                    </>
+                  ) : (
+                    onStartSleepTimer && (
+                      <>
+                        <button
+                          type="button"
+                          className="sleep-card-primary-btn is-sleep"
+                          disabled={busy}
+                          onClick={() => void onStartSleepTimer(0)}
+                        >
+                          🌙 {t("startSleepBtn", "Mulai tidur")}
+                        </button>
+                        <select
+                          aria-label={t(
+                            "sleepEarlierSelect",
+                            "Mulai tidur lebih awal",
+                          )}
+                          className="sleep-card-offset-select"
+                          disabled={busy}
+                          value=""
+                          onChange={(e) => {
+                            const val = e.currentTarget.value;
+                            e.currentTarget.value = "";
+                            if (val === "manual") {
+                              onLogSleep?.();
+                            } else if (val) {
+                              void onStartSleepTimer(Number(val));
+                            }
+                          }}
+                        >
+                          <option value="">
+                            {t("otherTimeLink", "jam lain")}
+                          </option>
+                          <option value="5">5 mnt lalu</option>
+                          <option value="15">15 mnt lalu</option>
+                          <option value="30">30 mnt lalu</option>
+                          <option value="manual">
+                            {t("pickExactTime", "Pilih jam...")}
+                          </option>
+                        </select>
+                      </>
+                    )
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="today-mini-stats">
@@ -566,6 +721,25 @@ export function TodayGlanceSummary({
               </button>
             )}
           </div>
+          <Link to="/curhat" className="today-curhat-banner">
+            <span className="today-curhat-banner-icon" aria-hidden="true">
+              🎙️
+            </span>
+            <span className="today-curhat-banner-text">
+              <strong>
+                {t("curhatBannerTitle", "Curhat hari si kecil ke AI")}
+              </strong>
+              <small>
+                {t(
+                  "curhatBannerSubtitle",
+                  "Rekam suara atau tulis ceritamu — disimpan jadi ringkasan harian",
+                )}
+              </small>
+            </span>
+            <span className="today-card-chevron" aria-hidden="true">
+              ›
+            </span>
+          </Link>
         </section>
       )}
 
@@ -682,54 +856,63 @@ export function TodayGlanceSummary({
         )}
       </dialog>
 
-      <details className="journal-handover" hidden={!visible}>
-        <summary className="handover-summary">
-          <div className="asip-stash-title-row">
-            <span className="quick-activity-icon is-handover" aria-hidden="true">
-              <ActivityIcon kind="sparkle" size={18} />
-            </span>
-            <div className="asip-stash-title-text">
-              <strong>{t("handoverTitle")}</strong>
-              <span>{t("handoverHelp")}</span>
-            </div>
-          </div>
-          <span className="disclosure-chevron" aria-hidden="true">
-            ▾
-          </span>
-        </summary>
-        {handoverEntries.length > 0 ? (
-          <>
-            <ul>
-              {handoverEntries.map((entry) => (
-                <li key={entry.id}>
-                  <span>
-                    <strong>{labels[entry.type] ?? entry.type}</strong>
-                    {entry.childId && childrenList.length > 1
-                      ? ` · ${childrenList.find((child) => child.id === entry.childId)?.name ?? ""}`
-                      : ""}
-                    {`: ${detailSummary(entry) || t("recordDetails")}`}
-                  </span>
-                  <small>
-                    {formatHandoverTimestamp(entry.startedAt)}
-                    {` · ${t("loggedBy")} ${entry.createdByDisplayName ?? ""}`}
-                  </small>
-                </li>
-              ))}
-            </ul>
-            <div className="handover-share-row">
-              <button
-                className="portal-secondary handover-share-button"
-                onClick={() => void shareHandoverSummary()}
-                type="button"
+      {(showHandover || handoverOnly) && (
+        <details
+          className="journal-handover"
+          hidden={!visible}
+          open={handoverOnly || undefined}
+        >
+          <summary className="handover-summary">
+            <div className="asip-stash-title-row">
+              <span
+                className="quick-activity-icon is-handover"
+                aria-hidden="true"
               >
-                {handoverCopied ? t("handoverCopied") : t("shareHandover")}
-              </button>
+                <ActivityIcon kind="sparkle" size={18} />
+              </span>
+              <div className="asip-stash-title-text">
+                <strong>{t("handoverTitle")}</strong>
+                <span>{t("handoverHelp")}</span>
+              </div>
             </div>
-          </>
-        ) : (
-          <p className="portal-muted">{t("noEntries")}</p>
-        )}
-      </details>
+            <span className="disclosure-chevron" aria-hidden="true">
+              ▾
+            </span>
+          </summary>
+          {handoverEntries.length > 0 ? (
+            <>
+              <ul>
+                {handoverEntries.map((entry) => (
+                  <li key={entry.id}>
+                    <span>
+                      <strong>{labels[entry.type] ?? entry.type}</strong>
+                      {entry.childId && childrenList.length > 1
+                        ? ` · ${childrenList.find((child) => child.id === entry.childId)?.name ?? ""}`
+                        : ""}
+                      {`: ${detailSummary(entry) || t("recordDetails")}`}
+                    </span>
+                    <small>
+                      {formatHandoverTimestamp(entry.startedAt)}
+                      {` · ${t("loggedBy")} ${entry.createdByDisplayName ?? ""}`}
+                    </small>
+                  </li>
+                ))}
+              </ul>
+              <div className="handover-share-row">
+                <button
+                  className="portal-secondary handover-share-button"
+                  onClick={() => void shareHandoverSummary()}
+                  type="button"
+                >
+                  {handoverCopied ? t("handoverCopied") : t("shareHandover")}
+                </button>
+              </div>
+            </>
+          ) : (
+            <p className="portal-muted">{t("noEntries")}</p>
+          )}
+        </details>
+      )}
     </>
   );
 }

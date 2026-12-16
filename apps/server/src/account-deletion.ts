@@ -9,6 +9,8 @@ import {
   childMilestone,
   childVaccine,
   childVaccineOption,
+  curhatDailySummary,
+  curhatEntry,
   family,
   familyInvite,
   familyMember,
@@ -248,5 +250,13 @@ export async function anonymizeAccountReferences(db: Database, userId: string) {
       .where(
         sql`${careScheduleCheck.createdBy} = ${userId} OR ${careScheduleCheck.updatedBy} = ${userId}`,
       );
+    await tx
+      .update(curhatEntry)
+      .set({ createdBy: tombstoneId })
+      .where(eq(curhatEntry.createdBy, userId));
+    await tx
+      .update(curhatDailySummary)
+      .set({ createdBy: tombstoneId })
+      .where(eq(curhatDailySummary.createdBy, userId));
   });
 }

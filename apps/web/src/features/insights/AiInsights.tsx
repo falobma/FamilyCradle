@@ -6,7 +6,8 @@ type Child = {
   id: string;
   name: string;
 };
-type InsightKind = "pattern" | "sleep_suggestion" | "mpasi_suggestion";
+type InsightKind =
+  "pattern" | "milk_suggestion" | "sleep_suggestion" | "mpasi_suggestion";
 type InsightContent = {
   headline: string;
   highlights: Array<{
@@ -92,6 +93,7 @@ type Dashboard = {
 
 const insightKinds: InsightKind[] = [
   "pattern",
+  "milk_suggestion",
   "sleep_suggestion",
   "mpasi_suggestion",
 ];

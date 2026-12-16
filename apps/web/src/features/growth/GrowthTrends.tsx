@@ -598,72 +598,159 @@ function TrendChart({
         );
       })}
       {analyzed.length > 0 && (
-        <details className="growth-velocity-details">
-          <summary>{t("growthVelocityHistoryTitle")}</summary>
+        <details className="growth-accordion-card growth-velocity-details">
+          <summary className="growth-accordion-summary">
+            <span className="growth-accordion-title-group">
+              <span className="growth-accordion-icon" aria-hidden="true">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M3 17l6-6 4 4 8-8" />
+                  <path d="M17 7h4v4" />
+                </svg>
+              </span>
+              <span className="growth-accordion-title">
+                {t("growthVelocityHistoryTitle")}
+              </span>
+              <span className="growth-accordion-count">{analyzed.length}</span>
+            </span>
+            <span className="growth-accordion-chevron" aria-hidden="true">
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </span>
+          </summary>
+          <div className="growth-accordion-body">
+            <div className="growth-reference-table-wrap">
+              <table className="growth-reference-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{t("growthDateColumn")}</th>
+                    <th scope="col">{title}</th>
+                    {reference.length > 0 && (
+                      <th scope="col">{t("growthPercentileLabel")}</th>
+                    )}
+                    <th scope="col">{t("growthVelocityLabel")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...analyzed].reverse().map((row) => (
+                    <tr key={row.id}>
+                      <th scope="row">{date.format(row.time)}</th>
+                      <td className="is-num">
+                        {number.format(row.value)} {unit}
+                      </td>
+                      {reference.length > 0 && (
+                        <td className="is-num">
+                          {row.percentile !== null && row.zScore !== null
+                            ? `P${Math.round(row.percentile)} (${row.zScore >= 0 ? "+" : ""}${row.zScore.toFixed(1)})`
+                            : "—"}
+                        </td>
+                      )}
+                      <td className="is-num">
+                        {formatVelocity(
+                          row.velocityPerDay,
+                          row.velocityPerMonth,
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+      )}
+      <details className="growth-accordion-card">
+        <summary className="growth-accordion-summary">
+          <span className="growth-accordion-title-group">
+            <span className="growth-accordion-icon is-sage" aria-hidden="true">
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <path d="M3 10h18M9 10v10" />
+              </svg>
+            </span>
+            <span className="growth-accordion-title">
+              {t("growthReferenceTable")}
+            </span>
+            <span className="growth-accordion-count">{reference.length}</span>
+          </span>
+          <span className="growth-accordion-chevron" aria-hidden="true">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </span>
+        </summary>
+        <div className="growth-accordion-body">
           <div className="growth-reference-table-wrap">
             <table className="growth-reference-table">
+              <caption>
+                {t("growthReferenceTableCaption", { metric: title, unit })}
+              </caption>
               <thead>
                 <tr>
-                  <th scope="col">{t("growthDateColumn")}</th>
-                  <th scope="col">{title}</th>
-                  {reference.length > 0 && (
-                    <th scope="col">{t("growthPercentileLabel")}</th>
-                  )}
-                  <th scope="col">{t("growthVelocityLabel")}</th>
+                  <th scope="col">{t("growthReferenceAge")}</th>
+                  <th scope="col" className="is-num">
+                    {t("growthZMinus2")}
+                  </th>
+                  <th scope="col" className="is-num">
+                    {t("growthMedian")}
+                  </th>
+                  <th scope="col" className="is-num">
+                    {t("growthZPlus2")}
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {[...analyzed].reverse().map((row) => (
-                  <tr key={row.id}>
-                    <th scope="row">{date.format(row.time)}</th>
-                    <td>
-                      {number.format(row.value)} {unit}
-                    </td>
-                    {reference.length > 0 && (
-                      <td>
-                        {row.percentile !== null && row.zScore !== null
-                          ? `P${Math.round(row.percentile)} (${row.zScore >= 0 ? "+" : ""}${row.zScore.toFixed(1)})`
-                          : "—"}
+                {reference.map((row) => (
+                  <tr key={row.ageYears}>
+                    <th scope="row" className="is-num">
+                      {number.format(Math.round(row.ageYears * 12 * 10) / 10)}
+                    </th>
+                    {row.values.map((value, index) => (
+                      <td key={index} className="is-num">
+                        {number.format(value)}
                       </td>
-                    )}
-                    <td>
-                      {formatVelocity(row.velocityPerDay, row.velocityPerMonth)}
-                    </td>
+                    ))}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </details>
-      )}
-      <details>
-        <summary>{t("growthReferenceTable")}</summary>
-        <div className="growth-reference-table-wrap">
-          <table className="growth-reference-table">
-            <caption>
-              {t("growthReferenceTableCaption", { metric: title, unit })}
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">{t("growthReferenceAge")}</th>
-                <th scope="col">{t("growthZMinus2")}</th>
-                <th scope="col">{t("growthMedian")}</th>
-                <th scope="col">{t("growthZPlus2")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {reference.map((row) => (
-                <tr key={row.ageYears}>
-                  <th scope="row">
-                    {number.format(Math.round(row.ageYears * 12 * 10) / 10)}
-                  </th>
-                  {row.values.map((value, index) => (
-                    <td key={index}>{number.format(value)}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
       </details>
     </article>
@@ -710,7 +797,8 @@ function WeightForLengthChart({
     const { l, m, s } = latestRef.lms;
     if (m <= 0 || s <= 0 || latest.weightKg <= 0) return null;
     const ratio = latest.weightKg / m;
-    const z = l === 0 ? Math.log(ratio) / s : (Math.pow(ratio, l) - 1) / (l * s);
+    const z =
+      l === 0 ? Math.log(ratio) / s : (Math.pow(ratio, l) - 1) / (l * s);
     return Number.isFinite(z) ? z : null;
   })();
   const latestPercentile =
@@ -725,7 +813,10 @@ function WeightForLengthChart({
   const lengths = points.map((p) => p.lengthCm);
   const minLen =
     lengths.length > 0
-      ? Math.max(reference[0]?.lengthCm ?? 45, Math.floor(Math.min(...lengths)) - 5)
+      ? Math.max(
+          reference[0]?.lengthCm ?? 45,
+          Math.floor(Math.min(...lengths)) - 5,
+        )
       : (reference[0]?.lengthCm ?? 45);
   const maxLen =
     lengths.length > 0
@@ -773,7 +864,8 @@ function WeightForLengthChart({
                   {t("growthPercentileLabel")}
                 </span>
                 <strong>
-                  P{Math.round(latestPercentile)} ({latestZScore >= 0 ? "+" : ""}
+                  P{Math.round(latestPercentile)} (
+                  {latestZScore >= 0 ? "+" : ""}
                   {latestZScore.toFixed(1)} SD)
                 </strong>
               </div>
@@ -785,7 +877,10 @@ function WeightForLengthChart({
                 data={chartData}
                 margin={{ top: 10, right: 14, left: 0, bottom: 6 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.08)" />
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke="rgba(0,0,0,0.08)"
+                />
                 <XAxis
                   dataKey="lengthCm"
                   type="number"
@@ -815,7 +910,9 @@ function WeightForLengthChart({
                       return [`${number.format(num)} kg`, "P50 (WHO)"];
                     return [`${number.format(num)} kg`, String(name)];
                   }}
-                  labelFormatter={(label) => `${number.format(Number(label))} cm`}
+                  labelFormatter={(label) =>
+                    `${number.format(Number(label))} cm`
+                  }
                 />
                 <Area
                   type="monotone"
@@ -895,7 +992,8 @@ export default function GrowthTrends({
       )
       .forEach((point) => {
         const raw = point[key];
-        if (raw !== null && raw !== undefined) byDate.set(point.measuredAt, raw);
+        if (raw !== null && raw !== undefined)
+          byDate.set(point.measuredAt, raw);
       });
     const points = [...byDate.entries()];
     if (points.length < 2) return null;

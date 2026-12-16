@@ -22,6 +22,10 @@ export type Child = {
   milkTargetMode: "auto" | "manual";
   milkTargetManualMl: number | null;
   allergiesNote?: string | null;
+  avatar?: string;
+  color?: string;
+  hasPhoto?: boolean;
+  photoUpdatedAt?: string | null;
   version: number;
 };
 
@@ -158,6 +162,7 @@ export function buildOptionalChildFields(
   const daysRaw = String(form.get("gestationalAgeDays") ?? "").trim();
   const feedingMode = String(form.get("feedingMode") ?? "mixed");
   const allergiesRaw = String(form.get("allergiesNote") ?? "").trim();
+  const avatarRaw = String(form.get("avatar") ?? "").trim();
 
   const birthLengthMm = birthLengthRaw
     ? Math.round(Number(birthLengthRaw) * 10)
@@ -171,6 +176,9 @@ export function buildOptionalChildFields(
   const allergiesNote = allergiesRaw || null;
 
   const payload: Record<string, unknown> = { feedingMode };
+  if (avatarRaw) {
+    payload.avatar = avatarRaw;
+  }
   if (includeNulls || birthLengthMm !== null) {
     payload.birthLengthMm = birthLengthMm;
   }

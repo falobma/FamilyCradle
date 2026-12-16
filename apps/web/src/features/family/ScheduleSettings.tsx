@@ -87,7 +87,9 @@ export function ScheduleSettings({
       rows.map((row, i) => (i === index ? { ...row, ...patch } : row)),
     );
 
-  const findReminderFor = (item: CareScheduleItem): ReminderSetting | undefined => {
+  const findReminderFor = (
+    item: CareScheduleItem,
+  ): ReminderSetting | undefined => {
     if (item.kind === "feeding" && item.childId) {
       return reminders.find(
         (r) => r.kind === "feed_interval" && r.childId === item.childId,
@@ -253,7 +255,10 @@ export function ScheduleSettings({
               const syncedIntervalHours = matchedSchedule
                 ? Math.max(
                     1,
-                    Math.min(12, Math.round(matchedSchedule.intervalMinutes / 60)),
+                    Math.min(
+                      12,
+                      Math.round(matchedSchedule.intervalMinutes / 60),
+                    ),
                   )
                 : (r.intervalHours ?? 3);
               return {
@@ -453,10 +458,22 @@ export function ScheduleSettings({
               </div>
 
               {reminder && (
-                <div className="schedule-push-subrow">
-                  <span className="schedule-preview-label">
-                    {t("schedulePushHeading")}
-                  </span>
+                <details className="schedule-push-subrow schedule-push-collapsible">
+                  <summary className="schedule-push-summary">
+                    <span className="schedule-preview-label">
+                      {t("schedulePushHeading")}
+                    </span>
+                    <span className="schedule-push-summary-right">
+                      <span
+                        className={`schedule-push-pill ${reminder.enabled ? "is-on" : ""}`}
+                      >
+                        {reminder.enabled ? "ON" : "OFF"}
+                      </span>
+                      <span className="disclosure-chevron" aria-hidden="true">
+                        ▾
+                      </span>
+                    </span>
+                  </summary>
                   <div className="schedule-push-controls">
                     <label className="schedule-toggle-label">
                       <input
@@ -511,7 +528,7 @@ export function ScheduleSettings({
                       {t("hideLockScreenDetails")}
                     </label>
                   </div>
-                </div>
+                </details>
               )}
             </div>
           );

@@ -13,6 +13,7 @@ export function TodayQuickLogPanel({
   hasLastSideUsed,
   nextSide,
   onQuickLog,
+  onOpenPoopSheet,
   onStartQuickTimer,
   onOpenSheet,
 }: {
@@ -25,6 +26,7 @@ export function TodayQuickLogPanel({
   hasLastSideUsed: boolean;
   nextSide: "left" | "right";
   onQuickLog: (type: "bottle" | "diaper", amountMl?: number) => Promise<void>;
+  onOpenPoopSheet?: () => void;
   onStartQuickTimer: (type: "sleep" | "breastfeed") => Promise<void>;
   onOpenSheet: (type: (typeof types)[number]) => void;
 }) {
@@ -36,9 +38,7 @@ export function TodayQuickLogPanel({
         quickLogActions.includes("quick_wet") ||
         quickLogActions.includes("quick_pup")) && (
         <div className="quick-instant-block">
-          <span className="today-section-label">
-            {t("quickInstantTitle")}
-          </span>
+          <span className="today-section-label">{t("quickInstantTitle")}</span>
           <div className="quick-instant-row">
             {quickLogActions.includes("bottle_shortcuts") &&
               quickBottleMl.map((ml) => (
@@ -68,7 +68,13 @@ export function TodayQuickLogPanel({
               <button
                 className="quick-instant-pill is-diaper"
                 disabled={busy}
-                onClick={() => void onQuickLog("diaper", 1)}
+                onClick={() => {
+                  if (onOpenPoopSheet) {
+                    onOpenPoopSheet();
+                  } else {
+                    void onQuickLog("diaper", 1);
+                  }
+                }}
                 type="button"
               >
                 <ActivityIcon kind="pup" size={16} />

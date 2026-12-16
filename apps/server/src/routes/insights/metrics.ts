@@ -244,10 +244,101 @@ export function calculateMetrics(
     (total, entry) => total + consumedBottleMl(entry),
     0,
   );
+  const offeredBottleMl = bottle.reduce(
+    (total, entry) => total + (entry.amountMl ?? 0),
+    0,
+  );
+  const leftoverTotalMl = Math.max(0, offeredBottleMl - bottleMl);
+  const leftoverWastePercent =
+    offeredBottleMl > 0
+      ? Math.round((leftoverTotalMl / offeredBottleMl) * 100)
+      : 0;
+  let asipBottleSessions = 0;
+  let asipBottleMl = 0;
+  let formulaBottleSessions = 0;
+  let formulaBottleMl = 0;
+  let mixedBottleSessions = 0;
+  let mixedBottleMl = 0;
+  for (const entry of bottle) {
+    const ml = consumedBottleMl(entry);
+    const mt = detailsFor(entry).milkType;
+    if (mt === "formula") {
+      formulaBottleSessions += 1;
+      formulaBottleMl += ml;
+    } else if (mt === "mixed") {
+      mixedBottleSessions += 1;
+      mixedBottleMl += ml;
+    } else {
+      asipBottleSessions += 1;
+      asipBottleMl += ml;
+    }
+  }
+  const breastfeedingMinutes = breastfeeding.reduce(
+    (total, entry) => total + durationMinutes(entry),
+    0,
+  );
   const pumpingMl = pumping.reduce(
     (total, entry) => total + (entry.amountMl ?? 0),
     0,
   );
+  const feedDaysCount = [...dailyMap.values()].filter(
+    (d) => d.bottleSessions > 0 || d.breastfeedingSessions > 0,
+  ).length;
+  const totalFeedSessions = bottle.length + breastfeeding.length;
+  const averageDailyBottleMl =
+    feedDaysCount > 0 ? Math.round(bottleMl / feedDaysCount) : 0;
+  const averageDailyFeeds =
+    feedDaysCount > 0
+      ? Math.round((totalFeedSessions / feedDaysCount) * 10) / 10
+      : 0;
+  const sortedFeedTimestamps = [...bottle, ...breastfeeding]
+    .map((entry) => Date.parse(entry.startedAt))
+    .filter((ts) => Number.isFinite(ts))
+    .sort((a, b) => a - b);
+  const intervalMinutes: number[] = [];
+  for (let idx = 1; idx < sortedFeedTimestamps.length; idx += 1) {
+    const gapMin = Math.round(
+      (sortedFeedTimestamps[idx]! - sortedFeedTimestamps[idx - 1]!) / 60_000,
+    );
+    if (gapMin >= 15 && gapMin <= 720) {
+      intervalMinutes.push(gapMin);
+    }
+  }
+  const averageFeedIntervalMinutes =
+    intervalMinutes.length > 0
+      ? Math.round(
+          intervalMinutes.reduce((sum, v) => sum + v, 0) /
+            intervalMinutes.length,
+        )
+      : null;
+  const sortedIntervals = intervalMinutes.slice().sort((a, b) => a - b);
+  const medianFeedIntervalMinutes =
+    sortedIntervals.length > 0
+      ? sortedIntervals[Math.floor(sortedIntervals.length / 2)]!
+      : null;
+  const longestStretchMinutes =
+    sortedIntervals.length > 0 ? sortedIntervals.at(-1)! : null;
+  const pumpingNetStashBalanceMl = pumpingMl - asipBottleMl;
+
+  const diaper = logsByType("diaper");
+  let diaperWet = 0;
+  let diaperPup = 0;
+  let diaperRash = 0;
+  const poopColors: Record<string, number> = {};
+  const poopTextures: Record<string, number> = {};
+  for (const entry of diaper) {
+    const d = detailsFor(entry);
+    if (d.kind === "wet" || d.kind === "mixed") diaperWet += 1;
+    if (d.kind === "pup" || d.kind === "mixed") diaperPup += 1;
+    if (typeof d.color === "string" && d.color) {
+      poopColors[d.color] = (poopColors[d.color] ?? 0) + 1;
+    }
+    if (typeof d.consistency === "string" && d.consistency) {
+      poopTextures[d.consistency] = (poopTextures[d.consistency] ?? 0) + 1;
+    }
+    if (d.rash === true) diaperRash += 1;
+  }
+
   const categoryCount = (entries: typeof sleep, category: string) =>
     entries.filter((entry) => detailsFor(entry).category === category).length;
 
@@ -256,12 +347,37 @@ export function calculateMetrics(
     daily: [...dailyMap.values()].sort((left, right) =>
       left.date.localeCompare(right.date),
     ),
+    diaper: {
+      total: diaper.length,
+      wet: diaperWet,
+      pup: diaperPup,
+      rashCount: diaperRash,
+      poopColors,
+      poopTextures,
+    },
     feeding: {
       bottleSessions: bottle.length,
       bottleMl,
+      offeredBottleMl,
+      leftoverTotalMl,
+      leftoverWastePercent,
+      asipBottleSessions,
+      asipBottleMl,
+      formulaBottleSessions,
+      formulaBottleMl,
+      mixedBottleSessions,
+      mixedBottleMl,
       breastfeedingSessions: breastfeeding.length,
+      breastfeedingMinutes,
       pumpingSessions: pumping.length,
       pumpingMl,
+      pumpingNetStashBalanceMl,
+      feedDaysCount,
+      averageDailyBottleMl,
+      averageDailyFeeds,
+      averageFeedIntervalMinutes,
+      medianFeedIntervalMinutes,
+      longestStretchMinutes,
     },
     sleep: {
       sessions: sleep.length,

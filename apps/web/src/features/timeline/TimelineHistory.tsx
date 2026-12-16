@@ -1,7 +1,11 @@
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { localDate, types } from "./journalHelpers";
+import { Link } from "react-router";
+import { api, localDate, types } from "./journalHelpers";
 import { ActivityIcon } from "../../components/ActivityIcon";
+import type { CurhatDailySummaryItem } from "../curhat/CurhatPage";
 import { RoutineRhythmChart } from "./RoutineRhythmChart";
+import { SleekDateBar } from "./SleekDateBar";
 import { WeeklyTrendsStrip } from "./WeeklyTrendsStrip";
 import type { Child, Entry } from "./journalHelpers";
 
@@ -65,6 +69,7 @@ export function TimelineHistory({
   onLoadOlder,
   rhythmEntries = [],
   serverNow = 0,
+  selectedChildId,
 }: {
   visible: boolean;
   selectedTypes: string[];
@@ -93,8 +98,35 @@ export function TimelineHistory({
   onLoadOlder?: () => Promise<void>;
   rhythmEntries?: Entry[];
   serverNow?: number;
+  selectedChildId?: string | undefined;
 }) {
   const { t } = useTranslation();
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [summariesByDate, setSummariesByDate] = useState<
+    Record<string, CurhatDailySummaryItem>
+  >({});
+
+  useEffect(() => {
+    if (!visible || !selectedChildId) return;
+    let active = true;
+    void api<{ items: CurhatDailySummaryItem[] }>(
+      `/api/children/${selectedChildId}/curhat/summaries`,
+    )
+      .then((res) => {
+        if (!active) return;
+        const next: Record<string, CurhatDailySummaryItem> = {};
+        for (const item of res.items) {
+          next[item.summaryDate] = item;
+        }
+        setSummariesByDate(next);
+      })
+      .catch(() => {
+        // Non-blocking
+      });
+    return () => {
+      active = false;
+    };
+  }, [visible, selectedChildId]);
   const allSelected = selectedTypes.length === types.length;
   const todayDate = localDate();
   const yesterdayObj = new Date();
@@ -107,33 +139,45 @@ export function TimelineHistory({
     return null;
   };
 
+  const activeFilterCount =
+    (searchQuery ? 1 : 0) + (dateFilter ? 1 : 0) + (!allSelected ? 1 : 0);
+
   return (
     <>
-      <div className="journal-filters timeline-filters" hidden={!visible}>
-        <div className="timeline-search-row">
-          {onSearchChange && (
-            <input
-              id="timeline-search"
-              name="timelineSearch"
-              type="search"
-              className="timeline-search-input"
-              aria-label={t("timelineSearchLabel")}
-              placeholder={t("timelineSearchPlaceholder")}
-              value={searchQuery}
-              onChange={(event) => onSearchChange(event.target.value)}
-            />
-          )}
-          <div className="timeline-search-controls">
-            {onDateFilterChange && (
-              <input
-                id="timeline-date-filter"
-                name="timelineDateFilter"
-                type="date"
-                className="timeline-date-input"
-                aria-label={t("selectDate")}
-                value={dateFilter}
-                onChange={(event) => onDateFilterChange(event.target.value)}
-              />
+      <div
+        className={`journal-filters timeline-filters ${filtersOpen ? "is-expanded" : "is-collapsed"}`}
+        hidden={!visible}
+      >
+        <div className="timeline-filter-toggle-bar">
+          <button
+            type="button"
+            className={`timeline-filter-toggle-btn ${filtersOpen ? "is-open" : ""}`}
+            aria-expanded={filtersOpen}
+            onClick={() => setFiltersOpen((prev) => !prev)}
+          >
+            <span aria-hidden="true">🔍</span>
+            <span>{t("timelineSearchFilterToggle", "Search & filter")}</span>
+            {activeFilterCount > 0 && (
+              <span className="timeline-filter-badge">{activeFilterCount}</span>
+            )}
+            <span className="timeline-filter-caret" aria-hidden="true">
+              {filtersOpen ? "▴" : "▾"}
+            </span>
+          </button>
+
+          <div className="timeline-filter-toggle-right">
+            {activeFilterCount > 0 && (
+              <button
+                type="button"
+                className="portal-inline-button"
+                onClick={() => {
+                  onSearchChange?.("");
+                  onDateFilterChange?.("");
+                  onSelectAllTypes?.();
+                }}
+              >
+                {t("timelineClearSearch")}
+              </button>
             )}
             <button
               className="portal-inline-button timeline-sort-button"
@@ -143,46 +187,68 @@ export function TimelineHistory({
               <span aria-hidden="true">↕ </span>
               {newestFirst ? t("newestFirst") : t("oldestFirst")}
             </button>
-            {(searchQuery || dateFilter) && (
-              <button
-                type="button"
-                className="portal-inline-button"
-                onClick={() => {
-                  onSearchChange?.("");
-                  onDateFilterChange?.("");
-                }}
-              >
-                {t("timelineClearSearch")}
-              </button>
-            )}
           </div>
         </div>
-        <div className="timeline-filter-chips-wrap">
-          <div className="timeline-filter-chips">
-            {onSelectAllTypes && (
-              <button
-                className="portal-inline-button timeline-all-chip"
-                aria-pressed={allSelected}
-                type="button"
-                onClick={onSelectAllTypes}
-              >
-                {t("growthFilterAll")}
-              </button>
-            )}
-            {types.map((type) => (
-              <button
-                className="portal-inline-button"
-                aria-pressed={!allSelected && selectedTypes.includes(type)}
-                key={type}
-                type="button"
-                onClick={() => onToggleType(type)}
-              >
-                <ActivityIcon kind={type} size={16} />
-                {labels[type]}
-              </button>
-            ))}
+
+        {filtersOpen && (
+          <div className="timeline-filters-collapsible-body">
+            <div className="timeline-search-row">
+              {onSearchChange && (
+                <input
+                  id="timeline-search"
+                  name="timelineSearch"
+                  type="search"
+                  className="timeline-search-input"
+                  aria-label={t("timelineSearchLabel")}
+                  placeholder={t("timelineSearchPlaceholder")}
+                  value={searchQuery}
+                  onChange={(event) => onSearchChange(event.target.value)}
+                />
+              )}
+              {onDateFilterChange && (
+                <div className="timeline-sleek-date-slot">
+                  <SleekDateBar
+                    selectedDate={dateFilter}
+                    todayIso={todayDate}
+                    allowClear
+                    emptyLabel={t("allDatesLabel", "All dates")}
+                    onSelectDate={(next) => {
+                      const resolved =
+                        typeof next === "function" ? next(dateFilter) : next;
+                      onDateFilterChange(resolved);
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+            <div className="timeline-filter-chips-wrap">
+              <div className="timeline-filter-chips">
+                {onSelectAllTypes && (
+                  <button
+                    className="portal-inline-button timeline-all-chip"
+                    aria-pressed={allSelected}
+                    type="button"
+                    onClick={onSelectAllTypes}
+                  >
+                    {t("growthFilterAll")}
+                  </button>
+                )}
+                {types.map((type) => (
+                  <button
+                    className="portal-inline-button"
+                    aria-pressed={!allSelected && selectedTypes.includes(type)}
+                    key={type}
+                    type="button"
+                    onClick={() => onToggleType(type)}
+                  >
+                    <ActivityIcon kind={type} size={16} />
+                    {labels[type]}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {visible &&
@@ -196,6 +262,7 @@ export function TimelineHistory({
               entries={rhythmEntries}
               timeLocale={timeLocale}
               nowMs={serverNow}
+              onSelectEntry={onSelectEntry}
             />
           </>
         )}
@@ -210,12 +277,13 @@ export function TimelineHistory({
           const totals = computeDayQuickTotals(group.entries);
           const badge = dayBadge(group.date);
           return (
-            <section className="journal-history-day timeline-day-card" key={group.date}>
+            <section
+              className="journal-history-day timeline-day-card"
+              key={group.date}
+            >
               <header className="journal-history-day-heading timeline-day-header">
                 <div className="timeline-day-title-row">
-                  {badge && (
-                    <span className="timeline-day-badge">{badge}</span>
-                  )}
+                  {badge && <span className="timeline-day-badge">{badge}</span>}
                   <h2 className="timeline-day-heading">
                     {new Date(`${group.date}T12:00:00`).toLocaleDateString(
                       timeLocale,
@@ -270,6 +338,18 @@ export function TimelineHistory({
                   </span>
                 </div>
               </header>
+
+              {summariesByDate[group.date] && (
+                <div className="timeline-curhat-summary">
+                  <div className="timeline-curhat-summary-head">
+                    <strong>🌙 {summariesByDate[group.date]!.headline}</strong>
+                    <Link to="/curhat" className="timeline-curhat-link">
+                      {t("curhatViewDayLink", "Buka curhat →")}
+                    </Link>
+                  </div>
+                  <p>{summariesByDate[group.date]!.story}</p>
+                </div>
+              )}
 
               <ol className="journal-history-list timeline-rail-list">
                 {group.entries.map((entry) => {
@@ -335,9 +415,7 @@ export function TimelineHistory({
               onClick={() => void onLoadOlder()}
               type="button"
             >
-              {loadingMore
-                ? t("loadingOlderEntries")
-                : t("loadOlderEntries")}
+              {loadingMore ? t("loadingOlderEntries") : t("loadOlderEntries")}
             </button>
           </div>
         )}

@@ -10,6 +10,8 @@ import {
 import { FoodsAllergensTab } from "./FoodsAllergensTab";
 import { GrowthMeasurements } from "./GrowthMeasurements";
 import { MilestonesTab } from "./MilestonesTab";
+import { VaccineTimeline } from "./VaccineTimeline";
+import type { TimelineVaccineItem } from "./VaccineTimeline";
 
 const AiInsights = lazy(() =>
   import("../insights/AiInsights").then((module) => ({
@@ -44,30 +46,7 @@ type GrowthItem = {
   daysSincePrevious: number | null;
   averageWeightDeltaGPerDay: number | null;
 };
-type VaccineItem = {
-  id: string;
-  definitionId: string | null;
-  vaccineCode: string;
-  customName: string | null;
-  doseLabelId: string;
-  doseLabelEn: string;
-  category: "core" | "annual" | "optional_endemic" | "custom";
-  dueDate: string;
-  windowEndDate: string;
-  givenDate: string | null;
-  givenPlace: string | null;
-  batchNumber: string | null;
-  note: string | null;
-  statusOverride: "skipped" | null;
-  followOptional: boolean;
-  isCustom: boolean;
-  version: number;
-  status: "skipped" | "done" | "upcoming" | "due_soon" | "due" | "late";
-  notesId: string | null;
-  notesEn: string | null;
-  comboHintId: string | null;
-  comboHintEn: string | null;
-};
+type VaccineItem = TimelineVaccineItem;
 type Summary = {
   today: string;
   ageDays: number;
@@ -127,6 +106,7 @@ type Props = {
   consentEnabled?: boolean;
   onOpenSettings?: () => void;
   initialTab?: HealthTab;
+  openReportByDefault?: boolean;
 };
 
 const healthTabs = [
@@ -184,6 +164,13 @@ export function HealthRecords({
     }
     return children[0]?.id ?? "";
   });
+  const [prevDefaultChildId, setPrevDefaultChildId] = useState(defaultChildId);
+  if (defaultChildId !== prevDefaultChildId) {
+    setPrevDefaultChildId(defaultChildId);
+    if (defaultChildId && children.some((item) => item.id === defaultChildId)) {
+      setSelectedChildId(defaultChildId);
+    }
+  }
   const [activeTab, setActiveTab] = useState<HealthTab>(
     initialTab ?? "overview",
   );
@@ -308,15 +295,6 @@ export function HealthRecords({
     };
   }, [selectedChildId]);
 
-  const nextVaccine = data?.vaccines?.items
-    ?.filter(
-      (vaccine) =>
-        vaccine.status !== "done" &&
-        vaccine.status !== "skipped" &&
-        (vaccine.category !== "optional_endemic" || vaccine.followOptional),
-    )
-    .sort((left, right) => left.dueDate.localeCompare(right.dueDate))[0];
-
   async function perform(action: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -404,192 +382,6 @@ export function HealthRecords({
       timeStyle: "short",
       hour12: false,
     }).format(new Date(value));
-  }
-
-  function renderVaccine(vaccine: VaccineItem) {
-    return (
-      <li key={vaccine.id} className={`health-vaccine ${vaccine.status}`}>
-        <div className="health-list-heading">
-          <strong>
-            {vaccine.customName ??
-              (language === "id" ? vaccine.doseLabelId : vaccine.doseLabelEn)}
-          </strong>
-          <span className={`health-status ${vaccine.status}`}>
-            {t(`vaccineStatus_${vaccine.status}`)}
-          </span>
-        </div>
-        <span>
-          {t("dueDate")}: {vaccine.dueDate}
-          {vaccine.givenDate && ` · ${t("givenDate")}: ${vaccine.givenDate}`}
-        </span>
-        {vaccine.givenPlace && (
-          <small>
-            {t("givenPlace")}: {vaccine.givenPlace}
-          </small>
-        )}
-        {vaccine.batchNumber && (
-          <small>
-            {t("batchNumber")}: {vaccine.batchNumber}
-          </small>
-        )}
-        {vaccine.note && <small>{vaccine.note}</small>}
-        {(language === "id" ? vaccine.notesId : vaccine.notesEn) && (
-          <small>{language === "id" ? vaccine.notesId : vaccine.notesEn}</small>
-        )}
-        {(language === "id" ? vaccine.comboHintId : vaccine.comboHintEn) && (
-          <small>
-            {language === "id" ? vaccine.comboHintId : vaccine.comboHintEn}
-          </small>
-        )}
-        {vaccine.category === "optional_endemic" && (
-          <button
-            className="portal-inline-button"
-            disabled={busy}
-            onClick={() =>
-              void updateVaccine(vaccine, "follow_optional", {
-                followOptional: !vaccine.followOptional,
-              })
-            }
-            type="button"
-          >
-            {vaccine.followOptional
-              ? t("stopFollowingOptional")
-              : t("followOptional")}
-          </button>
-        )}
-        <div className="health-actions">
-          {vaccine.status === "done" ? (
-            <button
-              className="portal-secondary"
-              disabled={busy}
-              onClick={() => void updateVaccine(vaccine, "undo_done")}
-              type="button"
-            >
-              {t("undoDone")}
-            </button>
-          ) : vaccine.status === "skipped" ? (
-            <button
-              className="portal-secondary"
-              disabled={busy}
-              onClick={() => void updateVaccine(vaccine, "undo_skip")}
-              type="button"
-            >
-              {t("undoSkip")}
-            </button>
-          ) : (
-            <>
-              <details>
-                <summary>{t("markDone")}</summary>
-                <form
-                  className="health-inline-form"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    const form = new FormData(event.currentTarget);
-                    void updateVaccine(vaccine, "mark_done", {
-                      givenDate: form.get("givenDate"),
-                      givenPlace:
-                        String(form.get("givenPlace") ?? "").trim() || null,
-                      batchNumber:
-                        String(form.get("batchNumber") ?? "").trim() || null,
-                      note: String(form.get("note") ?? "").trim() || null,
-                    });
-                  }}
-                >
-                  <label>
-                    {t("givenDate")}
-                    <input
-                      defaultValue={localDate()}
-                      max={localDate()}
-                      name="givenDate"
-                      required
-                      type="date"
-                    />
-                  </label>
-                  <label>
-                    {t("givenPlace")}
-                    <input maxLength={120} name="givenPlace" />
-                  </label>
-                  <label>
-                    {t("batchNumber")}
-                    <input maxLength={80} name="batchNumber" />
-                  </label>
-                  <label>
-                    {t("note")}
-                    <textarea maxLength={500} name="note" />
-                  </label>
-                  <button className="portal-secondary" disabled={busy}>
-                    {t("save")}
-                  </button>
-                </form>
-              </details>
-              <button
-                className="portal-secondary"
-                disabled={busy}
-                onClick={() => void updateVaccine(vaccine, "skip")}
-                type="button"
-              >
-                {t("markSkipped")}
-              </button>
-            </>
-          )}
-          {vaccine.isCustom && (
-            <button
-              className="portal-inline-button"
-              disabled={busy}
-              onClick={() =>
-                void perform(async () => {
-                  await api(
-                    `/api/children/${selectedChildId}/vaccines/${vaccine.id}`,
-                    "DELETE",
-                    { version: vaccine.version },
-                  );
-                  await loadHealth(selectedChildId);
-                })
-              }
-              type="button"
-            >
-              {t("delete")}
-            </button>
-          )}
-        </div>
-        <details>
-          <summary>{t("reschedule")}</summary>
-          <form
-            className="health-inline-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              void updateVaccine(vaccine, "reschedule", {
-                dueDate: form.get("dueDate"),
-                windowEndDate: form.get("windowEndDate"),
-              });
-            }}
-          >
-            <label>
-              {t("dueDate")}
-              <input
-                defaultValue={vaccine.dueDate}
-                name="dueDate"
-                required
-                type="date"
-              />
-            </label>
-            <label>
-              {t("windowEndDate")}
-              <input
-                defaultValue={vaccine.windowEndDate}
-                name="windowEndDate"
-                required
-                type="date"
-              />
-            </label>
-            <button className="portal-secondary" disabled={busy}>
-              {t("save")}
-            </button>
-          </form>
-        </details>
-      </li>
-    );
   }
 
   if (children.length === 0) return null;
@@ -887,119 +679,35 @@ export function HealthRecords({
                   onSaved={() => loadHealth(selectedChild.id)}
                 />
               )}
-              {activeTab === "vaccines" && (
-                <div className="health-card">
-                  <h3>{t("vaccineTitle")}</h3>
-                  <p>{t("vaccineDisclaimer")}</p>
-                  <p>
-                    {t("vaccineCounts", {
-                      done: data.vaccines.counts.done,
-                      total: data.vaccines.counts.total,
-                      late: data.vaccines.counts.late,
-                    })}
-                    {nextVaccine &&
-                      ` · ${t("vaccineNextDose", {
-                        name:
-                          language === "id"
-                            ? nextVaccine.doseLabelId
-                            : nextVaccine.doseLabelEn,
-                        date: nextVaccine.dueDate,
-                      })}`}
-                  </p>
-                  <div className="health-option-row">
-                    <label>
-                      {t("dtpSchedule")}
-                      <select
-                        value={data.vaccines.options.DTP_SCHEDULE ?? "2-3-4"}
-                        onChange={(event) =>
-                          void switchVaccineOption(
-                            "DTP_SCHEDULE",
-                            event.currentTarget.value,
-                          )
-                        }
-                      >
-                        <option value="2-3-4">2–3–4</option>
-                        <option value="2-4-6">2–4–6</option>
-                      </select>
-                    </label>
-                    <label>
-                      {t("rotavirusProduct")}
-                      <select
-                        value={data.vaccines.options.ROTA_PRODUCT ?? "RV1"}
-                        onChange={(event) =>
-                          void switchVaccineOption(
-                            "ROTA_PRODUCT",
-                            event.currentTarget.value,
-                          )
-                        }
-                      >
-                        <option value="RV1">RV1</option>
-                        <option value="RV5">RV5</option>
-                      </select>
-                    </label>
-                    <button
-                      className="portal-secondary"
-                      onClick={() => setCustomVaccineOpen(!customVaccineOpen)}
-                      type="button"
-                    >
-                      {t("addCustomVaccine")}
-                    </button>
-                  </div>
-                  {customVaccineOpen && (
-                    <form className="health-form" onSubmit={saveCustomVaccine}>
-                      <label>
-                        {t("vaccineName")}
-                        <input maxLength={80} name="name" required />
-                      </label>
-                      <label>
-                        {t("doseLabel")}
-                        <input maxLength={60} name="doseLabel" required />
-                      </label>
-                      <label>
-                        {t("dueDate")}
-                        <input
-                          min={selectedChild?.dateOfBirth}
-                          name="dueDate"
-                          required
-                          type="date"
-                        />
-                      </label>
-                      <label>
-                        {t("windowEndDate")}
-                        <input name="windowEndDate" required type="date" />
-                      </label>
-                      <label>
-                        {t("note")}
-                        <textarea maxLength={500} name="note" />
-                      </label>
-                      <button className="portal-primary" disabled={busy}>
-                        {t("save")}
-                      </button>
-                    </form>
-                  )}
-                  <ul className="health-list">
-                    {data.vaccines.items
-                      .filter(
-                        (vaccine) => vaccine.category !== "optional_endemic",
-                      )
-                      .map(renderVaccine)}
-                  </ul>
-                  {data.vaccines.items.some(
-                    (vaccine) => vaccine.category === "optional_endemic",
-                  ) && (
-                    <details className="health-optional-vaccines">
-                      <summary>{t("optionalEndemicVaccines")}</summary>
-                      <ul className="health-list">
-                        {data.vaccines.items
-                          .filter(
-                            (vaccine) =>
-                              vaccine.category === "optional_endemic",
-                          )
-                          .map(renderVaccine)}
-                      </ul>
-                    </details>
-                  )}
-                </div>
+              {activeTab === "vaccines" && selectedChild && (
+                <VaccineTimeline
+                  childName={selectedChild.name}
+                  childDob={selectedChild.dateOfBirth}
+                  items={data.vaccines.items}
+                  options={data.vaccines.options}
+                  counts={data.vaccines.counts}
+                  language={language}
+                  dateLocale={dateLocale}
+                  todayDate={localDate()}
+                  busy={busy}
+                  customVaccineOpen={customVaccineOpen}
+                  onToggleCustomVaccine={() =>
+                    setCustomVaccineOpen((prev) => !prev)
+                  }
+                  onSaveCustomVaccine={saveCustomVaccine}
+                  onSwitchOption={switchVaccineOption}
+                  onUpdateVaccine={updateVaccine}
+                  onDeleteCustomVaccine={async (vaccine) => {
+                    await perform(async () => {
+                      await api(
+                        `/api/children/${selectedChildId}/vaccines/${vaccine.id}`,
+                        "DELETE",
+                        { version: vaccine.version },
+                      );
+                      await loadHealth(selectedChildId);
+                    });
+                  }}
+                />
               )}
               {activeTab === "milestones" && selectedChild && (
                 <MilestonesTab

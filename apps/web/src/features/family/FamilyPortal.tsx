@@ -67,9 +67,28 @@ const HealthRecords = lazy(() =>
     default: module.HealthRecords,
   })),
 );
+const CurhatPage = lazy(() =>
+  import("../curhat/CurhatPage").then((module) => ({
+    default: module.CurhatPage,
+  })),
+);
+
+export type FamilyContextSummary = {
+  familyId: string;
+  familyName: string;
+  timezone: string;
+  defaultChildId: string | null;
+  children: Child[];
+  role: "mom" | "dad" | "caregiver";
+};
 
 export function FamilyPortal({
   view = "account",
+  healthSection,
+  dailySection,
+  activeChildId,
+  onSelectActiveChild,
+  onFamilyContextChange,
   onSessionChange,
   onOpenSettings,
   onOpenToday,
@@ -80,12 +99,29 @@ export function FamilyPortal({
     | "account"
     | "today"
     | "timeline"
+    | "daily"
     | "health"
     | "settings"
     | "ai-insights"
+    | "curhat"
     | "reset-password";
+  healthSection?:
+    | "overview"
+    | "vaccines"
+    | "growth"
+    | "milestones"
+    | "foods"
+    | "report"
+    | undefined;
+  dailySection?: "schedules" | "asip-stash" | "handover" | undefined;
+  activeChildId?: string | null | undefined;
+  onSelectActiveChild?: ((childId: string) => void) | undefined;
+  onFamilyContextChange?:
+    ((ctx: FamilyContextSummary | null) => void) | undefined;
   onSessionChange?: (signedIn: boolean) => void;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (
+    tab?: "children" | "routines" | "members" | "account",
+  ) => void;
   onOpenToday?: () => void;
   resetToken?: string | null;
   onReturnToSignIn?: () => void;
@@ -799,6 +835,37 @@ export function FamilyPortal({
     }
   }
 
+  useEffect(() => {
+    if (!onFamilyContextChange) return;
+    if (phase === "family" && familyDetails) {
+      onFamilyContextChange({
+        familyId: familyDetails.id,
+        familyName: familyDetails.name,
+        timezone: familyDetails.timezone,
+        defaultChildId: familyDetails.defaultChildId,
+        children: familyDetails.children,
+        role: familyDetails.role,
+      });
+    } else if (phase !== "loading") {
+      onFamilyContextChange(null);
+    }
+  }, [phase, familyDetails, onFamilyContextChange]);
+
+  const signOutRef = useRef(signOut);
+  useEffect(() => {
+    signOutRef.current = signOut;
+  });
+
+  useEffect(() => {
+    const onGlobalSignOut = () => {
+      void signOutRef.current();
+    };
+    window.addEventListener("familycradle:sign-out", onGlobalSignOut);
+    return () => {
+      window.removeEventListener("familycradle:sign-out", onGlobalSignOut);
+    };
+  }, []);
+
   async function deleteAccount(password: string) {
     setBusy(true);
     setError("");
@@ -994,7 +1061,7 @@ export function FamilyPortal({
 
       {phase === "family" &&
         familyDetails &&
-        (view === "today" || view === "timeline") && (
+        (view === "today" || view === "timeline" || view === "daily") && (
           <div className="portal-workspace">
             <Suspense
               fallback={<p className="portal-loading">{t("loading")}</p>}
@@ -1007,10 +1074,12 @@ export function FamilyPortal({
                 quickLogActions={
                   familyDetails.quickLogActions ?? [...QUICK_LOG_ACTIONS]
                 }
-                defaultChildId={familyDetails.defaultChildId}
+                defaultChildId={activeChildId ?? familyDetails.defaultChildId}
                 familyTimezone={familyDetails.timezone}
                 initialTab={view === "timeline" ? "timeline" : "record"}
-                onOpenSettings={() => onOpenSettings?.()}
+                dailySection={view === "daily" ? dailySection : undefined}
+                onSelectActiveChild={onSelectActiveChild}
+                onOpenSettings={(tab) => onOpenSettings?.(tab)}
                 onRunningTimersChange={handleRunningTimersChange}
               />
             </Suspense>
@@ -1027,10 +1096,17 @@ export function FamilyPortal({
               <HealthRecords
                 children={familyDetails.children}
                 role={familyDetails.role}
-                defaultChildId={familyDetails.defaultChildId}
+                defaultChildId={activeChildId ?? familyDetails.defaultChildId}
                 consentEnabled={familyDetails.aiConsent}
                 onOpenSettings={() => onOpenSettings?.()}
-                initialTab={view === "ai-insights" ? "insights" : "overview"}
+                initialTab={
+                  view === "ai-insights"
+                    ? "insights"
+                    : healthSection === "report"
+                      ? "growth"
+                      : (healthSection ?? "overview")
+                }
+                openReportByDefault={healthSection === "report"}
                 onChildUpdated={async () => {
                   await selectFamily(familyDetails.id);
                 }}
@@ -1039,12 +1115,35 @@ export function FamilyPortal({
           </div>
         )}
 
+      {phase === "family" && familyDetails && view === "curhat" && (
+        <div className="portal-workspace">
+          <Suspense fallback={<p className="portal-loading">{t("loading")}</p>}>
+            <CurhatPage
+              familyId={familyDetails.id}
+              childrenList={familyDetails.children}
+              selectedChild={
+                familyDetails.children.find((c) => c.id === activeChildId) ??
+                familyDetails.children.find(
+                  (c) => c.id === familyDetails.defaultChildId,
+                ) ??
+                familyDetails.children[0]
+              }
+              familyTimezone={familyDetails.timezone}
+              aiConsent={familyDetails.aiConsent}
+              onOpenSettings={() => onOpenSettings?.()}
+            />
+          </Suspense>
+        </div>
+      )}
+
       {phase === "family" &&
         familyDetails &&
         view !== "today" &&
         view !== "timeline" &&
+        view !== "daily" &&
         view !== "health" &&
-        view !== "ai-insights" && (
+        view !== "ai-insights" &&
+        view !== "curhat" && (
           <div className="portal-workspace settings-shell">
             <div className="settings-card settings-header-card">
               <div className="portal-family-title">
@@ -1102,6 +1201,12 @@ export function FamilyPortal({
                   onRestoreChild={restoreChild}
                   onPermanentDeleteChild={permanentDeleteChild}
                   onReorderChild={reorderChild}
+                  onRefreshFamily={async () => {
+                    const updated = await apiRequest<FamilyDetails>(
+                      `/api/families/${familyDetails.id}`,
+                    );
+                    setFamilyDetails(normalizeFamilyDetails(updated));
+                  }}
                 />
               </div>
             )}
