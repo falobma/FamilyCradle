@@ -16,6 +16,7 @@ import { SettingsIcon } from "./components/ui/icons/settings";
 import { SparklesIcon } from "./components/ui/icons/sparkles";
 import { SunIcon } from "./components/ui/icons/sun";
 import { FamilyPortal } from "./features/family/FamilyPortal";
+import { PENDING_INVITE_STORAGE_KEY } from "./features/family/JoinFamilyPanel";
 import { PrivacyPage, TermsPage } from "./features/legal/LegalPages";
 import { clearOfflineCache, loadSessionSnapshot } from "./lib/offlineCache";
 import {
@@ -87,7 +88,7 @@ function routeToPortalView(
   if (pathname === "/timeline") return "timeline";
   if (pathname === "/health") return "health";
   if (pathname === "/insights") return "ai-insights";
-  if (pathname === "/settings") return "settings";
+  if (pathname === "/settings" || pathname === "/join") return "settings";
   if (pathname === "/today") return "today";
   return "account";
 }
@@ -121,6 +122,24 @@ function App() {
     document.documentElement.lang =
       i18n.language === "mixed" ? "en" : i18n.language;
   }, [i18n.language]);
+
+  useEffect(() => {
+    if (location.pathname !== "/join") return;
+    const code = new URLSearchParams(location.search)
+      .get("code")
+      ?.trim()
+      .toUpperCase();
+    if (code) {
+      try {
+        sessionStorage.setItem(PENDING_INVITE_STORAGE_KEY, code);
+      } catch {
+        // Ignore storage restrictions.
+      }
+    }
+    if (signedIn) {
+      void navigate("/settings?tab=members", { replace: true });
+    }
+  }, [location.pathname, location.search, navigate, signedIn]);
 
   useEffect(() => {
     const showUpdate = () => setUpdateAvailable(true);
@@ -315,11 +334,26 @@ function App() {
       setSignedIn(isSignedIn);
       if (isSignedIn) {
         syncProfileFromServer();
-        if (location.pathname === "/" || location.pathname === "/account") {
+        let hasPendingInvite: boolean;
+        try {
+          hasPendingInvite = Boolean(
+            sessionStorage.getItem(PENDING_INVITE_STORAGE_KEY),
+          );
+        } catch {
+          hasPendingInvite = false;
+        }
+        if (hasPendingInvite) {
+          void navigate("/settings?tab=members", { replace: true });
+        } else if (
+          location.pathname === "/" ||
+          location.pathname === "/account" ||
+          location.pathname === "/join"
+        ) {
           void navigate("/today", { replace: true });
         }
       } else if (
         location.pathname !== "/account" &&
+        location.pathname !== "/join" &&
         location.pathname !== "/reset-password" &&
         location.pathname !== "/privacy" &&
         location.pathname !== "/terms"
@@ -549,6 +583,7 @@ function App() {
           <Route path="/health" element={portalElement} />
           <Route path="/insights" element={portalElement} />
           <Route path="/settings" element={portalElement} />
+          <Route path="/join" element={portalElement} />
           <Route path="/reset-password" element={portalElement} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/terms" element={<TermsPage />} />

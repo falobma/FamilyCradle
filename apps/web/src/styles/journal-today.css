@@ -662,3 +662,168 @@
     width: 8.5rem;
   }
 }
+
+/* Compact "Right now" status strip & handover share */
+.today-right-now-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.today-right-now-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 40px;
+  padding: 0.4rem 0.8rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-cocoa-200, #e6dccf);
+  background: var(--color-cream-50, #fffdf9);
+  color: var(--color-cocoa-900, #3f2d21);
+  font: inherit;
+  font-size: 0.86rem;
+  cursor: pointer;
+  transition:
+    transform 140ms ease,
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
+
+.today-right-now-pill:hover {
+  transform: translateY(-1px);
+  border-color: var(--color-cocoa-400, #a3866c);
+}
+
+.today-right-now-pill.is-sleeping {
+  background: #efeaff;
+  border-color: #c8bbf5;
+}
+
+.today-right-now-pill.is-attention {
+  background: #fff4df;
+  border-color: #ecc684;
+}
+
+.today-right-now-pill.is-overdue {
+  background: #fdece8;
+  border-color: #e6a89b;
+}
+
+.handover-share-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.65rem;
+}
+
+/* ASIP milk stash tracker & medicine symptom chips */
+.asip-stash-card {
+  margin-top: 0.75rem;
+}
+
+.asip-stash-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.asip-stash-metric {
+  color: var(--color-cocoa-900);
+}
+
+.asip-stash-body {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.asip-stash-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.55rem;
+}
+
+.asip-stat-pill,
+.asip-baseline-field {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.85rem;
+  background: rgb(255 255 255 / 72%);
+  border: 1px solid rgb(110 76 52 / 12%);
+  font-size: 0.8rem;
+}
+
+.asip-stat-pill strong {
+  font-size: 1.05rem;
+  color: var(--color-cocoa-900);
+}
+
+.asip-baseline-field input {
+  width: 100%;
+  min-height: 2rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.6rem;
+  border: 1px solid rgb(110 76 52 / 18%);
+  background: #fffdfa;
+  color: var(--color-cocoa-900);
+  font: inherit;
+  font-weight: 700;
+}
+
+.asip-recent-bags {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.asip-recent-bags ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.asip-recent-bags li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.84rem;
+}
+
+.asip-age-badge {
+  padding: 0.15rem 0.55rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.asip-age-badge.is-fridge {
+  background: var(--color-mint-100);
+  color: #265947;
+}
+
+.asip-age-badge.is-freezer {
+  background: var(--color-sky-100);
+  color: #235370;
+}
+
+.medicine-symptoms-field {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.symptom-chip {
+  text-decoration: none;
+  padding: 0.35rem 0.75rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgb(110 76 52 / 18%);
+  background: rgb(255 255 255 / 72%);
+}
+
+.symptom-chip.is-active {
+  background: var(--color-cocoa-900);
+  color: #fffdfa;
+  border-color: var(--color-cocoa-900);
+}

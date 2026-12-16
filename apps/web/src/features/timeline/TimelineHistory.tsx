@@ -1,6 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { localDate, types } from "./journalHelpers";
 import { ActivityIcon } from "../../components/ActivityIcon";
+import { RoutineRhythmChart } from "./RoutineRhythmChart";
+import { WeeklyTrendsStrip } from "./WeeklyTrendsStrip";
 import type { Child, Entry } from "./journalHelpers";
 
 const iconToneByType: Record<string, string> = {
@@ -58,6 +60,11 @@ export function TimelineHistory({
   onSelectEntry,
   onRestoreEntry,
   onPermanentDeleteEntry,
+  hasMoreEntries = false,
+  loadingMore = false,
+  onLoadOlder,
+  rhythmEntries = [],
+  serverNow = 0,
 }: {
   visible: boolean;
   selectedTypes: string[];
@@ -81,6 +88,11 @@ export function TimelineHistory({
   onSelectEntry: (id: string) => void;
   onRestoreEntry: (entry: Entry) => Promise<void>;
   onPermanentDeleteEntry: (entry: Entry) => Promise<void>;
+  hasMoreEntries?: boolean;
+  loadingMore?: boolean;
+  onLoadOlder?: () => Promise<void>;
+  rhythmEntries?: Entry[];
+  serverNow?: number;
 }) {
   const { t } = useTranslation();
   const allSelected = selectedTypes.length === types.length;
@@ -166,6 +178,21 @@ export function TimelineHistory({
           {newestFirst ? t("newestFirst") : t("oldestFirst")}
         </button>
       </div>
+
+      {visible &&
+        rhythmEntries.length > 0 &&
+        serverNow > 0 &&
+        !dateFilter &&
+        !searchQuery && (
+          <>
+            <WeeklyTrendsStrip entries={rhythmEntries} nowMs={serverNow} />
+            <RoutineRhythmChart
+              entries={rhythmEntries}
+              timeLocale={timeLocale}
+              nowMs={serverNow}
+            />
+          </>
+        )}
 
       <div className="journal-history-groups timeline-groups" hidden={!visible}>
         {historyGroups.length === 0 && (
@@ -282,6 +309,20 @@ export function TimelineHistory({
             </section>
           );
         })}
+        {hasMoreEntries && onLoadOlder && (
+          <div className="timeline-load-more">
+            <button
+              className="portal-secondary"
+              disabled={loadingMore || busy}
+              onClick={() => void onLoadOlder()}
+              type="button"
+            >
+              {loadingMore
+                ? t("loadingOlderEntries")
+                : t("loadOlderEntries")}
+            </button>
+          </div>
+        )}
       </div>
 
       {deletedEntries.length > 0 && (

@@ -448,3 +448,198 @@ dialog[open].schedule-check-dialog::backdrop {
     opacity: 0;
   }
 }
+
+/* 7-Day x 24-Hour Routine Rhythm Strip & Load More */
+.routine-rhythm-card {
+  border: 1px solid var(--color-cocoa-200, #e6dccf);
+  border-radius: 1rem;
+  background: var(--color-cream-50, #fffdf9);
+  padding: 0.85rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.routine-rhythm-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.routine-rhythm-summary::-webkit-details-marker {
+  display: none;
+}
+
+.routine-rhythm-summary small {
+  display: block;
+  color: var(--color-cocoa-600, #7c6555);
+  font-size: 0.8rem;
+}
+
+.routine-rhythm-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  font-size: 0.78rem;
+  color: var(--color-cocoa-700, #665143);
+}
+
+.routine-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.routine-legend-item i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.routine-legend-item.is-sleep i {
+  background: #7c6ee6;
+}
+
+.routine-legend-item.is-feed i {
+  background: #e38b52;
+}
+
+.routine-legend-item.is-diaper i {
+  background: #5aa88c;
+}
+
+.routine-rhythm-grid {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.85rem;
+}
+
+.routine-rhythm-axis,
+.routine-rhythm-row {
+  display: grid;
+  grid-template-columns: 3.6rem 1fr;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.routine-rhythm-hours {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  color: var(--color-cocoa-500, #8f7868);
+}
+
+.routine-rhythm-day {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-cocoa-700, #665143);
+  white-space: nowrap;
+}
+
+.routine-rhythm-track {
+  position: relative;
+  height: 22px;
+  border-radius: 0.45rem;
+  background: rgb(140 99 67 / 8%);
+  overflow: hidden;
+}
+
+.routine-rhythm-block {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 4px;
+}
+
+.routine-rhythm-block.is-sleep {
+  background: rgb(124 110 230 / 68%);
+  z-index: 1;
+}
+
+.routine-rhythm-block.is-feed {
+  background: #e38b52;
+  min-width: 5px;
+  z-index: 2;
+}
+
+.routine-rhythm-block.is-diaper {
+  top: 6px;
+  bottom: 6px;
+  background: #5aa88c;
+  min-width: 5px;
+  border-radius: 999px;
+  z-index: 3;
+}
+
+.timeline-load-more {
+  display: flex;
+  justify-content: center;
+  margin: 1rem 0 0.5rem;
+}
+
+/* 7-day trend comparison strip */
+.weekly-trends-card {
+  display: grid;
+  gap: 0.6rem;
+  border: 1px solid var(--color-cocoa-200, #e6dccf);
+  border-radius: 1rem;
+  background: var(--color-cream-50, #fffdf9);
+  padding: 0.85rem 1rem;
+  margin-bottom: 0.85rem;
+}
+
+.weekly-trends-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.55rem;
+}
+
+.weekly-trend-tile {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.9rem;
+  border: 1.5px solid rgb(255 255 255 / 80%);
+  background: var(--color-peach-100);
+}
+
+.weekly-trend-tile.is-sleep {
+  background: var(--color-lilac-100);
+}
+
+.weekly-trend-tile.is-diaper {
+  background: var(--color-mint-100);
+}
+
+.weekly-trend-tile.is-gap {
+  background: var(--color-sky-100);
+}
+
+.weekly-trend-tile span {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--color-cocoa-700);
+}
+
+.weekly-trend-tile strong {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: var(--color-cocoa-900);
+}
+
+.weekly-trend-delta {
+  font-style: normal;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 0.1rem 0.4rem;
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 72%);
+  color: var(--color-cocoa-800);
+}

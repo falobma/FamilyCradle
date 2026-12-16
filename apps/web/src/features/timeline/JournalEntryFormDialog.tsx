@@ -165,6 +165,11 @@ function JournalEntryFormInner({
       ? ((editingEntry.details.foodIds as string[] | undefined) ?? [])
       : [],
   );
+  const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>(() =>
+    kind === "medicine" && Array.isArray(editingEntry?.details.symptoms)
+      ? (editingEntry.details.symptoms as string[])
+      : [],
+  );
 
   const mpasiChildId =
     editingEntry?.childId ?? selectedChildren[0] ?? childrenList[0]?.id;
@@ -345,6 +350,10 @@ function JournalEntryFormInner({
         ...(data("nextDoseInHours")
           ? { nextDoseInHours: Number(data("nextDoseInHours")) }
           : {}),
+        ...(data("temperatureC")
+          ? { temperatureC: Number(data("temperatureC")) }
+          : {}),
+        ...(selectedSymptoms.length > 0 ? { symptoms: selectedSymptoms } : {}),
       };
     if (kind === "medicine" && !editingEntry) {
       const medicineName = String(details.name ?? "")
@@ -614,7 +623,23 @@ function JournalEntryFormInner({
         (kind !== "sleep" || sleepMode === "completed") &&
         (kind !== "breastfeed" || breastfeedMode === "manual") && (
           <div className="journal-time-chips">
-            {[5, 15, 30].map((minutes) => (
+            <button
+              className={
+                kind === "sleep" ||
+                kind === "breastfeed" ||
+                kind === "pumping"
+                  ? "journal-sleep-shortcut"
+                  : "portal-inline-button"
+              }
+              type="button"
+              onClick={() => {
+                setTimeValue(localDateTimeInput(new Date()));
+                setSleepEndError(false);
+              }}
+            >
+              {t("timeChipNow")}
+            </button>
+            {[5, 15, 30, 60].map((minutes) => (
               <button
                 className={
                   kind === "sleep" ||
@@ -634,7 +659,9 @@ function JournalEntryFormInner({
               >
                 {kind === "sleep" || kind === "breastfeed" || kind === "pumping"
                   ? t("sleepMinutesAgo", { count: minutes })
-                  : `-${minutes}m`}
+                  : minutes === 60
+                    ? "-1h"
+                    : `-${minutes}m`}
               </button>
             ))}
           </div>
@@ -1367,14 +1394,65 @@ function JournalEntryFormInner({
               ))}
             </select>
           </label>
-          <label>
-            {t("reason")}
-            <input
-              name="reason"
-              maxLength={100}
-              defaultValue={String(editingEntry?.details.reason ?? "")}
-            />
-          </label>
+          <div className="portal-form-row">
+            <label>
+              {t("temperatureC")}
+              <input
+                name="temperatureC"
+                type="number"
+                min="34"
+                max="43"
+                step="0.1"
+                placeholder={t("temperaturePlaceholder")}
+                defaultValue={
+                  editingEntry?.details.temperatureC != null
+                    ? String(editingEntry.details.temperatureC)
+                    : ""
+                }
+              />
+            </label>
+            <label>
+              {t("reason")}
+              <input
+                name="reason"
+                maxLength={100}
+                defaultValue={String(editingEntry?.details.reason ?? "")}
+              />
+            </label>
+          </div>
+          <div className="medicine-symptoms-field">
+            <span className="today-section-label">{t("symptomsLabel")}</span>
+            <div className="journal-time-chips">
+              {[
+                "fever",
+                "cough",
+                "runny_nose",
+                "vomiting",
+                "diarrhea",
+                "rash",
+                "fussy",
+              ].map((symptom) => {
+                const active = selectedSymptoms.includes(symptom);
+                return (
+                  <button
+                    key={symptom}
+                    type="button"
+                    aria-pressed={active}
+                    className={`portal-inline-button symptom-chip${active ? " is-active" : ""}`}
+                    onClick={() =>
+                      setSelectedSymptoms((current) =>
+                        current.includes(symptom)
+                          ? current.filter((item) => item !== symptom)
+                          : [...current, symptom],
+                      )
+                    }
+                  >
+                    {t(`symptom_${symptom}`)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <label>
             {t("nextDoseHours")}
             <input

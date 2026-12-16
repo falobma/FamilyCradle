@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { and, eq, gte, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, lt, lte, sql } from "drizzle-orm";
 import { Router } from "express";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import {
   apiRateLimit,
   child,
+  childMilestone,
   childVaccine,
   family,
   familyMember,
@@ -133,8 +134,17 @@ function entryDescription(
     return `${valueLabel(language, "Tidur", "Sleep")} ${String(details.category ?? "")}`;
   if (entry.type === "diaper")
     return `${valueLabel(language, "Popok", "Diaper")} ${String(details.kind ?? "")}`;
-  if (entry.type === "medicine")
-    return `${valueLabel(language, "Obat", "Medicine")}: ${String(details.name ?? "")} · ${String(details.dose ?? "")} ${String(details.unit ?? "")}`;
+  if (entry.type === "medicine") {
+    const tempPart =
+      typeof details.temperatureC === "number"
+        ? ` · ${details.temperatureC.toFixed(1)}°C`
+        : "";
+    const symptomsPart =
+      Array.isArray(details.symptoms) && details.symptoms.length > 0
+        ? ` (${(details.symptoms as string[]).join(", ")})`
+        : "";
+    return `${valueLabel(language, "Obat", "Medicine")}: ${String(details.name ?? "")} · ${String(details.dose ?? "")} ${String(details.unit ?? "")}${tempPart}${symptomsPart}`;
+  }
   if (entry.type === "mpasi")
     return `${valueLabel(language, "MPASI", "Food")} ${String(details.mealType ?? "")}`;
   if (entry.type === "pumping")
@@ -427,6 +437,165 @@ export function createReportRouter(db: Database) {
             });
         }
         document.end();
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  function csvCell(value: unknown): string {
+    const raw = value === null || value === undefined ? "" : String(value);
+    const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    return `"${safe.replaceAll('"', '""')}"`;
+  }
+
+  router.get(
+    "/families/:fid/export",
+    async (request: Request, response: Response, next) => {
+      try {
+        const uid = userId(response);
+        if (!uid) {
+          sendError(response, 401, "Authentication required.");
+          return;
+        }
+        const fid = String(request.params.fid ?? "");
+        const format = request.query.format === "csv" ? "csv" : "json";
+
+        const memberRow = await db
+          .select({
+            familyName: family.name,
+            timezone: family.timezone,
+          })
+          .from(familyMember)
+          .innerJoin(family, eq(family.id, familyMember.familyId))
+          .where(
+            and(
+              eq(familyMember.familyId, fid),
+              eq(familyMember.userId, uid),
+              isNull(familyMember.removedAt),
+              isNull(family.deletedAt),
+            ),
+          )
+          .get();
+
+        if (!memberRow) {
+          sendError(response, 404, "Family not found.");
+          return;
+        }
+
+        const [childrenRows, logRows, growthRows, vaccineRows, milestoneRows] =
+          await Promise.all([
+            db
+              .select()
+              .from(child)
+              .where(and(eq(child.familyId, fid), isNull(child.deletedAt))),
+            db
+              .select()
+              .from(logEntry)
+              .where(
+                and(eq(logEntry.familyId, fid), isNull(logEntry.deletedAt)),
+              )
+              .orderBy(desc(logEntry.startedAt)),
+            db
+              .select()
+              .from(growthMeasurement)
+              .where(
+                and(
+                  eq(growthMeasurement.familyId, fid),
+                  isNull(growthMeasurement.deletedAt),
+                ),
+              )
+              .orderBy(desc(growthMeasurement.measuredAt)),
+            db
+              .select()
+              .from(childVaccine)
+              .where(
+                and(
+                  eq(childVaccine.familyId, fid),
+                  isNull(childVaccine.deletedAt),
+                ),
+              ),
+            db
+              .select()
+              .from(childMilestone)
+              .where(
+                and(
+                  eq(childMilestone.familyId, fid),
+                  isNull(childMilestone.deletedAt),
+                ),
+              ),
+          ]);
+
+        const stamp = new Date().toISOString().slice(0, 10);
+        const childNames = new Map(childrenRows.map((c) => [c.id, c.name]));
+
+        if (format === "csv") {
+          const header = [
+            "started_at",
+            "ended_at",
+            "child",
+            "type",
+            "status",
+            "amount_ml",
+            "duration_sec",
+            "details",
+            "note",
+          ].join(",");
+          const lines = logRows.map((row) =>
+            [
+              csvCell(row.startedAt),
+              csvCell(row.endedAt ?? ""),
+              csvCell(row.childId ? (childNames.get(row.childId) ?? "") : ""),
+              csvCell(row.type),
+              csvCell(row.status),
+              csvCell(row.amountMl ?? ""),
+              csvCell(row.durationSec ?? ""),
+              csvCell(row.details),
+              csvCell(row.note ?? ""),
+            ].join(","),
+          );
+          response.setHeader("content-type", "text/csv; charset=utf-8");
+          response.setHeader(
+            "content-disposition",
+            `attachment; filename="familycradle-logs-${stamp}.csv"`,
+          );
+          response.send([header, ...lines].join("\r\n"));
+          return;
+        }
+
+        response.setHeader("content-type", "application/json; charset=utf-8");
+        response.setHeader(
+          "content-disposition",
+          `attachment; filename="familycradle-backup-${stamp}.json"`,
+        );
+        response.send(
+          JSON.stringify(
+            {
+              exportedAt: new Date().toISOString(),
+              family: {
+                id: fid,
+                name: memberRow.familyName,
+                timezone: memberRow.timezone,
+              },
+              children: childrenRows,
+              logs: logRows.map((row) => ({
+                ...row,
+                details: (() => {
+                  try {
+                    return JSON.parse(row.details) as unknown;
+                  } catch {
+                    return row.details;
+                  }
+                })(),
+              })),
+              growth: growthRows,
+              vaccines: vaccineRows,
+              milestones: milestoneRows,
+            },
+            null,
+            2,
+          ),
+        );
       } catch (error) {
         next(error);
       }

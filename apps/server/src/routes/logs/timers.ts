@@ -199,7 +199,16 @@ export function registerTimerRoutes(router: Router, db: Db) {
           "VALIDATION_ERROR",
           "Only breastfeeding timers can switch sides.",
         );
-      const now = new Date().toISOString();
+      const serverNowMs = Date.now();
+      const requestedAtMs = parsed.data.at ? Date.parse(parsed.data.at) : serverNowMs;
+      const startMs = Date.parse(current.startedAt);
+      const effectiveAtMs =
+        !Number.isNaN(requestedAtMs) &&
+        requestedAtMs >= startMs &&
+        requestedAtMs <= serverNowMs + 5 * 60_000
+          ? requestedAtMs
+          : serverNowMs;
+      const now = new Date(effectiveAtMs).toISOString();
       const details = JSON.parse(current.details) as Record<string, unknown>;
       const nextStatus: "running" | "paused" =
         action === "pause" ? "paused" : "running";

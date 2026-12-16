@@ -117,6 +117,19 @@ function mockHealthEndpoints(
           disclaimer: "Draft vaccine schedule.",
         });
       }
+      if (url === "/api/children/child-1/milestones/ms-1" && method === "PATCH") {
+        const body = (calls[calls.length - 1]?.body ?? {}) as {
+          achieved?: boolean;
+          achievedOn?: string | null;
+        };
+        return jsonResponse({
+          id: "ms-1",
+          achieved: Boolean(body.achieved),
+          achievedOn: body.achievedOn ?? null,
+          note: null,
+          version: 2,
+        });
+      }
       if (url === "/api/children/child-1/milestones") {
         return jsonResponse({
           ageMonths: 3,
@@ -194,7 +207,21 @@ describe("HealthRecords", () => {
       ).toBe(true),
     );
 
-    expect(screen.queryByRole("tab", { name: "Milestones" })).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "Milestones" }));
+    const milestoneCheckbox = await screen.findByLabelText(
+      "Smiles when spoken to",
+    );
+    await user.click(milestoneCheckbox);
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (call) =>
+            call.url === "/api/children/child-1/milestones/ms-1" &&
+            call.method === "PATCH" &&
+            (call.body as { achieved?: boolean }).achieved === true,
+        ),
+      ).toBe(true),
+    );
     expect(
       screen.getByRole("tab", { name: "AI Insights" }),
     ).toBeInTheDocument();

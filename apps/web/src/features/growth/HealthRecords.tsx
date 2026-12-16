@@ -7,7 +7,9 @@ import {
   prefetchGrowthTrends,
   scheduleIdle,
 } from "../../lib/prefetch";
+import { FoodsAllergensTab } from "./FoodsAllergensTab";
 import { GrowthMeasurements } from "./GrowthMeasurements";
+import { MilestonesTab } from "./MilestonesTab";
 
 const AiInsights = lazy(() =>
   import("../insights/AiInsights").then((module) => ({
@@ -127,7 +129,14 @@ type Props = {
   initialTab?: HealthTab;
 };
 
-const healthTabs = ["overview", "growth", "vaccines", "insights"] as const;
+const healthTabs = [
+  "overview",
+  "growth",
+  "vaccines",
+  "milestones",
+  "foods",
+  "insights",
+] as const;
 type HealthTab = (typeof healthTabs)[number];
 
 function localDate() {
@@ -991,6 +1000,19 @@ export function HealthRecords({
                     </details>
                   )}
                 </div>
+              )}
+              {activeTab === "milestones" && selectedChild && (
+                <MilestonesTab
+                  key={selectedChild.id}
+                  childId={selectedChild.id}
+                  childDob={selectedChild.dateOfBirth}
+                />
+              )}
+              {activeTab === "foods" && selectedChild && (
+                <FoodsAllergensTab
+                  key={selectedChild.id}
+                  childId={selectedChild.id}
+                />
               )}
             </>
           )}

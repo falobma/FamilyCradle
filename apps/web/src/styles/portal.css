@@ -1116,3 +1116,35 @@ dialog.confirm-dialog {
 .bottle-preset-add-row input {
   max-width: 150px;
 }
+
+/* Invite QR code */
+.portal-invite-code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.portal-invite-qr {
+  margin-top: 0.75rem;
+  display: grid;
+  justify-items: center;
+  gap: 0.4rem;
+  padding: 0.85rem;
+  border-radius: 1rem;
+  background: #ffffff;
+  border: 1.5px solid rgb(110 76 52 / 12%);
+  width: fit-content;
+}
+
+.portal-invite-qr img {
+  display: block;
+  border-radius: 0.5rem;
+}
+
+.portal-invite-qr small {
+  color: var(--color-cocoa-700);
+  text-align: center;
+  max-width: 14rem;
+  font-size: 0.78rem;
+}

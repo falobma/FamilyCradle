@@ -6,6 +6,7 @@ import type { Database, Transaction } from "../_shared.js";
 
 export const TimerActionSchema = z.strictObject({
   action: z.enum(["pause", "resume", "switch"]),
+  at: z.iso.datetime({ offset: true }).optional(),
 });
 
 export async function membership(db: Database, fid: string, userId: string) {

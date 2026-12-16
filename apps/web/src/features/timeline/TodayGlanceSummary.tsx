@@ -35,6 +35,7 @@ export function TodayGlanceSummary({
   breastfeedSummary,
   detailSummary,
   onSelectEntry,
+  medianFeedIntervalMs = null,
 }: {
   visible: boolean;
   serverNow: number;
@@ -61,6 +62,7 @@ export function TodayGlanceSummary({
   breastfeedSummary: (entry: Entry) => string;
   detailSummary: (entry: Entry) => string;
   onSelectEntry: (entryId: string) => void;
+  medianFeedIntervalMs?: number | null;
 }) {
   const { t } = useTranslation();
   const [activeCategory, setActiveCategory] = useState<GlanceCategory | null>(
@@ -68,7 +70,63 @@ export function TodayGlanceSummary({
   );
   const [renderedCategory, setRenderedCategory] =
     useState<GlanceCategory | null>(null);
+  const [handoverCopied, setHandoverCopied] = useState(false);
   const historyDialogRef = useRef<HTMLDialogElement>(null);
+
+  const latestFeed = (() => {
+    const candidates = [latestBottle, latestBreastfeed].filter(
+      (entry): entry is Entry => Boolean(entry),
+    );
+    if (candidates.length === 0) return null;
+    return candidates.sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0]!;
+  })();
+
+  const nextFeedEstimateTime =
+    latestFeed && medianFeedIntervalMs !== null
+      ? new Date(Date.parse(latestFeed.startedAt) + medianFeedIntervalMs)
+      : null;
+
+  const wakeStatus = (() => {
+    if (latestSleep?.status === "running") return "sleeping" as const;
+    const start = currentHealthSummary?.wakeWindow.suggestedStart;
+    const end = currentHealthSummary?.wakeWindow.suggestedEnd;
+    if (start && end) {
+      if (serverNow > Date.parse(end)) return "past" as const;
+      if (serverNow >= Date.parse(start)) return "now" as const;
+    }
+    return "awake" as const;
+  })();
+
+  async function shareHandoverSummary() {
+    if (handoverEntries.length === 0) return;
+    const lines = [
+      `FamilyCradle — ${t("handoverShareTitle")}`,
+      ...handoverEntries.map((entry) => {
+        const childSuffix =
+          entry.childId && childrenList.length > 1
+            ? ` (${childrenList.find((child) => child.id === entry.childId)?.name ?? ""})`
+            : "";
+        return `• ${labels[entry.type] ?? entry.type}${childSuffix}: ${detailSummary(entry) || t("recordDetails")} @ ${formatTime(entry.startedAt)}`;
+      }),
+    ];
+    const text = lines.join("\n");
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        await navigator.share({
+          title: t("handoverShareTitle"),
+          text,
+        });
+        return;
+      }
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        setHandoverCopied(true);
+        window.setTimeout(() => setHandoverCopied(false), 3000);
+      }
+    } catch {
+      // Ignore cancelled share sheets or clipboard denials.
+    }
+  }
 
   const openCategory = (category: GlanceCategory) => {
     setRenderedCategory(category);
@@ -119,6 +177,72 @@ export function TodayGlanceSummary({
     <>
       {visible && (
         <section className="today-bento" aria-label={t("todayAtAGlance")}>
+          {(latestFeed || latestSleep || latestCompletedSleep) && (
+            <div
+              className="today-right-now-strip"
+              aria-label={t("statusRightNow")}
+            >
+              {latestFeed && (
+                <button
+                  type="button"
+                  className="today-right-now-pill"
+                  onClick={() =>
+                    openCategory(
+                      latestFeed.type === "breastfeed"
+                        ? "breastfeed"
+                        : "bottle",
+                    )
+                  }
+                >
+                  <ActivityIcon
+                    kind={
+                      latestFeed.type === "breastfeed" ? "breastfeed" : "bottle"
+                    }
+                    size={15}
+                  />
+                  <span>
+                    {t("lastFedLabel")}:{" "}
+                    <strong>{formatTimeAgo(latestFeed.startedAt)}</strong>
+                    {nextFeedEstimateTime &&
+                      nextFeedEstimateTime.valueOf() > serverNow &&
+                      ` · ${t("nextFeedEstimate", { time: formatTime(nextFeedEstimateTime) })}`}
+                  </span>
+                </button>
+              )}
+              {(latestSleep?.status === "running" ||
+                latestCompletedSleep?.endedAt) && (
+                <button
+                  type="button"
+                  className={`today-right-now-pill${
+                    wakeStatus === "now"
+                      ? " is-attention"
+                      : wakeStatus === "past"
+                        ? " is-overdue"
+                        : wakeStatus === "sleeping"
+                          ? " is-sleeping"
+                          : ""
+                  }`}
+                  onClick={() => openCategory("sleep")}
+                >
+                  <ActivityIcon kind="sleep" size={15} />
+                  <span>
+                    {wakeStatus === "sleeping" ? (
+                      <strong>{t("sleepingNow")}</strong>
+                    ) : (
+                      <>
+                        {t("awakeFor")}{" "}
+                        <strong>
+                          {formatTimeAgo(latestCompletedSleep!.endedAt!)}
+                        </strong>
+                        {wakeStatus === "now" && ` · ${t("napWindowNow")}`}
+                        {wakeStatus === "past" && ` · ${t("napWindowPast")}`}
+                      </>
+                    )}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
           <span className="today-section-label">{t("todayAtAGlance")}</span>
           <div className="today-bento-primary">
             <button
@@ -480,23 +604,34 @@ export function TodayGlanceSummary({
           <span>{t("handoverHelp")}</span>
         </summary>
         {handoverEntries.length > 0 ? (
-          <ul>
-            {handoverEntries.map((entry) => (
-              <li key={entry.id}>
-                <span>
-                  <strong>{labels[entry.type] ?? entry.type}</strong>
-                  {entry.childId && childrenList.length > 1
-                    ? ` · ${childrenList.find((child) => child.id === entry.childId)?.name ?? ""}`
-                    : ""}
-                  {`: ${detailSummary(entry) || t("recordDetails")}`}
-                </span>
-                <small>
-                  {formatTime(entry.startedAt)}
-                  {` · ${t("loggedBy")} ${entry.createdByDisplayName ?? ""}`}
-                </small>
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul>
+              {handoverEntries.map((entry) => (
+                <li key={entry.id}>
+                  <span>
+                    <strong>{labels[entry.type] ?? entry.type}</strong>
+                    {entry.childId && childrenList.length > 1
+                      ? ` · ${childrenList.find((child) => child.id === entry.childId)?.name ?? ""}`
+                      : ""}
+                    {`: ${detailSummary(entry) || t("recordDetails")}`}
+                  </span>
+                  <small>
+                    {formatTime(entry.startedAt)}
+                    {` · ${t("loggedBy")} ${entry.createdByDisplayName ?? ""}`}
+                  </small>
+                </li>
+              ))}
+            </ul>
+            <div className="handover-share-row">
+              <button
+                className="portal-inline-button"
+                onClick={() => void shareHandoverSummary()}
+                type="button"
+              >
+                {handoverCopied ? t("handoverCopied") : t("shareHandover")}
+              </button>
+            </div>
+          </>
         ) : (
           <p className="portal-muted">{t("noEntries")}</p>
         )}

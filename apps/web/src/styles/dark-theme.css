@@ -1055,3 +1055,110 @@
 :root[data-theme="dark"] .journal-toast {
   box-shadow: 0 14px 36px rgb(3 7 18 / 45%);
 }
+
+/* Dark theme overrides for Right Now strip, Routine Rhythm, and Milestones */
+:root[data-theme="dark"] .today-right-now-pill {
+  background: var(--surface-card);
+  border-color: var(--border-subtle);
+  color: var(--color-cocoa-900);
+}
+
+:root[data-theme="dark"] .today-right-now-pill.is-sleeping {
+  background: rgb(124 110 230 / 20%);
+  border-color: rgb(156 144 245 / 45%);
+}
+
+:root[data-theme="dark"] .today-right-now-pill.is-attention {
+  background: rgb(236 198 132 / 16%);
+  border-color: rgb(236 198 132 / 42%);
+}
+
+:root[data-theme="dark"] .today-right-now-pill.is-overdue {
+  background: rgb(230 168 155 / 18%);
+  border-color: rgb(230 168 155 / 45%);
+}
+
+:root[data-theme="dark"] .routine-rhythm-card,
+:root[data-theme="dark"] .milestones-checkpoints,
+:root[data-theme="dark"] .milestones-domain-group {
+  background: var(--surface-card);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .milestones-domain-pill {
+  background: var(--surface-soft);
+  border-color: var(--border-subtle);
+  color: var(--color-cocoa-900);
+}
+
+:root[data-theme="dark"] .routine-rhythm-track {
+  background: rgb(255 255 255 / 7%);
+}
+
+:root[data-theme="dark"] .milestone-item {
+  background: var(--surface-soft);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .milestone-item.is-done {
+  background: rgb(90 168 140 / 16%);
+  border-color: rgb(90 168 140 / 48%);
+}
+
+:root[data-theme="dark"] .milestone-item.is-done .milestone-text {
+  color: #a9e5cf;
+}
+
+:root[data-theme="dark"] .milestone-checkbox {
+  background: var(--surface-card);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .milestones-checkpoint-chip[aria-selected="true"] {
+  background: var(--color-cocoa-900);
+  color: var(--surface-card);
+}
+
+:root[data-theme="dark"] .milestones-progress-badge {
+  background: var(--surface-soft);
+  color: var(--color-cocoa-900);
+}
+
+:root[data-theme="dark"] .asip-stat-pill,
+:root[data-theme="dark"] .asip-baseline-field,
+:root[data-theme="dark"] .symptom-chip {
+  background: var(--surface-soft);
+  border-color: var(--border-subtle);
+  color: var(--color-cocoa-900);
+}
+
+:root[data-theme="dark"] .asip-baseline-field input {
+  background: var(--surface-card);
+  border-color: var(--border-subtle);
+  color: var(--color-cocoa-900);
+}
+
+:root[data-theme="dark"] .symptom-chip.is-active {
+  background: var(--color-cocoa-900);
+  color: var(--surface-card);
+}
+
+:root[data-theme="dark"] .weekly-trends-card {
+  background: var(--surface-card);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .weekly-trend-tile {
+  background: var(--surface-soft);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .weekly-trend-delta {
+  background: var(--surface-card);
+  color: var(--color-cocoa-900);
+}
+
+:root[data-theme="dark"] .food-status-pill {
+  border-color: var(--border-subtle);
+  color: var(--color-cocoa-700);
+}

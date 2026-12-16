@@ -883,3 +883,384 @@
   width: 92%;
   height: 20px;
 }
+
+/* Developmental Milestones Tab */
+.milestones-panel {
+  display: grid;
+  gap: 1.15rem;
+}
+
+.milestones-header {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.milestones-header-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.milestones-progress-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.3rem 0.75rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-cocoa-100, #efe7dc);
+  color: var(--color-cocoa-800);
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.milestones-progress-badge.is-amber {
+  background: var(--color-peach-100);
+  color: var(--color-cocoa-900);
+}
+
+.milestones-progress-badge.is-complete {
+  background: var(--color-mint-100);
+  color: #265947;
+}
+
+.milestones-checkpoints {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem;
+  border: 2px solid rgb(255 255 255 / 80%);
+  border-radius: 1.15rem;
+  background: rgb(255 255 255 / 68%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 90%),
+    0 6px 16px rgb(79 54 38 / 5%);
+}
+
+.milestones-checkpoint-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 38px;
+  padding: 0.35rem 0.9rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-cocoa-700);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.milestones-checkpoint-chip:hover {
+  background: var(--color-cocoa-100, #efe7dc);
+  color: var(--color-cocoa-900);
+}
+
+.milestones-checkpoint-chip.is-current:not([aria-selected="true"]) {
+  background: var(--color-peach-100);
+  color: var(--color-cocoa-900);
+}
+
+.milestones-checkpoint-chip[aria-selected="true"] {
+  background: var(--color-cocoa-900);
+  color: #fffdfa;
+  box-shadow: 0 4px 12px rgb(51 36 26 / 18%);
+}
+
+.milestones-chip-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 22%);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.milestones-checkpoint-chip:not([aria-selected="true"]) .milestones-chip-count {
+  background: rgb(90 168 140 / 16%);
+  color: #265947;
+}
+
+.milestones-domains {
+  display: grid;
+  gap: 1rem;
+}
+
+.milestones-domain-group {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.9rem;
+  border: 2px solid rgb(255 255 255 / 80%);
+  border-radius: 1.15rem;
+  background: rgb(255 255 255 / 55%);
+}
+
+.milestones-domain-group.is-cognitive {
+  background: color-mix(in srgb, var(--color-lilac-100) 42%, #fffdfa);
+}
+
+.milestones-domain-group.is-language {
+  background: color-mix(in srgb, var(--color-sky-100) 42%, #fffdfa);
+}
+
+.milestones-domain-group.is-movement {
+  background: color-mix(in srgb, var(--color-peach-100) 42%, #fffdfa);
+}
+
+.milestones-domain-group.is-social {
+  background: color-mix(in srgb, var(--color-mint-100) 42%, #fffdfa);
+}
+
+.milestones-domain-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.milestones-domain-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.75rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--color-cocoa-900);
+  background: rgb(255 255 255 / 78%);
+  border: 1px solid rgb(110 76 52 / 10%);
+}
+
+.milestones-domain-count {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--color-cocoa-700);
+}
+
+.milestones-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.milestone-item {
+  padding: 0.75rem 0.95rem;
+  border: 1.5px solid rgb(110 76 52 / 10%);
+  border-radius: 1rem;
+  background: rgb(255 255 255 / 88%);
+  display: grid;
+  gap: 0.65rem;
+  box-shadow: 0 3px 10px rgb(86 67 52 / 4%);
+  transition:
+    transform 140ms ease,
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.milestone-item:hover {
+  transform: translateY(-1px);
+  border-color: rgb(110 76 52 / 22%);
+  box-shadow: 0 6px 14px rgb(86 67 52 / 7%);
+}
+
+.milestone-item.is-done {
+  border-color: rgb(90 168 140 / 48%);
+  background: rgb(243 251 247 / 95%);
+}
+
+.health-card .milestone-check-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.8rem;
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--color-cocoa-900);
+  cursor: pointer;
+}
+
+.milestone-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  margin: 0;
+  border: 2px solid rgb(110 76 52 / 28%);
+  border-radius: 999px;
+  background: #fffdfa;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    transform 120ms ease;
+}
+
+.milestone-checkbox:checked {
+  border-color: #4f9a80;
+  background: #4f9a80;
+}
+
+.milestone-checkbox:checked::after {
+  content: "";
+  width: 6px;
+  height: 11px;
+  border: solid #fffdfa;
+  border-width: 0 2.5px 2.5px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+
+.milestone-checkbox:active {
+  transform: scale(0.92);
+}
+
+.milestone-text {
+  line-height: 1.4;
+}
+
+.milestone-item.is-done .milestone-text {
+  color: #265947;
+}
+
+.milestone-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  padding-left: 2.3rem;
+}
+
+.health-card .milestone-date-field {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--color-cocoa-700);
+}
+
+.health-card .milestone-date-field input[type="date"] {
+  min-height: 2.1rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.82rem;
+}
+
+.health-card .milestone-note-input {
+  flex: 1 1 12rem;
+  min-height: 2.1rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.82rem;
+}
+
+/* MPASI First Foods & Allergens Tab */
+.foods-add-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.foods-add-form input[type="text"] {
+  flex: 1 1 12rem;
+}
+
+.health-card .foods-allergen-toggle {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.food-catalog-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.food-catalog-info {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.food-catalog-info strong {
+  text-transform: capitalize;
+  color: var(--color-cocoa-900);
+}
+
+.food-catalog-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.food-allergen-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.6rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-peach-100);
+  color: #8c4b1e;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.food-status-pills {
+  display: inline-flex;
+  gap: 0.3rem;
+}
+
+.food-status-pill {
+  min-height: 34px;
+  padding: 0.25rem 0.65rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgb(110 76 52 / 14%);
+  background: transparent;
+  color: var(--color-cocoa-700);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.food-status-pill.is-none[aria-pressed="true"] {
+  background: var(--color-mint-100);
+  border-color: rgb(90 168 140 / 50%);
+  color: #265947;
+}
+
+.food-status-pill.is-suspected[aria-pressed="true"] {
+  background: #fff4df;
+  border-color: #ecc684;
+  color: #7d5211;
+}
+
+.food-status-pill.is-confirmed_avoid[aria-pressed="true"] {
+  background: #fdece8;
+  border-color: #e6a89b;
+  color: #8f2d1e;
+}

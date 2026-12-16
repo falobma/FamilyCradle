@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isParentRole } from "./familyApi";
@@ -101,9 +102,61 @@ export function AccountSection({
   onDeleteAccount: (password: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const [exporting, setExporting] = useState<"json" | "csv" | null>(null);
+
+  async function downloadExport(format: "json" | "csv") {
+    setExporting(format);
+    try {
+      const response = await fetch(
+        `/api/families/${familyDetails.id}/export?format=${format}`,
+        { credentials: "same-origin" },
+      );
+      if (!response.ok) return;
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      const stamp = new Date().toISOString().slice(0, 10);
+      anchor.href = url;
+      anchor.download =
+        format === "csv"
+          ? `familycradle-logs-${stamp}.csv`
+          : `familycradle-backup-${stamp}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExporting(null);
+    }
+  }
 
   return (
     <>
+      <div className="settings-card settings-export-card">
+        <section className="portal-section">
+          <h3>{t("exportDataTitle")}</h3>
+          <p className="portal-muted">{t("exportDataHint")}</p>
+          <div className="portal-actions">
+            <button
+              className="portal-secondary"
+              disabled={busy || exporting !== null}
+              onClick={() => void downloadExport("json")}
+              type="button"
+            >
+              {exporting === "json" ? t("exportingData") : t("exportJson")}
+            </button>
+            <button
+              className="portal-secondary"
+              disabled={busy || exporting !== null}
+              onClick={() => void downloadExport("csv")}
+              type="button"
+            >
+              {exporting === "csv" ? t("exportingData") : t("exportCsv")}
+            </button>
+          </div>
+        </section>
+      </div>
+
       <div className="settings-card settings-account-card">
         <div className="portal-actions">
           {familiesCount > 1 && (

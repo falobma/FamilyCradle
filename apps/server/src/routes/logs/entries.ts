@@ -9,10 +9,12 @@ import {
   desc,
   eq,
   gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
   lt,
+  lte,
   sql,
 } from "drizzle-orm";
 import type { Router } from "express";
@@ -131,12 +133,46 @@ export function registerEntryRoutes(router: Router, db: Db) {
         ? await membership(db, fid, userId)
         : null;
       if (!member) return void err(res, 404, "NOT_FOUND", "Family not found.");
-      const rows = await db
+      const rawLimit =
+        typeof req.query.limit === "string" ? Number(req.query.limit) : 300;
+      const limit = Number.isInteger(rawLimit)
+        ? Math.min(500, Math.max(1, rawLimit))
+        : 300;
+      const before =
+        typeof req.query.before === "string" &&
+        !Number.isNaN(Date.parse(req.query.before))
+          ? req.query.before
+          : null;
+      const from =
+        typeof req.query.from === "string" &&
+        !Number.isNaN(Date.parse(req.query.from))
+          ? req.query.from
+          : null;
+      const to =
+        typeof req.query.to === "string" &&
+        !Number.isNaN(Date.parse(req.query.to))
+          ? req.query.to
+          : null;
+
+      const conditions = [
+        eq(logEntry.familyId, fid),
+        isNull(logEntry.deletedAt),
+      ];
+      if (before) conditions.push(lt(logEntry.startedAt, before));
+      if (from) conditions.push(gte(logEntry.startedAt, from));
+      if (to) conditions.push(lte(logEntry.startedAt, to));
+
+      const fetched = await db
         .select()
         .from(logEntry)
-        .where(and(eq(logEntry.familyId, fid), isNull(logEntry.deletedAt)))
+        .where(and(...conditions))
         .orderBy(desc(logEntry.startedAt))
-        .limit(300);
+        .limit(limit + 1);
+      const hasMore = fetched.length > limit;
+      const rows = hasMore ? fetched.slice(0, limit) : fetched;
+      const nextBefore = hasMore
+        ? (rows[rows.length - 1]?.startedAt ?? null)
+        : null;
       const authors = rows.length
         ? await db
             .select({
@@ -165,6 +201,8 @@ export function registerEntryRoutes(router: Router, db: Db) {
             authorNames.get(row.updatedBy) ?? "Former member",
           details: JSON.parse(row.details),
         })),
+        hasMore,
+        nextBefore,
       });
     }),
   );

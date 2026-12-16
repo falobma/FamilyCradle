@@ -1,7 +1,27 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { apiRequest } from "./familyApi";
+
+const INVITE_CODE_PATTERN = /^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/;
+export const PENDING_INVITE_STORAGE_KEY = "familycradle.pendingInviteCode";
+
+function readInitialInviteCode(): string {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get("code")?.trim().toUpperCase() ?? "";
+    if (INVITE_CODE_PATTERN.test(fromUrl)) {
+      sessionStorage.setItem(PENDING_INVITE_STORAGE_KEY, fromUrl);
+      return fromUrl;
+    }
+    const stored =
+      sessionStorage.getItem(PENDING_INVITE_STORAGE_KEY)?.trim().toUpperCase() ??
+      "";
+    return INVITE_CODE_PATTERN.test(stored) ? stored : "";
+  } catch {
+    return "";
+  }
+}
 
 export function JoinFamilyPanel({
   onJoined,
@@ -14,9 +34,32 @@ export function JoinFamilyPanel({
     targetRole: "parent" | "caregiver";
   } | null>(null);
   const [role, setRole] = useState<"mom" | "dad">("mom");
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(() => readInitialInviteCode());
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(() => INVITE_CODE_PATTERN.test(code));
+
+  useEffect(() => {
+    if (!code || !INVITE_CODE_PATTERN.test(code)) return;
+    let active = true;
+    void apiRequest<{
+      familyName: string;
+      targetRole: "parent" | "caregiver";
+    }>("/api/invites/preview", "POST", { code })
+      .then((result) => {
+        if (active) setPreview(result);
+      })
+      .catch(() => {
+        // Keep manual preview button available if code expired or invalid.
+      })
+      .finally(() => {
+        if (active) setBusy(false);
+      });
+    return () => {
+      active = false;
+    };
+    // Auto-preview once when mounted with a pre-filled invite link code.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function handleSubmit(
     event: FormEvent<HTMLFormElement>,
@@ -117,7 +160,14 @@ export function JoinFamilyPanel({
                   ...(preview.targetRole === "parent" ? { role } : {}),
                 },
               )
-                .then((result) => onJoined(result.familyId))
+                .then((result) => {
+                  try {
+                    sessionStorage.removeItem(PENDING_INVITE_STORAGE_KEY);
+                  } catch {
+                    // Ignore storage restrictions.
+                  }
+                  return onJoined(result.familyId);
+                })
                 .catch((requestError: unknown) =>
                   setError(
                     requestError instanceof Error

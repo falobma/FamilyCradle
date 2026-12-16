@@ -8,6 +8,7 @@ import {
 } from "@familycradle/shared";
 import type { QuickLogAction } from "@familycradle/shared";
 import { ActiveTimersBar } from "./ActiveTimersBar";
+import { AsipStashCard } from "./AsipStashCard";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import type { ConfirmDialogState } from "../../components/ConfirmDialog";
 import { ActivityPickerDialog } from "./ActivityPickerDialog";
@@ -19,6 +20,7 @@ import { ScheduleChecklist } from "./ScheduleChecklist";
 import { TimelineHistory } from "./TimelineHistory";
 import { TodayGlanceSummary } from "./TodayGlanceSummary";
 import { TodayQuickLogPanel } from "./TodayQuickLogPanel";
+import { computeMedianFeedIntervalMs } from "./WeeklyTrendsStrip";
 import type {
   CareScheduleCheckItem,
   CareScheduleItem,
@@ -116,6 +118,12 @@ export function Journal({
     setActiveTab(initialTab);
   }
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [olderEntries, setOlderEntries] = useState<Entry[]>([]);
+  const [hasMoreEntries, setHasMoreEntries] = useState(false);
+  const [nextBeforeCursor, setNextBeforeCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const hasLoadedOlderRef = useRef(false);
+  const hasActiveTimersRef = useRef(false);
   const [deletedEntries, setDeletedEntries] = useState<Entry[]>([]);
   const [schedules, setSchedules] = useState<CareScheduleItem[]>([]);
   const [scheduleChecks, setScheduleChecks] = useState<CareScheduleCheckItem[]>(
@@ -325,12 +333,11 @@ export function Journal({
     );
     if (expired.stopped > 0) setMessage(tRef.current("timersAutoStopped"));
     const [response, deleted, schedulesRes, pending] = await Promise.all([
-      api<{ items: Entry[] }>(
-        `/api/families/${familyId}/logs`,
-        "GET",
-        undefined,
-        observeServerDate,
-      ),
+      api<{
+        items: Entry[];
+        hasMore?: boolean;
+        nextBefore?: string | null;
+      }>(`/api/families/${familyId}/logs`, "GET", undefined, observeServerDate),
       api<{ items: Entry[] }>(
         `/api/families/${familyId}/logs/deleted`,
         "GET",
@@ -355,6 +362,10 @@ export function Journal({
       ? schedulesRes.checks
       : [];
     setEntries(response.items);
+    if (!hasLoadedOlderRef.current) {
+      setHasMoreEntries(Boolean(response.hasMore));
+      setNextBeforeCursor(response.nextBefore ?? null);
+    }
     setDeletedEntries(deleted.items);
     setSchedules(nextSchedules);
     setScheduleChecks(nextChecks);
@@ -374,6 +385,8 @@ export function Journal({
     syncInFlightRef.current = true;
     let hasMore = true;
     let changed = false;
+    const wasInitial = syncRevision.current === 0;
+    const deltaItems: Array<{ table: string; id: string; rev: number; row: unknown }> = [];
     try {
       const queued = await listPendingMutations(familyId);
       if (queued.length > 0) {
@@ -397,7 +410,17 @@ export function Journal({
           observeServerDate,
         );
         syncRevision.current = Math.max(previousRevision, response.rev);
-        changed ||= response.items.length > 0;
+        if (response.items.length > 0) {
+          changed = true;
+          deltaItems.push(
+            ...(response.items as Array<{
+              table: string;
+              id: string;
+              rev: number;
+              row: unknown;
+            }>),
+          );
+        }
         if (response.hasMore && response.rev <= previousRevision) {
           throw new Error("Family sync pagination did not advance.");
         }
@@ -406,7 +429,99 @@ export function Journal({
       setSyncOffline(false);
     } finally {
       syncInFlightRef.current = false;
-      if (changed) await refresh();
+      if (changed) {
+        const canMergeDelta =
+          !wasInitial &&
+          deltaItems.length > 0 &&
+          deltaItems.every(
+            (item) =>
+              item.table === "log_entry" ||
+              item.table === "care_schedule" ||
+              item.table === "care_schedule_check",
+          );
+        if (canMergeDelta) {
+          const logDeltas = deltaItems.filter((i) => i.table === "log_entry");
+          const scheduleDeltas = deltaItems.filter(
+            (i) => i.table === "care_schedule",
+          );
+          const checkDeltas = deltaItems.filter(
+            (i) => i.table === "care_schedule_check",
+          );
+          if (logDeltas.length > 0) {
+            setEntries((current) => {
+              const map = new Map(current.map((e) => [e.id, e]));
+              for (const item of logDeltas) {
+                const raw = item.row as Record<string, unknown> | null;
+                if (!raw || typeof raw.id !== "string") continue;
+                if (raw.deletedAt) {
+                  map.delete(raw.id);
+                  continue;
+                }
+                const existing = map.get(raw.id);
+                let parsedDetails: Record<string, unknown> = {};
+                if (typeof raw.details === "string") {
+                  try {
+                    parsedDetails = JSON.parse(raw.details) as Record<
+                      string,
+                      unknown
+                    >;
+                  } catch {
+                    parsedDetails = existing?.details ?? {};
+                  }
+                } else if (raw.details && typeof raw.details === "object") {
+                  parsedDetails = raw.details as Record<string, unknown>;
+                }
+                const createdByDisplayName =
+                  existing?.createdByDisplayName ??
+                  (typeof raw.createdByDisplayName === "string"
+                    ? raw.createdByDisplayName
+                    : undefined);
+                const updatedByDisplayName =
+                  existing?.updatedByDisplayName ??
+                  (typeof raw.updatedByDisplayName === "string"
+                    ? raw.updatedByDisplayName
+                    : undefined);
+                map.set(raw.id, {
+                  ...(existing ?? {}),
+                  ...(raw as unknown as Entry),
+                  details: parsedDetails,
+                  ...(createdByDisplayName ? { createdByDisplayName } : {}),
+                  ...(updatedByDisplayName ? { updatedByDisplayName } : {}),
+                });
+              }
+              return [...map.values()].sort((a, b) =>
+                b.startedAt.localeCompare(a.startedAt),
+              );
+            });
+          }
+          if (scheduleDeltas.length > 0) {
+            setSchedules((current) => {
+              const map = new Map(current.map((s) => [s.id, s]));
+              for (const item of scheduleDeltas) {
+                const raw = item.row as (CareScheduleItem & { deletedAt?: string | null }) | null;
+                if (!raw?.id) continue;
+                if (raw.deletedAt) map.delete(raw.id);
+                else map.set(raw.id, raw);
+              }
+              return [...map.values()];
+            });
+          }
+          if (checkDeltas.length > 0) {
+            setScheduleChecks((current) => {
+              const map = new Map(current.map((c) => [c.id, c]));
+              for (const item of checkDeltas) {
+                const raw = item.row as CareScheduleCheckItem | null;
+                if (!raw?.id) continue;
+                map.set(raw.id, raw);
+              }
+              return [...map.values()];
+            });
+          }
+          void saveFamilySnapshot(familyId, { rev: syncRevision.current });
+        } else {
+          await refresh();
+        }
+      }
     }
   }, [familyId, observeServerDate, refresh, refreshPending]);
   useEffect(() => {
@@ -428,13 +543,21 @@ export function Journal({
       if (!document.hidden) void sync().catch(handleSyncError);
     };
     const initial = window.setTimeout(poll, 0);
-    const timer = window.setInterval(poll, 5000);
+    let pollTimeout: number | null = null;
+    const scheduleNextPoll = () => {
+      const intervalMs = hasActiveTimersRef.current ? 5000 : 15000;
+      pollTimeout = window.setTimeout(() => {
+        poll();
+        scheduleNextPoll();
+      }, intervalMs);
+    };
+    scheduleNextPoll();
     window.addEventListener("focus", poll);
     window.addEventListener("online", poll);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.clearTimeout(initial);
-      window.clearInterval(timer);
+      if (pollTimeout !== null) window.clearTimeout(pollTimeout);
       window.removeEventListener("focus", poll);
       window.removeEventListener("online", poll);
       document.removeEventListener("visibilitychange", onVisibility);
@@ -486,12 +609,33 @@ export function Journal({
   }
   async function stop(entry: Entry) {
     setBusy(true);
+    const endedAt = new Date(Date.now() + serverOffsetMs).toISOString();
     try {
-      await api(`/api/logs/${entry.id}/timer/stop`, "POST", {});
+      await api(`/api/logs/${entry.id}/timer/stop`, "POST", { endedAt });
       await refresh();
       setMessage("");
     } catch (error) {
-      await reportTimerError(error);
+      if (isRetryableApiError(error)) {
+        await enqueueMutation({
+          id: uuidV7(),
+          familyId,
+          url: `/api/logs/${entry.id}/timer/stop`,
+          method: "POST",
+          body: { endedAt },
+        });
+        setEntries((current) =>
+          current.map((item) =>
+            item.id === entry.id
+              ? { ...item, status: "completed", endedAt }
+              : item,
+          ),
+        );
+        await refreshPending();
+        setSyncOffline(true);
+        setMessage(t("savedOfflineQueued"));
+      } else {
+        await reportTimerError(error);
+      }
     } finally {
       setBusy(false);
     }
@@ -501,12 +645,38 @@ export function Journal({
     action: "pause" | "resume" | "switch",
   ) {
     setBusy(true);
+    const at = new Date(Date.now() + serverOffsetMs).toISOString();
     try {
-      await api(`/api/logs/${entry.id}/timer/action`, "POST", { action });
+      await api(`/api/logs/${entry.id}/timer/action`, "POST", { action, at });
       await refresh();
       setMessage("");
     } catch (error) {
-      await reportTimerError(error);
+      if (isRetryableApiError(error)) {
+        await enqueueMutation({
+          id: uuidV7(),
+          familyId,
+          url: `/api/logs/${entry.id}/timer/action`,
+          method: "POST",
+          body: { action, at },
+        });
+        setEntries((current) =>
+          current.map((item) => {
+            if (item.id !== entry.id) return item;
+            const nextStatus = action === "pause" ? "paused" : "running";
+            const nextDetails = { ...item.details };
+            if (action === "switch" && item.type === "breastfeed") {
+              nextDetails.lastSide =
+                item.details.lastSide === "left" ? "right" : "left";
+            }
+            return { ...item, status: nextStatus, details: nextDetails };
+          }),
+        );
+        await refreshPending();
+        setSyncOffline(true);
+        setMessage(t("savedOfflineQueued"));
+      } else {
+        await reportTimerError(error);
+      }
     } finally {
       setBusy(false);
     }
@@ -761,8 +931,103 @@ export function Journal({
     });
   }
 
+  async function loadOlderEntries() {
+    if (!nextBeforeCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const response = await api<{
+        items: Entry[];
+        hasMore?: boolean;
+        nextBefore?: string | null;
+      }>(
+        `/api/families/${familyId}/logs?before=${encodeURIComponent(nextBeforeCursor)}&limit=200`,
+        "GET",
+        undefined,
+        observeServerDate,
+      );
+      hasLoadedOlderRef.current = true;
+      setOlderEntries((current) => {
+        const seen = new Set(current.map((item) => item.id));
+        const additions = response.items.filter((item) => !seen.has(item.id));
+        return [...current, ...additions];
+      });
+      setHasMoreEntries(Boolean(response.hasMore));
+      setNextBeforeCursor(response.nextBefore ?? null);
+    } catch {
+      setMessage(t("requestError"));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!timelineDate) return;
+    let active = true;
+    const dayStart = new Date(`${timelineDate}T00:00:00`);
+    if (Number.isNaN(dayStart.valueOf())) return;
+    const from = new Date(dayStart.valueOf() - 24 * 3600_000).toISOString();
+    const to = new Date(dayStart.valueOf() + 48 * 3600_000).toISOString();
+    void api<{ items: Entry[] }>(
+      `/api/families/${familyId}/logs?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&limit=300`,
+      "GET",
+      undefined,
+      observeServerDate,
+    )
+      .then((response) => {
+        if (!active || !Array.isArray(response.items)) return;
+        setOlderEntries((current) => {
+          const seen = new Set(current.map((item) => item.id));
+          const additions = response.items.filter((item) => !seen.has(item.id));
+          return additions.length ? [...current, ...additions] : current;
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [familyId, observeServerDate, timelineDate]);
+
+  async function adjustQuickEntryMinus15m() {
+    if (!recentAction || recentAction.kind !== "quick" || recentAction.ids.length !== 1) return;
+    const targetId = recentAction.ids[0];
+    const target = entries.find((item) => item.id === targetId);
+    if (!target) return;
+    const shiftedStart = new Date(Date.parse(target.startedAt) - 15 * 60_000).toISOString();
+    setBusy(true);
+    try {
+      await api(`/api/logs/${target.id}`, "PATCH", {
+        version: target.version,
+        startedAt: shiftedStart,
+        ...(target.endedAt
+          ? {
+              endedAt: new Date(
+                Date.parse(target.endedAt) - 15 * 60_000,
+              ).toISOString(),
+            }
+          : {}),
+        note: target.note,
+        details: target.details,
+        ...(target.amountMl !== null ? { amountMl: target.amountMl } : {}),
+      });
+      setRecentAction(null);
+      setMessage(t("timeAdjusted"));
+      await refresh();
+    } catch {
+      setMessage(t("requestError"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const combinedEntries = (() => {
+    if (olderEntries.length === 0) return entries;
+    const seen = new Set(entries.map((entry) => entry.id));
+    const extras = olderEntries.filter((entry) => !seen.has(entry.id));
+    return extras.length ? [...entries, ...extras] : entries;
+  })();
+
   const displayedEntries = mergeOptimisticRecords(
-    entries,
+    combinedEntries,
     pendingMutations,
     "log",
   );
@@ -862,6 +1127,7 @@ export function Journal({
     (entry) => entry.status === "running" || entry.status === "paused",
   );
   useEffect(() => {
+    hasActiveTimersRef.current = runningTimers.length > 0;
     onRunningTimersChange?.(runningTimers, serverOffsetMs);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entries, serverOffsetMs, onRunningTimersChange]);
@@ -913,7 +1179,7 @@ export function Journal({
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
     .slice(0, 5);
   const normalizedSearch = timelineSearch.trim().toLocaleLowerCase();
-  const visibleEntries = entries
+  const visibleEntries = combinedEntries
     .filter((entry) => {
       if (!selectedTypes.includes(entry.type)) return false;
       if (
@@ -961,7 +1227,7 @@ export function Journal({
     return groups;
   }, []);
   const selectedEntry = selectedEntryId
-    ? (entries.find((entry) => entry.id === selectedEntryId) ?? null)
+    ? (combinedEntries.find((entry) => entry.id === selectedEntryId) ?? null)
     : null;
 
   useEffect(() => {
@@ -1133,6 +1399,23 @@ export function Journal({
         breastfeedSummary={breastfeedSummary}
         detailSummary={detailSummary}
         onSelectEntry={setSelectedEntryId}
+        medianFeedIntervalMs={computeMedianFeedIntervalMs(
+          combinedEntries.filter(
+            (entry) =>
+              selectedChildren.length === 0 ||
+              entry.childId === null ||
+              selectedChildren.includes(entry.childId),
+          ),
+          serverNow,
+        )}
+      />
+      <AsipStashCard
+        key={familyId}
+        visible={activeTab === "record" && children.length > 0}
+        familyId={familyId}
+        entries={combinedEntries}
+        serverNow={serverNow}
+        formatDateTime={formatDateTime}
       />
       {timezoneMismatch && (
         <p className="portal-muted" hidden={activeTab !== "record"}>
@@ -1179,14 +1462,27 @@ export function Journal({
           )}
           <span className="journal-toast-text">{message}</span>
           {recentAction && (
-            <button
-              className="journal-toast-undo"
-              type="button"
-              disabled={busy}
-              onClick={() => void undoDelete()}
-            >
-              {t("undo")}
-            </button>
+            <>
+              {recentAction.kind === "quick" &&
+                recentAction.ids.length === 1 && (
+                  <button
+                    className="journal-toast-undo"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void adjustQuickEntryMinus15m()}
+                  >
+                    {t("adjustMinus15m")}
+                  </button>
+                )}
+              <button
+                className="journal-toast-undo"
+                type="button"
+                disabled={busy}
+                onClick={() => void undoDelete()}
+              >
+                {t("undo")}
+              </button>
+            </>
           )}
           <button
             className="journal-toast-close"
@@ -1290,6 +1586,16 @@ export function Journal({
         onSelectEntry={setSelectedEntryId}
         onRestoreEntry={restoreEntry}
         onPermanentDeleteEntry={permanentDeleteEntry}
+        hasMoreEntries={hasMoreEntries}
+        loadingMore={loadingMore}
+        onLoadOlder={loadOlderEntries}
+        rhythmEntries={combinedEntries.filter(
+          (entry) =>
+            selectedChildren.length === 0 ||
+            entry.childId === null ||
+            selectedChildren.includes(entry.childId),
+        )}
+        serverNow={serverNow}
       />
       <EntryDetailDialog
         dialogRef={detailDialogRef}

@@ -228,7 +228,23 @@ export function formatEntryDetailSummary(
       typeof d.unit === "string"
         ? t(`medUnit_${d.unit}`, { defaultValue: d.unit })
         : "";
-    return `${String(d.name ?? "")} · ${String(d.dose ?? "")} ${unitLabel}`;
+    const tempPart =
+      typeof d.temperatureC === "number" ? `${d.temperatureC.toFixed(1)}°C` : "";
+    const symptomsPart =
+      Array.isArray(d.symptoms) && d.symptoms.length > 0
+        ? (d.symptoms as string[])
+            .map((symptom) =>
+              t(`symptom_${symptom}`, { defaultValue: symptom }),
+            )
+            .join(", ")
+        : "";
+    return [
+      `${String(d.name ?? "")} · ${String(d.dose ?? "")} ${unitLabel}`.trim(),
+      tempPart,
+      symptomsPart,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   }
   return "";
 }

@@ -40,6 +40,11 @@ export default defineConfig({
             short_name: "Tidur",
             url: "/today?quick=sleep",
           },
+          {
+            name: "Catat aktivitas",
+            short_name: "Catat",
+            url: "/today?quick=open",
+          },
         ],
       },
       workbox: {
@@ -49,6 +54,27 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/react") || id.includes("node_modules/scheduler")) {
+            return "vendor-react";
+          }
+          if (id.includes("node_modules/recharts") || id.includes("node_modules/d3-")) {
+            return "vendor-recharts";
+          }
+          if (id.includes("node_modules/motion")) {
+            return "vendor-motion";
+          }
+          if (id.includes("node_modules/i18next") || id.includes("node_modules/react-i18next")) {
+            return "vendor-i18n";
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     strictPort: true,

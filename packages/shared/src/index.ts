@@ -228,6 +228,21 @@ export const LogEntryDetailsSchemas = {
       .optional(),
     reason: z.string().trim().max(100).optional(),
     nextDoseInHours: z.number().int().min(1).max(48).optional(),
+    temperatureC: z.number().min(34).max(43).optional(),
+    symptoms: z
+      .array(
+        z.enum([
+          "fever",
+          "cough",
+          "runny_nose",
+          "vomiting",
+          "diarrhea",
+          "rash",
+          "fussy",
+        ]),
+      )
+      .max(7)
+      .optional(),
   }),
 };
 export const LogDetailsSchema = z.union([
