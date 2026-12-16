@@ -209,7 +209,6 @@ export const logEntry = sqliteTable(
         "mpasi",
         "pumping",
         "medicine",
-        "symptom",
       ],
     }).notNull(),
     status: text("status", { enum: ["completed", "running", "paused"] })
