@@ -5,10 +5,12 @@ import {
   growthChartData,
   growthChartDomain,
   growthSeries,
+  growthTimeTicks,
   growthYDomain,
   measurementAge,
   percentileFromZ,
   targetRanges,
+  weightForLengthDomain,
   withNormalBand,
   zScoreAtPoint,
 } from "./growth-trends";
@@ -18,30 +20,113 @@ import {
 } from "./indonesian-growth-reference";
 
 describe("growthSeries", () => {
-  it("starts at the first user measurement and extends 60 days after the latest", () => {
-    const domain = growthChartDomain([
-      {
-        id: "birth",
-        date: "2026-01-01",
-        time: Date.UTC(2026, 0, 1),
-        value: 49,
-      },
-      {
-        id: "first",
-        date: "2026-08-11",
-        time: Date.UTC(2026, 7, 11),
-        value: 68,
-      },
-      {
-        id: "latest",
-        date: "2026-10-11",
-        time: Date.UTC(2026, 9, 11),
-        value: 72,
-      },
-    ]);
+  it("excludes an older distant birth record while keeping balanced padding around user measurements", () => {
+    const domain = growthChartDomain(
+      [
+        {
+          id: "birth",
+          date: "2026-01-01",
+          time: Date.UTC(2026, 0, 1),
+          value: 49,
+        },
+        {
+          id: "first",
+          date: "2026-08-11",
+          time: Date.UTC(2026, 7, 11),
+          value: 68,
+        },
+        {
+          id: "latest",
+          date: "2026-10-11",
+          time: Date.UTC(2026, 9, 11),
+          value: 72,
+        },
+      ],
+      { birthDate: "2026-01-01" },
+    );
     expect(domain).not.toBeNull();
-    expect(domain!.minTime).toBe(Date.UTC(2026, 7, 11));
-    expect(domain!.maxTime).toBe(Date.UTC(2026, 9, 11) + 60 * 86_400_000);
+    // Birth (Jan 1) is > 120 days before first measurement (Aug 11), so it is omitted
+    expect(domain!.minTime).toBeGreaterThan(Date.UTC(2026, 6, 1));
+    expect(domain!.minTime).toBeLessThan(Date.UTC(2026, 7, 11));
+    expect(domain!.maxTime).toBeGreaterThan(Date.UTC(2026, 9, 11));
+    expect(domain!.maxTime).toBeLessThanOrEqual(
+      Date.UTC(2026, 9, 11) + 60 * 86_400_000,
+    );
+  });
+
+  it("includes the birth record when relevant and balances the domain for newborns", () => {
+    const birthTime = Date.UTC(2026, 11, 12);
+    const todayTime = Date.UTC(2026, 11, 17);
+    const domain = growthChartDomain(
+      [
+        { id: "birth", date: "2026-12-12", time: birthTime, value: 3.32 },
+        { id: "m1", date: "2026-12-17", time: todayTime, value: 3.126 },
+      ],
+      { birthDate: "2026-12-12" },
+    );
+    expect(domain).not.toBeNull();
+    // Birth point must be inside the visible domain with breathing room on the left
+    expect(domain!.minTime).toBeLessThan(birthTime);
+    expect(domain!.maxTime).toBeGreaterThan(todayTime);
+    // Data should not be crushed into the leftmost 10% (future padding stays compact)
+    const totalSpan = domain!.maxTime - domain!.minTime;
+    const todayPosition = (todayTime - domain!.minTime) / totalSpan;
+    expect(todayPosition).toBeGreaterThan(0.3);
+    expect(todayPosition).toBeLessThan(0.65);
+
+    const ticks = growthTimeTicks(domain!.minTime, domain!.maxTime, 4);
+    expect(ticks.length).toBe(4);
+    expect(ticks[0]).toBe(domain!.minTime);
+    expect(ticks.at(-1)).toBe(domain!.maxTime);
+  });
+
+  it("balances single-point charts and weight-for-length domains for new users", () => {
+    const singleDomain = growthChartDomain(
+      [
+        {
+          id: "m1",
+          date: "2026-12-17",
+          time: Date.UTC(2026, 11, 17),
+          value: 50,
+        },
+      ],
+      { birthDate: "2026-12-12" },
+    );
+    expect(singleDomain).not.toBeNull();
+    const pos =
+      (Date.UTC(2026, 11, 17) - singleDomain!.minTime) /
+      (singleDomain!.maxTime - singleDomain!.minTime);
+    expect(pos).toBeGreaterThan(0.25);
+    expect(pos).toBeLessThan(0.55);
+
+    const wfl = weightForLengthDomain(
+      [
+        {
+          id: "birth",
+          date: "2026-12-12",
+          time: Date.UTC(2026, 11, 12),
+          lengthCm: 49,
+          weightKg: 3.32,
+          ageDays: 0,
+        },
+        {
+          id: "m1",
+          date: "2026-12-17",
+          time: Date.UTC(2026, 11, 17),
+          lengthCm: 49.5,
+          weightKg: 3.126,
+          ageDays: 5,
+        },
+      ],
+      45,
+      110,
+    );
+    expect(wfl.points).toHaveLength(2);
+    expect(wfl.minLen).toBeLessThan(49);
+    expect(wfl.maxLen).toBeGreaterThan(49.5);
+    const wflPos = (49.5 - wfl.minLen) / (wfl.maxLen - wfl.minLen);
+    expect(wflPos).toBeGreaterThan(0.25);
+    expect(wflPos).toBeLessThan(0.65);
   });
 
   it("calculates chronological age at each date, including month ends and leap days", () => {

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { OptionSelector } from "../../components/OptionSelector";
 import { isParentRole } from "./familyApi";
 import type { FamilyDetails, FamilySummary } from "./familyApi";
 
@@ -218,9 +219,10 @@ export function AccountSection({
             {familyDetails.children.length > 1 && (
               <label className="csv-import-child-select">
                 {t("importCsvDefaultChild")}
-                <select
+                <OptionSelector
+                  title={t("importCsvDefaultChild")}
                   value={importChildId}
-                  onChange={(event) => setImportChildId(event.target.value)}
+                  onChange={(next) => setImportChildId(next)}
                   disabled={busy || importing}
                 >
                   {familyDetails.children.map((c) => (
@@ -228,7 +230,7 @@ export function AccountSection({
                       {c.name}
                     </option>
                   ))}
-                </select>
+                </OptionSelector>
               </label>
             )}
             <label className="portal-secondary csv-import-picker">

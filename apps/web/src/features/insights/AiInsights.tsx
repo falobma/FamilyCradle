@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { isFeedingEnabled, isModuleEnabled } from "@familycradle/shared";
+import type { TrackableModule } from "@familycradle/shared";
+import { OptionSelector } from "../../components/OptionSelector";
 import "./AiInsights.css";
 
 type Child = {
@@ -250,12 +253,14 @@ export function AiInsights({
   children,
   defaultChildId,
   consentEnabled,
+  enabledModules,
   onOpenSettings,
   hideChildSelector = false,
 }: {
   children: Child[];
   defaultChildId: string | null;
   consentEnabled: boolean;
+  enabledModules?: TrackableModule[] | undefined;
   onOpenSettings: () => void;
   hideChildSelector?: boolean;
 }) {
@@ -461,11 +466,10 @@ export function AiInsights({
         {!hideChildSelector && (
           <label className="insights-child">
             {t("healthChild")}
-            <select
+            <OptionSelector
+              title={t("healthChild")}
               value={childId}
-              onChange={(event) =>
-                setSelectedChildId(event.currentTarget.value)
-              }
+              onChange={(next) => setSelectedChildId(next)}
               disabled={children.length === 0}
             >
               {children.map((child) => (
@@ -473,7 +477,7 @@ export function AiInsights({
                   {child.name}
                 </option>
               ))}
-            </select>
+            </OptionSelector>
           </label>
         )}
       </header>
@@ -498,33 +502,43 @@ export function AiInsights({
                   <span>{t("aiLoggedDaysLabel")}</span>
                   <strong>{daysLabel}</strong>
                 </article>
-                <article className="ai-metric-card">
-                  <span>{t("aiBottleFeeds")}</span>
-                  <strong>
-                    {week.feeding.bottleSessions} · {week.feeding.bottleMl} ml
-                  </strong>
-                </article>
-                <article className="ai-metric-card">
-                  <span>{t("aiBreastfeeds")}</span>
-                  <strong>{week.feeding.breastfeedingSessions}</strong>
-                </article>
-                <article className="ai-metric-card">
-                  <span>{t("aiPumping")}</span>
-                  <strong>
-                    {week.feeding.pumpingSessions} · {week.feeding.pumpingMl} ml
-                  </strong>
-                </article>
-                <article className="ai-metric-card">
-                  <span>{t("aiSleepLogged")}</span>
-                  <strong>
-                    {week.sleep.sessions} ·{" "}
-                    {t("aiMinutes", { count: week.sleep.totalMinutes })}
-                  </strong>
-                </article>
-                <article className="ai-metric-card">
-                  <span>{t("aiMpasiMeals")}</span>
-                  <strong>{week.mpasiMeals}</strong>
-                </article>
+                {isModuleEnabled(enabledModules, "bottle") && (
+                  <article className="ai-metric-card">
+                    <span>{t("aiBottleFeeds")}</span>
+                    <strong>
+                      {week.feeding.bottleSessions} · {week.feeding.bottleMl} ml
+                    </strong>
+                  </article>
+                )}
+                {isModuleEnabled(enabledModules, "breastfeed") && (
+                  <article className="ai-metric-card">
+                    <span>{t("aiBreastfeeds")}</span>
+                    <strong>{week.feeding.breastfeedingSessions}</strong>
+                  </article>
+                )}
+                {isModuleEnabled(enabledModules, "pumping") && (
+                  <article className="ai-metric-card">
+                    <span>{t("aiPumping")}</span>
+                    <strong>
+                      {week.feeding.pumpingSessions} · {week.feeding.pumpingMl} ml
+                    </strong>
+                  </article>
+                )}
+                {isModuleEnabled(enabledModules, "sleep") && (
+                  <article className="ai-metric-card">
+                    <span>{t("aiSleepLogged")}</span>
+                    <strong>
+                      {week.sleep.sessions} ·{" "}
+                      {t("aiMinutes", { count: week.sleep.totalMinutes })}
+                    </strong>
+                  </article>
+                )}
+                {isModuleEnabled(enabledModules, "mpasi") && (
+                  <article className="ai-metric-card">
+                    <span>{t("aiMpasiMeals")}</span>
+                    <strong>{week.mpasiMeals}</strong>
+                  </article>
+                )}
                 <article className="ai-metric-card">
                   <span>{t("aiGrowthRecords")}</span>
                   <strong>{week.growth.measurementCount}</strong>
@@ -640,7 +654,23 @@ export function AiInsights({
               </div>
             )}
             <div className="ai-action-grid">
-              {insightKinds.map((kind) => (
+              {insightKinds
+                .filter((kind) => {
+                  if (kind === "milk_suggestion") {
+                    return (
+                      isFeedingEnabled(enabledModules) ||
+                      isModuleEnabled(enabledModules, "pumping")
+                    );
+                  }
+                  if (kind === "sleep_suggestion") {
+                    return isModuleEnabled(enabledModules, "sleep");
+                  }
+                  if (kind === "mpasi_suggestion") {
+                    return isModuleEnabled(enabledModules, "mpasi");
+                  }
+                  return true;
+                })
+                .map((kind) => (
                 <article className="ai-action-card" key={kind}>
                   <h3>{t(`aiKind_${kind}`)}</h3>
                   <p>{t(`aiDescription_${kind}`)}</p>

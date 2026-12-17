@@ -1,0 +1,1 @@
+ALTER TABLE `family` ADD `enabled_modules` text DEFAULT '["breastfeed","bottle","pumping","diaper","sleep","mpasi","illness"]' NOT NULL;

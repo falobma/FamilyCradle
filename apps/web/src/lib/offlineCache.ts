@@ -30,6 +30,7 @@ export type CachedFamilySnapshot = {
   deletedEntries?: unknown[];
   schedules?: unknown[];
   checks?: unknown[];
+  medicinePlans?: unknown[];
   rev: number;
   savedAt: number;
 };

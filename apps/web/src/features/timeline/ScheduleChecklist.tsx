@@ -1,9 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { computeCareSchedulePlan, dateInTimeZone } from "@familycradle/shared";
+import {
+  computeCareSchedulePlan,
+  dateInTimeZone,
+  isFeedingEnabled,
+  isModuleEnabled,
+} from "@familycradle/shared";
 import type {
   ScheduleCompletedEvent,
   ScheduleSlot,
+  TrackableModule,
 } from "@familycradle/shared";
 import type {
   CareScheduleCheckItem,
@@ -31,6 +37,7 @@ export function ScheduleChecklist({
   checks,
   quickBottleMl,
   pumpingSideMode,
+  enabledModules,
   busy,
   onChanged,
   onOfflineQueued,
@@ -47,6 +54,7 @@ export function ScheduleChecklist({
   checks: CareScheduleCheckItem[];
   quickBottleMl: number[];
   pumpingSideMode: "combined" | "separate";
+  enabledModules?: TrackableModule[] | undefined;
   busy: boolean;
   onChanged: () => Promise<void>;
   onOfflineQueued?: (() => Promise<void>) | undefined;
@@ -70,17 +78,18 @@ export function ScheduleChecklist({
   const todayInFamilyTz = familyDateInTz(familyTimezone, new Date(serverNow));
   const isViewingToday = selectedDate === todayInFamilyTz;
 
-  const feedingSchedule = selectedChild
-    ? schedules.find(
-        (item) =>
-          item.kind === "feeding" &&
-          item.childId === selectedChild.id &&
-          item.enabled,
-      )
+  const feedingSchedule =
+    selectedChild && isFeedingEnabled(enabledModules)
+      ? schedules.find(
+          (item) =>
+            item.kind === "feeding" &&
+            item.childId === selectedChild.id &&
+            item.enabled,
+        )
+      : undefined;
+  const pumpingSchedule = isModuleEnabled(enabledModules, "pumping")
+    ? schedules.find((item) => item.kind === "pumping" && item.enabled)
     : undefined;
-  const pumpingSchedule = schedules.find(
-    (item) => item.kind === "pumping" && item.enabled,
-  );
 
   const feedingPlan = useMemo(() => {
     if (!feedingSchedule || !selectedChild) return null;

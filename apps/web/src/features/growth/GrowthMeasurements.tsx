@@ -17,6 +17,7 @@ import {
 } from "./growthHelpers";
 import type { Child, GrowthData } from "./growthHelpers";
 import { GrowthMeasurementForm } from "./GrowthMeasurementForm";
+import type { TrackableModule } from "@familycradle/shared";
 import {
   GrowthEditMeasurementForm,
   GrowthPhotoDialog,
@@ -32,12 +33,14 @@ export function GrowthMeasurements({
   onSaved,
   showTrends = false,
   historyOnly = false,
+  enabledModules,
 }: {
   child: Child;
   revision?: number;
   onSaved?: () => Promise<void>;
   showTrends?: boolean;
   historyOnly?: boolean;
+  enabledModules?: TrackableModule[] | undefined;
 }) {
   return (
     <ChildGrowthMeasurements
@@ -47,6 +50,7 @@ export function GrowthMeasurements({
       onSaved={onSaved}
       showTrends={showTrends}
       historyOnly={historyOnly}
+      enabledModules={enabledModules}
     />
   );
 }
@@ -57,12 +61,14 @@ function ChildGrowthMeasurements({
   onSaved,
   showTrends,
   historyOnly,
+  enabledModules,
 }: {
   child: Child;
   revision: number;
   onSaved: (() => Promise<void>) | undefined;
   showTrends: boolean;
   historyOnly: boolean;
+  enabledModules?: TrackableModule[] | undefined;
 }) {
   const { t, i18n } = useTranslation();
   const tRef = useRef(t);
@@ -548,6 +554,7 @@ function ChildGrowthMeasurements({
           reportRangeDays={reportRangeDays}
           reportFrom={reportFrom}
           reportTo={reportTo}
+          enabledModules={enabledModules}
           onApplyPreset={applyReportPreset}
           onFromChange={(value) => {
             setReportFrom(value);

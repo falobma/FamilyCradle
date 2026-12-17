@@ -97,12 +97,14 @@ function routeToHealthSection(
   pathname: string,
 ):
   | "overview"
+  | "illness"
   | "vaccines"
   | "growth"
   | "milestones"
   | "foods"
   | "report"
   | undefined {
+  if (pathname === "/health/illness") return "illness";
   if (pathname === "/health/vaccines") return "vaccines";
   if (pathname === "/health/growth") return "growth";
   if (pathname === "/health/milestones") return "milestones";
@@ -125,7 +127,9 @@ function App() {
   const { i18n, t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
-  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [updateAvailable, setUpdateAvailable] = useState(() =>
+    Boolean(window.__familyCradleUpdateAvailable),
+  );
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [installDismissed, setInstallDismissed] = useState(
@@ -581,6 +585,10 @@ function App() {
         onClose={() => setDrawerOpen(false)}
         signedIn={signedIn}
         activeChild={activeChild}
+        familyId={familyContext?.familyId ?? null}
+        familyTimezone={familyContext?.timezone}
+        role={familyContext?.role ?? null}
+        enabledModules={familyContext?.enabledModules}
         theme={theme}
         onChangeTheme={changeTheme}
         dimScreen={dimScreen}

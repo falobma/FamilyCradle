@@ -10,6 +10,7 @@ import { pinoHttp } from "pino-http";
 
 export interface AppDependencies {
   appOrigin: string;
+  extraAllowedOrigins?: string[];
   checkDatabase: () => Promise<void>;
   apiAuthMiddleware?: RequestHandler;
   apiRateLimitMiddleware?: RequestHandler;
@@ -24,6 +25,7 @@ export interface AppDependencies {
 
 export function createApp({
   appOrigin,
+  extraAllowedOrigins = [],
   checkDatabase,
   apiAuthMiddleware,
   apiRateLimitMiddleware,
@@ -36,7 +38,10 @@ export function createApp({
   trustedProxies = [],
 }: AppDependencies) {
   const app = express();
-  const allowedAppOrigin = new URL(appOrigin).origin;
+  const allowedAppOrigins = new Set([
+    new URL(appOrigin).origin,
+    ...extraAllowedOrigins.map((origin) => new URL(origin).origin),
+  ]);
   if (trustedProxies.length > 0) {
     app.set("trust proxy", trustedProxies);
   }
@@ -107,9 +112,10 @@ export function createApp({
     app.use("/api", apiRateLimitMiddleware);
   }
   app.use("/api", (request, response, next) => {
+    const requestOrigin = request.get("origin");
     if (
       ["POST", "PUT", "PATCH", "DELETE"].includes(request.method) &&
-      request.get("origin") !== allowedAppOrigin
+      (!requestOrigin || !allowedAppOrigins.has(requestOrigin))
     ) {
       response.status(403).json({
         error: {

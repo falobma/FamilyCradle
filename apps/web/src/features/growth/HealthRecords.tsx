@@ -1,6 +1,13 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  DEFAULT_ENABLED_MODULES,
+  isFeedingEnabled,
+  isModuleEnabled,
+} from "@familycradle/shared";
+import type { TrackableModule } from "@familycradle/shared";
+import { OptionSelector } from "../../components/OptionSelector";
 import { getCachedHealth, healthApi as api } from "../../lib/healthApi";
 import {
   prefetchAiInsights,
@@ -16,6 +23,11 @@ import type { TimelineVaccineItem } from "./VaccineTimeline";
 const AiInsights = lazy(() =>
   import("../insights/AiInsights").then((module) => ({
     default: module.AiInsights,
+  })),
+);
+const IllnessMedicinePage = lazy(() =>
+  import("./IllnessMedicinePage").then((module) => ({
+    default: module.IllnessMedicinePage,
   })),
 );
 
@@ -99,25 +111,40 @@ type HealthData = {
 };
 
 type Props = {
+  familyId?: string;
   children: Child[];
   role: "mom" | "dad" | "caregiver";
+  enabledModules?: TrackableModule[];
+  onEnableModule?: (mod: TrackableModule) => Promise<void>;
   onChildUpdated: () => Promise<void>;
   defaultChildId?: string | null;
   consentEnabled?: boolean;
   onOpenSettings?: () => void;
+  onNavigateHealth?: (path: string) => void;
   initialTab?: HealthTab;
   openReportByDefault?: boolean;
 };
 
-const healthTabs = [
-  "overview",
-  "growth",
-  "vaccines",
-  "milestones",
-  "foods",
-  "insights",
-] as const;
-type HealthTab = (typeof healthTabs)[number];
+type HealthTab =
+  | "overview"
+  | "illness"
+  | "growth"
+  | "vaccines"
+  | "milestones"
+  | "foods"
+  | "insights";
+
+const HEALTH_TAB_META: Record<
+  Exclude<HealthTab, "overview">,
+  { icon: string; path: string; tone: string }
+> = {
+  illness: { icon: "🩺", path: "/health/illness", tone: "is-illness" },
+  growth: { icon: "📈", path: "/health/growth", tone: "is-growth" },
+  vaccines: { icon: "💉", path: "/health/vaccines", tone: "is-vaccines" },
+  milestones: { icon: "🌱", path: "/health/milestones", tone: "is-milestones" },
+  foods: { icon: "🥣", path: "/health/foods", tone: "is-foods" },
+  insights: { icon: "✨", path: "/insights", tone: "is-insights" },
+};
 
 function localDate() {
   const date = new Date();
@@ -149,12 +176,16 @@ function readCachedHealthData(childId: string): HealthData | null {
 }
 
 export function HealthRecords({
+  familyId = "",
   children,
   role,
+  enabledModules = [...DEFAULT_ENABLED_MODULES],
+  onEnableModule,
   onChildUpdated,
   defaultChildId,
   consentEnabled = false,
   onOpenSettings,
+  onNavigateHealth,
   initialTab,
 }: Props) {
   const { t, i18n } = useTranslation();
@@ -386,59 +417,99 @@ export function HealthRecords({
 
   if (children.length === 0) return null;
 
+  function openHealthTab(tab: HealthTab) {
+    setActiveTab(tab);
+    if (onNavigateHealth) {
+      if (tab === "overview") onNavigateHealth("/health");
+      else onNavigateHealth(HEALTH_TAB_META[tab].path);
+    }
+  }
+
+  const latestGrowthWeightG =
+    data?.growth.items[0]?.weightG ??
+    data?.summary.milkTarget.weightG ??
+    data?.growth.birthPoint.weightG ??
+    null;
+  const latestGrowthLengthMm =
+    data?.growth.items[0]?.lengthMm ?? data?.growth.birthPoint.lengthMm ?? null;
+  const growthMetricText =
+    latestGrowthWeightG !== null
+      ? `${(latestGrowthWeightG / 1000).toFixed(2)} kg${
+          latestGrowthLengthMm !== null
+            ? ` · ${(latestGrowthLengthMm / 10).toFixed(1)} cm`
+            : ""
+        }`
+      : t("growthCount", { count: data?.growth.items.length ?? 0 });
+
+  const isSubPage = activeTab !== "overview";
+  const activeMeta = isSubPage ? HEALTH_TAB_META[activeTab] : null;
+
   return (
-    <section className="health-records" aria-labelledby="health-title">
-      <div className="health-heading">
-        <div>
-          <p className="eyebrow">{t("healthEyebrow")}</p>
-          <h2 id="health-title">{t("healthTitle")}</h2>
-        </div>
-        <label>
-          {t("healthChild")}
-          <select
-            value={selectedChildId}
-            onChange={(event) => {
-              const nextId = event.currentTarget.value;
-              const cached = readCachedHealthData(nextId);
-              setData(cached);
-              setLoading(!cached);
-              setError("");
-              setSelectedChildId(nextId);
-            }}
+    <section
+      className={`health-records${isSubPage ? " is-subpage" : " is-hub"}`}
+      aria-labelledby="health-title"
+    >
+      {isSubPage && activeMeta ? (
+        <header className="health-subpage-bar">
+          <button
+            type="button"
+            className="health-back-btn"
+            onClick={() => openHealthTab("overview")}
           >
-            {children.map((child) => (
-              <option key={child.id} value={child.id}>
-                {child.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <div className="health-tabs" role="tablist" aria-label={t("healthTitle")}>
-        {healthTabs.map((tab) => {
-          const prefetchTab =
-            tab === "growth"
-              ? prefetchGrowthTrends
-              : tab === "insights"
-                ? prefetchAiInsights
-                : undefined;
-          return (
+            <span aria-hidden="true">←</span>
+            <span>{t("healthTitle")}</span>
+          </button>
+          <h2 id="health-title" className="health-subpage-title">
+            <span aria-hidden="true">{activeMeta.icon}</span>{" "}
+            {t(`healthTab_${activeTab}`)}
+          </h2>
+          {activeTab === "illness" && onNavigateHealth && (
             <button
-              key={tab}
-              aria-selected={activeTab === tab}
-              className="portal-secondary"
-              onClick={() => setActiveTab(tab)}
-              onPointerEnter={prefetchTab}
-              onTouchStart={prefetchTab}
-              onFocus={prefetchTab}
-              role="tab"
               type="button"
+              className="portal-inline-button health-subpage-action"
+              onClick={() => onNavigateHealth("/health/report")}
             >
-              {t(`healthTab_${tab}`)}
+              📄 {t("healthHubReportShort")}
             </button>
-          );
-        })}
-      </div>
+          )}
+        </header>
+      ) : (
+        <header className="health-hub-header">
+          <div>
+            <h2 id="health-title">{t("healthTitle")}</h2>
+            {selectedChild && (
+              <p className="health-hub-subtitle">
+                {selectedChild.name}
+                {latestGrowthWeightG !== null
+                  ? ` · ${(latestGrowthWeightG / 1000).toFixed(2)} kg`
+                  : ""}
+              </p>
+            )}
+          </div>
+          {children.length > 1 && !onNavigateHealth && (
+            <label className="health-compact-child">
+              <span className="sr-only">{t("healthChild")}</span>
+              <OptionSelector
+                value={selectedChildId}
+                title={t("healthChild")}
+                onChange={(nextId) => {
+                  const cached = readCachedHealthData(nextId);
+                  setData(cached);
+                  setLoading(!cached);
+                  setError("");
+                  setSelectedChildId(nextId);
+                }}
+              >
+                {children.map((child) => (
+                  <option key={child.id} value={child.id}>
+                    {child.name}
+                  </option>
+                ))}
+              </OptionSelector>
+            </label>
+          )}
+        </header>
+      )}
       {error && (
         <p className="portal-message portal-error" role="alert">
           {error}
@@ -462,6 +533,7 @@ export function HealthRecords({
             children={children}
             defaultChildId={selectedChildId}
             consentEnabled={consentEnabled}
+            enabledModules={enabledModules}
             onOpenSettings={onOpenSettings ?? (() => undefined)}
             hideChildSelector
           />
@@ -496,13 +568,117 @@ export function HealthRecords({
                     })}
                   </p>
                 )}
-              <p className="health-review-warning">
-                {t("medicalReviewNeeded")}
-              </p>
               {activeTab === "overview" && (
                 <>
-                  <div className="health-grid">
-                    <article className="health-card">
+                  <nav
+                    className="health-hub-grid"
+                    aria-label={t("healthTitle")}
+                  >
+                    {(
+                      [
+                        ...(isModuleEnabled(enabledModules, "illness")
+                          ? [
+                              {
+                                tab: "illness" as const,
+                                subtitle: t("healthHubIllnessSub"),
+                              },
+                            ]
+                          : []),
+                        {
+                          tab: "growth" as const,
+                          subtitle: growthMetricText,
+                          prefetch: prefetchGrowthTrends,
+                        },
+                        {
+                          tab: "vaccines" as const,
+                          subtitle: t("vaccineCounts", {
+                            done: data.vaccines.counts.done,
+                            total: data.vaccines.counts.total,
+                            late: data.vaccines.counts.late,
+                          }),
+                          highlight: data.vaccines.counts.late > 0,
+                        },
+                        {
+                          tab: "milestones" as const,
+                          subtitle: t("healthHubMilestonesSub"),
+                        },
+                        ...(isModuleEnabled(enabledModules, "mpasi")
+                          ? [
+                              {
+                                tab: "foods" as const,
+                                subtitle: t("healthHubFoodsSub"),
+                              },
+                            ]
+                          : []),
+                        {
+                          tab: "insights" as const,
+                          subtitle: t("healthHubInsightsSub"),
+                          prefetch: prefetchAiInsights,
+                        },
+                      ] as Array<{
+                        tab: Exclude<HealthTab, "overview">;
+                        subtitle: string;
+                        prefetch?: () => void;
+                        highlight?: boolean;
+                      }>
+                    ).map((item) => {
+                      const meta = HEALTH_TAB_META[item.tab];
+                      return (
+                        <button
+                          key={item.tab}
+                          type="button"
+                          className={`health-hub-tile ${meta.tone}${
+                            item.highlight ? " is-alert" : ""
+                          }`}
+                          onClick={() => openHealthTab(item.tab)}
+                          onPointerEnter={item.prefetch}
+                          onTouchStart={item.prefetch}
+                          onFocus={item.prefetch}
+                        >
+                          <span className="health-hub-tile-top">
+                            <span
+                              className="health-hub-tile-icon"
+                              aria-hidden="true"
+                            >
+                              {meta.icon}
+                            </span>
+                            <span className="health-hub-tile-title">
+                              {t(`healthTab_${item.tab}`)}
+                            </span>
+                            <span
+                              className="health-hub-tile-chevron"
+                              aria-hidden="true"
+                            >
+                              ›
+                            </span>
+                          </span>
+                          <span className="health-hub-tile-sub">
+                            {item.subtitle}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </nav>
+
+                  {onNavigateHealth && (
+                    <button
+                      type="button"
+                      className="health-hub-report-bar"
+                      onClick={() => onNavigateHealth("/health/report")}
+                    >
+                      <span>
+                        <strong>📋 {t("doctorSummary")}</strong>
+                        <small>{t("reportSubtitle")}</small>
+                      </span>
+                      <span aria-hidden="true">→</span>
+                    </button>
+                  )}
+
+                  {(isFeedingEnabled(enabledModules) ||
+                    isModuleEnabled(enabledModules, "sleep")) && (
+                    <div className="health-grid">
+                      {isFeedingEnabled(enabledModules) && (
+                        <article className="health-card">
                       <h3>{t("milkTargetTitle")}</h3>
                       {data.summary.milkTarget.targetMl === null ? (
                         <>
@@ -587,16 +763,15 @@ export function HealthRecords({
                         >
                           <label>
                             {t("targetMode")}
-                            <select
+                            <OptionSelector
                               defaultValue={selectedChild.milkTargetMode}
                               name="milkTargetMode"
-                              onChange={(event) =>
-                                setTargetValue(event.currentTarget.value)
-                              }
+                              title={t("targetMode")}
+                              onChange={(next) => setTargetValue(next)}
                             >
                               <option value="auto">{t("automatic")}</option>
                               <option value="manual">{t("manual")}</option>
-                            </select>
+                            </OptionSelector>
                           </label>
                           {(targetValue || selectedChild.milkTargetMode) ===
                             "manual" && (
@@ -619,8 +794,10 @@ export function HealthRecords({
                           </button>
                         </form>
                       )}
-                    </article>
-                    <article className="health-card">
+                        </article>
+                      )}
+                      {isModuleEnabled(enabledModules, "sleep") && (
+                        <article className="health-card">
                       <h3>{t("wakeWindowTitle")}</h3>
                       <p>
                         {t("wakeWindowRange", {
@@ -646,36 +823,69 @@ export function HealthRecords({
                           hours: data.summary.wakeWindow.typicalSleepHours,
                         })}
                       </small>
-                    </article>
-                    <article className="health-card">
-                      <h3>{t("growthTitle")}</h3>
-                      <p>
-                        {t("birthPoint")}: {data.growth.birthPoint.weightG} g
-                        {data.growth.birthPoint.lengthMm !== null &&
-                          ` · ${data.growth.birthPoint.lengthMm / 10} cm`}
-                      </p>
-                      <p>
-                        {t("growthCount", { count: data.growth.items.length })}
-                      </p>
-                    </article>
-                    <article className="health-card">
-                      <h3>{t("vaccineTitle")}</h3>
-                      <p>
-                        {t("vaccineCounts", {
-                          done: data.vaccines.counts.done,
-                          total: data.vaccines.counts.total,
-                          late: data.vaccines.counts.late,
-                        })}
-                      </p>
-                      <small>{data.vaccines.disclaimer}</small>
-                    </article>
-                  </div>
+                        </article>
+                      )}
+                    </div>
+                  )}
                 </>
+              )}
+              {activeTab === "illness" && selectedChild && (
+                isModuleEnabled(enabledModules, "illness") ? (
+                  <Suspense
+                    fallback={<p className="portal-loading">{t("loading")}</p>}
+                  >
+                    <IllnessMedicinePage
+                      key={selectedChild.id}
+                      familyId={familyId}
+                      child={selectedChild}
+                      childrenList={children}
+                      summary={data.summary}
+                      vaccines={data.vaccines.items}
+                      canManagePlans={canEditChild}
+                      enabledModules={enabledModules}
+                      onLogsMutated={() => loadHealth(selectedChild.id)}
+                    />
+                  </Suspense>
+                ) : (
+                  <div className="module-disabled-card">
+                    <h3>
+                      🩺{" "}
+                      {t("trackedModuleDisabledTitle", {
+                        module: t("trackedModule_illness"),
+                      })}
+                    </h3>
+                    <p className="portal-muted">
+                      {canEditChild
+                        ? t("trackedModuleDisabledParentBody")
+                        : t("trackedModuleDisabledCaregiverBody")}
+                    </p>
+                    <div className="module-disabled-actions">
+                      {canEditChild && onEnableModule && (
+                        <button
+                          type="button"
+                          className="portal-primary"
+                          disabled={busy}
+                          onClick={() => void onEnableModule("illness")}
+                        >
+                          {t("trackedTurnBackOn")}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="portal-secondary"
+                        onClick={() => openHealthTab("overview")}
+                      >
+                        ← {t("healthTitle")}
+                      </button>
+                    </div>
+                  </div>
+                )
               )}
               {activeTab === "growth" && selectedChild && (
                 <GrowthMeasurements
                   child={selectedChild}
                   showTrends
+                  enabledModules={enabledModules}
                   onSaved={() => loadHealth(selectedChild.id)}
                 />
               )}
@@ -717,11 +927,49 @@ export function HealthRecords({
                 />
               )}
               {activeTab === "foods" && selectedChild && (
-                <FoodsAllergensTab
-                  key={selectedChild.id}
-                  childId={selectedChild.id}
-                />
+                isModuleEnabled(enabledModules, "mpasi") ? (
+                  <FoodsAllergensTab
+                    key={selectedChild.id}
+                    childId={selectedChild.id}
+                  />
+                ) : (
+                  <div className="module-disabled-card">
+                    <h3>
+                      🥣{" "}
+                      {t("trackedModuleDisabledTitle", {
+                        module: t("trackedModule_mpasi"),
+                      })}
+                    </h3>
+                    <p className="portal-muted">
+                      {canEditChild
+                        ? t("trackedModuleDisabledParentBody")
+                        : t("trackedModuleDisabledCaregiverBody")}
+                    </p>
+                    <div className="module-disabled-actions">
+                      {canEditChild && onEnableModule && (
+                        <button
+                          type="button"
+                          className="portal-primary"
+                          disabled={busy}
+                          onClick={() => void onEnableModule("mpasi")}
+                        >
+                          {t("trackedTurnBackOn")}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="portal-secondary"
+                        onClick={() => openHealthTab("overview")}
+                      >
+                        ← {t("healthTitle")}
+                      </button>
+                    </div>
+                  </div>
+                )
               )}
+              <p className="health-footer-disclaimer">
+                ℹ️ {t("medicalReviewNeeded")}
+              </p>
             </>
           )}
         </>

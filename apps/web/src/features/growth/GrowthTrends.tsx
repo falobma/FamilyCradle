@@ -17,10 +17,12 @@ import {
   growthChartData,
   growthChartDomain,
   growthSeries,
+  growthTimeTicks,
   growthYDomain,
   measurementAge,
   percentileFromZ,
   targetRanges,
+  weightForLengthDomain,
   wflChartData,
   withNormalBand,
   zScoreAtPoint,
@@ -164,15 +166,13 @@ function TrendChart({
       dayUnit: t("growthAgeDay", { count: age.days }),
     });
   };
-  const recordedPoints = points.filter((point) => point.id !== "birth");
-  const domain = growthChartDomain(recordedPoints);
-  const effectiveDomain =
-    domain ??
-    (latest
-      ? { minTime: latest.time, maxTime: latest.time + 60 * 86_400_000 }
-      : null);
+  const effectiveDomain = growthChartDomain(points, {
+    birthDate,
+    referenceTimes: reference.map((row) => row.time),
+  });
   const minTime = effectiveDomain?.minTime ?? 0;
   const maxTime = effectiveDomain?.maxTime ?? 1;
+  const xTicks = growthTimeTicks(minTime, maxTime);
   const visibleReference = reference.filter(
     (row) => row.time >= minTime && row.time <= maxTime,
   );
@@ -325,6 +325,7 @@ function TrendChart({
                       ? [minTime - 86400000, maxTime + 86400000]
                       : [minTime, maxTime]
                   }
+                  ticks={xTicks}
                   tickFormatter={(value: number) => date.format(value)}
                   minTickGap={45}
                   fontSize={11}
@@ -810,28 +811,19 @@ function WeightForLengthChart({
         : "normal"
       : null;
 
-  const lengths = points.map((p) => p.lengthCm);
-  const minLen =
-    lengths.length > 0
-      ? Math.max(
-          reference[0]?.lengthCm ?? 45,
-          Math.floor(Math.min(...lengths)) - 5,
-        )
-      : (reference[0]?.lengthCm ?? 45);
-  const maxLen =
-    lengths.length > 0
-      ? Math.min(
-          reference.at(-1)?.lengthCm ?? 120,
-          Math.ceil(Math.max(...lengths)) + 10,
-        )
-      : (reference.at(-1)?.lengthCm ?? 110);
+  const wflDomain = weightForLengthDomain(
+    points,
+    reference[0]?.lengthCm ?? 45,
+    reference.at(-1)?.lengthCm ?? 120,
+  );
+  const { minLen, maxLen, points: visiblePoints } = wflDomain;
 
   const visibleRef = reference.filter(
     (row) => row.lengthCm >= minLen && row.lengthCm <= maxLen,
   );
-  const chartData = withNormalBand(wflChartData(points, visibleRef)).filter(
-    (row) => row.lengthCm >= minLen && row.lengthCm <= maxLen,
-  );
+  const chartData = withNormalBand(
+    wflChartData(visiblePoints, visibleRef),
+  ).filter((row) => row.lengthCm >= minLen && row.lengthCm <= maxLen);
   const yDomain = growthYDomain(chartData, "kg");
 
   return (
@@ -976,6 +968,21 @@ export default function GrowthTrends({
   const recentMeasurements = measurements.filter(
     (point) => point.measuredAt >= cutoffDate && point.measuredAt <= todayDate,
   );
+  const recentWithBirth =
+    recentMeasurements.length > 0 &&
+    birthDate >= cutoffDate &&
+    birthDate <= todayDate
+      ? [
+          {
+            measuredAt: birthDate,
+            createdAt: "",
+            weightG: birth.weightG,
+            lengthMm: birth.lengthMm,
+            headCircMm: birth.headCircMm ?? null,
+          },
+          ...recentMeasurements,
+        ]
+      : recentMeasurements;
   const locale = i18n.resolvedLanguage === "en" ? "en-US" : "id-ID";
   const dateLabel = (value: string) =>
     new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(
@@ -983,7 +990,7 @@ export default function GrowthTrends({
     );
   const metricChange = (key: "weightG" | "lengthMm" | "headCircMm") => {
     const byDate = new Map<string, number>();
-    [...recentMeasurements]
+    [...recentWithBirth]
       .filter((point) => point[key] !== null && point[key] !== undefined)
       .sort(
         (left, right) =>

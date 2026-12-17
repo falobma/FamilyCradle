@@ -1,4 +1,4 @@
-import type { QuickLogAction } from "@familycradle/shared";
+import type { QuickLogAction, TrackableModule } from "@familycradle/shared";
 
 export type User = { id: string; name: string; email: string };
 
@@ -37,6 +37,7 @@ export type FamilyDetails = FamilySummary & {
   pumpingSideMode: "combined" | "separate";
   quickBottleMl: number[];
   quickLogActions?: QuickLogAction[];
+  enabledModules?: TrackableModule[];
   defaultChildId: string | null;
   version: number;
   members: Array<{

@@ -1,10 +1,211 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { QUICK_LOG_ACTIONS } from "@familycradle/shared";
-import type { QuickLogAction } from "@familycradle/shared";
+import { OptionSelector } from "../../components/OptionSelector";
+import {
+  isModuleEnabled,
+  MODULE_PRESETS,
+  moduleForQuickAction,
+  parseEnabledModules,
+  QUICK_LOG_ACTIONS,
+  TRACKABLE_MODULES,
+} from "@familycradle/shared";
+import type {
+  ModulePresetId,
+  QuickLogAction,
+  TrackableModule,
+} from "@familycradle/shared";
 import { isParentRole } from "./familyApi";
 import type { FamilyDetails } from "./familyApi";
+
+const MODULE_META: Record<TrackableModule, { icon: string; tone: string }> = {
+  breastfeed: { icon: "🤱", tone: "is-breastfeed" },
+  bottle: { icon: "🍼", tone: "is-bottle" },
+  pumping: { icon: "🫙", tone: "is-pumping" },
+  diaper: { icon: "🧷", tone: "is-diaper" },
+  sleep: { icon: "🌙", tone: "is-sleep" },
+  mpasi: { icon: "🥣", tone: "is-mpasi" },
+  illness: { icon: "🩺", tone: "is-illness" },
+};
+
+const PRESET_META: Array<{ id: ModulePresetId; icon: string }> = [
+  { id: "all", icon: "✨" },
+  { id: "breastfeed_pumping", icon: "🤱" },
+  { id: "newborn", icon: "🍼" },
+  { id: "solids_health", icon: "🥣" },
+  { id: "health_only", icon: "🩺" },
+];
+
+export function TrackedModulesCard({
+  familyDetails,
+  busy,
+  onSaveModules,
+}: {
+  familyDetails: FamilyDetails;
+  busy: boolean;
+  onSaveModules: (modules: TrackableModule[]) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const canEdit = isParentRole(familyDetails.role);
+  const savedModules = parseEnabledModules(familyDetails.enabledModules);
+  const savedKey = savedModules.join(",");
+  const [draft, setDraft] = useState<TrackableModule[]>(savedModules);
+  const [trackedKey, setTrackedKey] = useState(savedKey);
+  if (trackedKey !== savedKey) {
+    setTrackedKey(savedKey);
+    setDraft(savedModules);
+  }
+
+  const isDirty = draft.join(",") !== savedKey;
+
+  function toggleModule(mod: TrackableModule) {
+    if (!canEdit) return;
+    setDraft((current) =>
+      current.includes(mod)
+        ? current.filter((item) => item !== mod)
+        : TRACKABLE_MODULES.filter(
+            (item) => item === mod || current.includes(item),
+          ),
+    );
+  }
+
+  function applyPreset(presetId: ModulePresetId) {
+    if (!canEdit) return;
+    setDraft([...MODULE_PRESETS[presetId]]);
+  }
+
+  return (
+    <section
+      className="settings-card tracked-modules-card"
+      id="settings-modules"
+      aria-labelledby="tracked-modules-heading"
+    >
+      <header className="tracked-modules-hero">
+        <div className="tracked-modules-hero-left">
+          <span className="tracked-modules-hero-badge" aria-hidden="true">
+            🎛️
+          </span>
+          <div>
+            <div className="tracked-modules-title-row">
+              <h3 id="tracked-modules-heading">{t("trackedModulesTitle")}</h3>
+              <span className="tracked-modules-count-pill">
+                {t("trackedModulesActiveCount", {
+                  active: draft.length,
+                  total: TRACKABLE_MODULES.length,
+                })}
+              </span>
+            </div>
+            <p className="portal-muted">{t("trackedModulesDesc")}</p>
+          </div>
+        </div>
+      </header>
+
+      {!canEdit && (
+        <p className="tracked-modules-readonly-note">
+          🔒 {t("trackedModulesParentOnly")}
+        </p>
+      )}
+
+      {canEdit && (
+        <div className="tracked-modules-presets-wrap">
+          <span className="tracked-modules-section-label">
+            {t("trackedModulesPresetsLabel")}
+          </span>
+          <div
+            className="tracked-modules-presets"
+            role="group"
+            aria-label={t("trackedModulesPresetsLabel")}
+          >
+            {PRESET_META.map(({ id: presetId, icon }) => {
+              const presetMods = MODULE_PRESETS[presetId];
+              const isSelected = presetMods.join(",") === draft.join(",");
+              return (
+                <button
+                  key={presetId}
+                  type="button"
+                  aria-pressed={isSelected}
+                  className={`tracked-preset-pill${isSelected ? " is-active" : ""}`}
+                  onClick={() => applyPreset(presetId)}
+                >
+                  <span aria-hidden="true">{icon}</span>
+                  <span>{t(`trackedPreset_${presetId}`)}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className="tracked-modules-grid">
+        {TRACKABLE_MODULES.map((mod) => {
+          const active = draft.includes(mod);
+          const meta = MODULE_META[mod];
+          return (
+            <label
+              key={mod}
+              className={`tracked-module-tile${active ? " is-active" : " is-off"}${
+                !canEdit ? " is-readonly" : ""
+              }`}
+            >
+              <span
+                className={`tracked-module-icon-badge ${meta.tone}`}
+                aria-hidden="true"
+              >
+                {meta.icon}
+              </span>
+              <span className="tracked-module-text">
+                <strong>{t(`trackedModule_${mod}`)}</strong>
+                <small>{t(`trackedModuleDesc_${mod}`)}</small>
+              </span>
+              <span className="tracked-module-switch">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={active}
+                  disabled={!canEdit || busy}
+                  onChange={() => toggleModule(mod)}
+                />
+                <span className="tracked-switch-track" aria-hidden="true">
+                  <span className="tracked-switch-thumb" />
+                </span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+
+      <footer className="tracked-modules-footer">
+        <p className="tracked-modules-safe-note">
+          <span aria-hidden="true">🔒</span>
+          <span>{t("trackedModulesDataSafeNote")}</span>
+        </p>
+
+        {canEdit && (
+          <div className="tracked-modules-actions">
+            {isDirty && (
+              <button
+                type="button"
+                className="portal-secondary"
+                disabled={busy}
+                onClick={() => setDraft(savedModules)}
+              >
+                {t("cancel")}
+              </button>
+            )}
+            <button
+              type="button"
+              className="portal-primary"
+              disabled={busy || !isDirty}
+              onClick={() => void onSaveModules(draft)}
+            >
+              {t("trackedSaveBtn", "Save trackers")}
+            </button>
+          </div>
+        )}
+      </footer>
+    </section>
+  );
+}
 
 function BottlePresetEditor({ initialValues }: { initialValues: number[] }) {
   const { t } = useTranslation();
@@ -129,45 +330,79 @@ export function FamilyQuickLogCard({
       </summary>
       <form
         className="portal-form settings-flat-form settings-collapsible-body"
-        key={`bottle-${familyDetails.id}-${familyDetails.version}-${familyDetails.quickBottleMl.join(",")}-${(familyDetails.quickLogActions ?? QUICK_LOG_ACTIONS).join(",")}`}
+        key={`bottle-${familyDetails.id}-${familyDetails.version}-${familyDetails.quickBottleMl.join(",")}-${(familyDetails.quickLogActions ?? QUICK_LOG_ACTIONS).join(",")}-${parseEnabledModules(familyDetails.enabledModules).join(",")}`}
         onSubmit={(event) =>
           void onSubmitForm(event, () =>
             onUpdateBottleShortcuts(new FormData(event.currentTarget)),
           )
         }
       >
-        <div className="quick-log-checkbox-grid">
-          {QUICK_LOG_ACTIONS.map((action) => {
-            const activeActions = familyDetails.quickLogActions ?? [
-              ...QUICK_LOG_ACTIONS,
-            ];
-            const labelMap: Record<QuickLogAction, string> = {
-              bottle_shortcuts: `🍼 ${t("quickLogAction_bottle_shortcuts")}`,
-              quick_wet: `💧 ${t("quickWet")}`,
-              quick_pup: `🧷 ${t("quickPup")}`,
-              sleep: `🌙 ${t("sleep")}`,
-              breastfeed: `🤱 ${t("recordBreastfeed")}`,
-              bottle: `🍼 ${t("recordBottle")}`,
-              diaper: `🧷 ${t("recordDiaper")}`,
-              pumping: `🫙 ${t("pumping")}`,
-              mpasi: `🥣 ${t("recordMpasi")}`,
-              medicine: `💊 ${t("recordMedicine")}`,
-              symptom: `🌡️ ${t("recordSymptom")}`,
-            };
-            return (
-              <label className="quick-log-checkbox-chip" key={action}>
+        {(() => {
+          const enabledMods = parseEnabledModules(familyDetails.enabledModules);
+          const activeActions = familyDetails.quickLogActions ?? [
+            ...QUICK_LOG_ACTIONS,
+          ];
+          const labelMap: Record<QuickLogAction, string> = {
+            bottle_shortcuts: `🍼 ${t("quickLogAction_bottle_shortcuts")}`,
+            quick_wet: `💧 ${t("quickWet")}`,
+            quick_pup: `🧷 ${t("quickPup")}`,
+            sleep: `🌙 ${t("sleep")}`,
+            breastfeed: `🤱 ${t("recordBreastfeed")}`,
+            bottle: `🍼 ${t("recordBottle")}`,
+            diaper: `🧷 ${t("recordDiaper")}`,
+            pumping: `🫙 ${t("pumping")}`,
+            mpasi: `🥣 ${t("recordMpasi")}`,
+            medicine: `💊 ${t("recordMedicine")}`,
+            symptom: `🌡️ ${t("recordSymptom")}`,
+          };
+          const visibleActions = QUICK_LOG_ACTIONS.filter((action) =>
+            isModuleEnabled(enabledMods, moduleForQuickAction(action)),
+          );
+          const preservedHidden = activeActions.filter(
+            (action) =>
+              !isModuleEnabled(enabledMods, moduleForQuickAction(action)),
+          );
+          return (
+            <>
+              {preservedHidden.map((action) => (
                 <input
-                  type="checkbox"
+                  key={`hidden-${action}`}
+                  type="hidden"
                   name="quickLogActions"
                   value={action}
-                  defaultChecked={activeActions.includes(action)}
                 />
-                <span>{labelMap[action]}</span>
-              </label>
-            );
-          })}
-        </div>
-        <BottlePresetEditor initialValues={familyDetails.quickBottleMl} />
+              ))}
+              {visibleActions.length > 0 ? (
+                <div className="quick-log-checkbox-grid">
+                  {visibleActions.map((action) => (
+                    <label className="quick-log-checkbox-chip" key={action}>
+                      <input
+                        type="checkbox"
+                        name="quickLogActions"
+                        value={action}
+                        defaultChecked={activeActions.includes(action)}
+                      />
+                      <span>{labelMap[action]}</span>
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <p className="portal-muted">{t("trackedModulesAllOffHint")}</p>
+              )}
+              {isModuleEnabled(enabledMods, "bottle") ? (
+                <BottlePresetEditor
+                  initialValues={familyDetails.quickBottleMl}
+                />
+              ) : (
+                <input
+                  type="hidden"
+                  name="quickBottleMl"
+                  value={familyDetails.quickBottleMl.join(",")}
+                />
+              )}
+            </>
+          );
+        })()}
         <button className="portal-primary" disabled={busy} type="submit">
           {t("save")}
         </button>
@@ -228,32 +463,34 @@ export function FamilySettingsSection({
             </label>
             <label>
               {t("timezone")}
-              <select
+              <OptionSelector
                 name="timezone"
+                title={t("timezone")}
                 defaultValue={familyDetails.timezone}
-                required
               >
                 {familyDetails.timezones.map((timezone) => (
                   <option key={timezone} value={timezone}>
                     {timezone.replaceAll("_", " ")}
                   </option>
                 ))}
-              </select>
+              </OptionSelector>
             </label>
             <label>
               {t("pumpingMode")}
-              <select
+              <OptionSelector
                 name="pumpingSideMode"
+                title={t("pumpingMode")}
                 defaultValue={familyDetails.pumpingSideMode}
               >
                 <option value="combined">{t("combined")}</option>
                 <option value="separate">{t("separate")}</option>
-              </select>
+              </OptionSelector>
             </label>
             <label>
               {t("defaultChild")}
-              <select
+              <OptionSelector
                 name="defaultChildId"
+                title={t("defaultChild")}
                 defaultValue={familyDetails.defaultChildId ?? ""}
               >
                 <option value="">{t("defaultChildFirst")}</option>
@@ -262,7 +499,7 @@ export function FamilySettingsSection({
                     {child.name}
                   </option>
                 ))}
-              </select>
+              </OptionSelector>
             </label>
             <button className="portal-primary" disabled={busy} type="submit">
               {t("saveFamily")}
@@ -270,17 +507,16 @@ export function FamilySettingsSection({
           </form>
           <label className="portal-role-field">
             {t("myRole")}
-            <select
+            <OptionSelector
+              title={t("myRole")}
               value={familyDetails.role}
-              onChange={(event) =>
-                void runAction(() =>
-                  onChangeMyRole(event.target.value as "mom" | "dad"),
-                )
+              onChange={(next) =>
+                void runAction(() => onChangeMyRole(next as "mom" | "dad"))
               }
             >
               <option value="mom">{t("mom")}</option>
               <option value="dad">{t("dad")}</option>
-            </select>
+            </OptionSelector>
           </label>
           <section
             className="portal-section ai-consent-settings"

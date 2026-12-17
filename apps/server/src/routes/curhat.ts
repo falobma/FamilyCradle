@@ -1,9 +1,12 @@
 import {
   CurhatCreateEntrySchema,
   CurhatSummarizeSchema,
+  isLogTypeEnabled,
   MAX_CURHAT_AUDIO_BYTES,
+  parseEnabledModules,
   UuidSchema,
 } from "@familycradle/shared";
+import type { TrackableModule } from "@familycradle/shared";
 import { and, asc, desc, eq, gte, isNull, lte } from "drizzle-orm";
 import { Router } from "express";
 import {
@@ -267,6 +270,7 @@ export function createCurhatRouter(
         familyId: family.id,
         timezone: family.timezone,
         aiConsent: family.aiConsent,
+        enabledModules: family.enabledModules,
         childId: child.id,
         childName: child.name,
         dateOfBirth: child.dateOfBirth,
@@ -296,6 +300,7 @@ export function createCurhatRouter(
     childId: string,
     dateStr: string,
     timezone: string,
+    enabledModules?: readonly TrackableModule[],
   ) {
     const startIso = localMidnight(dateStr, timezone);
     const endIso = localMidnight(nextDateString(dateStr), timezone);
@@ -325,6 +330,9 @@ export function createCurhatRouter(
     const poopColors: Record<string, number> = {};
     const poopTextures: Record<string, number> = {};
     for (const row of rows) {
+      if (enabledModules && !isLogTypeEnabled(enabledModules, row.type)) {
+        continue;
+      }
       let details: Record<string, unknown>;
       try {
         details = JSON.parse(row.details) as Record<string, unknown>;
@@ -709,7 +717,13 @@ export function createCurhatRouter(
                 )
                 .orderBy(asc(curhatEntry.createdAt))
                 .limit(12),
-              getDayStats(ctx.familyId, childId, entryDate, ctx.timezone),
+              getDayStats(
+                ctx.familyId,
+                childId,
+                entryDate,
+                ctx.timezone,
+                parseEnabledModules(ctx.enabledModules),
+              ),
             ]);
 
             const langInstruction =
@@ -834,7 +848,13 @@ export function createCurhatRouter(
             ),
           )
           .orderBy(asc(curhatEntry.createdAt)),
-        getDayStats(ctx.familyId, childId, summaryDate, ctx.timezone),
+        getDayStats(
+          ctx.familyId,
+          childId,
+          summaryDate,
+          ctx.timezone,
+          parseEnabledModules(ctx.enabledModules),
+        ),
       ]);
 
       const userMessages = entries

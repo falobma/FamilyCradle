@@ -25,6 +25,7 @@ import {
   family,
   familyMember,
   logEntry,
+  medicinePlan,
   notificationLog,
   pushSubscription,
   reminderSetting,
@@ -473,5 +474,146 @@ describe("reminder dispatcher", () => {
     const later = new Date(now.valueOf() + 4 * 3600_000);
     const donePass = await dispatchReminders(db, env, later);
     expect(donePass).toEqual({ status: "ok", sent: 0, skipped: 0 });
+  });
+
+  it("skips superseded medicine doses and deep-links active medicine reminders to /health/illness", async () => {
+    await db.insert(reminderSetting).values({
+      id: "019ac600-0000-7000-8000-000000000260",
+      userId,
+      familyId,
+      childId,
+      kind: "medicine",
+      enabled: true,
+      ignoreQuietHours: true,
+      hideDetails: false,
+      updatedAt: nowIso,
+    });
+
+    const fiveHoursAgo = new Date(now.valueOf() - 5 * 3600_000).toISOString();
+    const oneHourAgo = new Date(now.valueOf() - 1 * 3600_000).toISOString();
+    await db.insert(logEntry).values([
+      // Older Paracetamol dose would be due now, but superseded by a newer dose 1h ago.
+      {
+        id: "019ac600-0000-7000-8000-000000000261",
+        familyId,
+        childId,
+        type: "medicine",
+        status: "completed",
+        startedAt: fiveHoursAgo,
+        endedAt: fiveHoursAgo,
+        details: JSON.stringify({
+          name: "Paracetamol",
+          dose: 2.5,
+          unit: "ml",
+          nextDoseInHours: 4,
+        }),
+        source: "manual",
+        createdBy: userId,
+        updatedBy: userId,
+        createdAt: fiveHoursAgo,
+        updatedAt: fiveHoursAgo,
+      },
+      {
+        id: "019ac600-0000-7000-8000-000000000262",
+        familyId,
+        childId,
+        type: "medicine",
+        status: "completed",
+        startedAt: oneHourAgo,
+        endedAt: oneHourAgo,
+        details: JSON.stringify({
+          name: "paracetamol ",
+          dose: 2.5,
+          unit: "ml",
+          nextDoseInHours: 4,
+        }),
+        source: "manual",
+        createdBy: userId,
+        updatedBy: userId,
+        createdAt: oneHourAgo,
+        updatedAt: oneHourAgo,
+      },
+      // Different medicine IS due right now.
+      {
+        id: "019ac600-0000-7000-8000-000000000263",
+        familyId,
+        childId,
+        type: "medicine",
+        status: "completed",
+        startedAt: fiveHoursAgo,
+        endedAt: fiveHoursAgo,
+        details: JSON.stringify({
+          name: "Amoxicillin",
+          dose: 5,
+          unit: "ml",
+          nextDoseInHours: 4,
+        }),
+        source: "manual",
+        createdBy: userId,
+        updatedBy: userId,
+        createdAt: fiveHoursAgo,
+        updatedAt: fiveHoursAgo,
+      },
+    ]);
+
+    const result = await dispatchReminders(db, env, now);
+    expect(result).toEqual({ status: "ok", sent: 1, skipped: 0 });
+    expect(webPush.sendNotification).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(
+      (vi.mocked(webPush.sendNotification).mock.calls[0]?.[1] as string) ??
+        "{}",
+    ) as { body?: string; tag?: string; url?: string };
+    expect(payload.tag).toBe(
+      "medicine:019ac600-0000-7000-8000-000000000263",
+    );
+    expect(payload.body).toContain("Amoxicillin");
+    expect(payload.url).toBe("/health/illness");
+  });
+
+  it("fires fixed-time medicine_plan due and parent overdue reminders and clears once checked off", async () => {
+    // now = 2026-04-10T12:00:00Z = 19:00 Asia/Jakarta
+    await db.insert(reminderSetting).values({
+      id: "019ac600-0000-7000-8000-000000000270",
+      userId,
+      familyId,
+      childId,
+      kind: "medicine",
+      enabled: true,
+      ignoreQuietHours: true,
+      hideDetails: false,
+      updatedAt: nowIso,
+    });
+    await db.insert(medicinePlan).values({
+      id: "019ac600-0000-7000-8000-000000000271",
+      familyId,
+      childId,
+      name: "Cefixime",
+      dose: 3,
+      unit: "ml",
+      mealTiming: "after_meal",
+      scheduleMode: "fixed_times",
+      timesOfDay: JSON.stringify(["18:00", "19:00"]),
+      startDate: "2026-04-10",
+      durationDays: 5,
+      status: "active",
+      createdBy: userId,
+      updatedBy: userId,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+
+    // At 19:00 WIB: 18:00 is overdue (+60m -> parent escalation), 19:00 is due now
+    const pass = await dispatchReminders(db, env, now);
+    expect(pass).toEqual({ status: "ok", sent: 2, skipped: 0 });
+    const payloads = vi
+      .mocked(webPush.sendNotification)
+      .mock.calls.map((call) => JSON.parse(call[1] as string) as {
+        tag?: string;
+        body?: string;
+        url?: string;
+      });
+    expect(payloads.some((p) => p.tag?.endsWith(":18:00:overdue"))).toBe(true);
+    expect(payloads.some((p) => p.tag?.endsWith(":19:00:due"))).toBe(true);
+    expect(payloads.every((p) => p.url === "/today")).toBe(true);
   });
 });

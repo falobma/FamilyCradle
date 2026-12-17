@@ -627,3 +627,446 @@
   font-size: 0.78rem;
   font-weight: 700;
 }
+
+/* ============================================================================
+   Today Sick-Day Banner & Shared Medicine Checklist Card
+   ============================================================================ */
+.today-sick-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.8rem 1rem;
+  border-radius: 1.15rem;
+  border: 1.5px solid rgb(220 38 38 / 28%);
+  background: linear-gradient(135deg, #fff5f5, #fee2e2);
+  color: #991b1b;
+  text-decoration: none;
+  box-shadow: 0 8px 20px rgb(185 28 28 / 10%);
+}
+
+.today-sick-banner:hover {
+  border-color: rgb(220 38 38 / 45%);
+}
+
+.today-sick-banner-icon {
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+.today-sick-banner-text {
+  display: grid;
+  gap: 0.12rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.today-sick-banner-text strong {
+  font-size: 0.92rem;
+}
+
+.today-sick-banner-text small {
+  font-size: 0.79rem;
+  color: #7f1d1d;
+}
+
+.today-sick-banner-arrow {
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.med-checklist-card {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem 1.1rem;
+  border-radius: 1.25rem;
+  border: 1.5px solid rgb(15 118 110 / 22%);
+  background: linear-gradient(160deg, #ffffff, #f2fbf9);
+  box-shadow: 0 10px 26px rgb(15 118 110 / 7%);
+}
+
+.med-checklist-card.has-overdue {
+  border-color: rgb(220 38 38 / 32%);
+}
+
+.med-checklist-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.med-checklist-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.med-checklist-title-group h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  color: var(--color-cocoa-900);
+}
+
+.med-checklist-progress {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: rgb(15 118 110 / 12%);
+  color: #115e59;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.med-checklist-overdue-pill {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.med-checklist-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.med-checklist-header-actions a {
+  text-decoration: none;
+}
+
+.med-checklist-empty {
+  display: grid;
+  gap: 0.55rem;
+  justify-items: start;
+}
+
+.med-checklist-empty p {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--color-cocoa-700);
+}
+
+.med-checklist-list {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.med-plan-row {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: 0.95rem;
+  border: 1px solid rgb(110 76 52 / 12%);
+  background: rgb(255 255 255 / 84%);
+}
+
+.med-plan-row.is-overdue {
+  border-color: rgb(220 38 38 / 32%);
+  background: rgb(254 242 242 / 65%);
+}
+
+.med-plan-row.is-due {
+  border-color: rgb(217 119 6 / 35%);
+  background: rgb(255 251 235 / 72%);
+}
+
+.med-plan-row-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.med-plan-identity {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.med-plan-name-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.med-plan-dose-badge,
+.med-plan-meal-badge,
+.med-plan-course-badge {
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.med-plan-dose-badge {
+  background: rgb(110 76 52 / 9%);
+  color: var(--color-cocoa-800);
+}
+
+.med-plan-meal-badge {
+  background: #e0f2fe;
+  color: #075985;
+}
+
+.med-plan-course-badge {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+.med-plan-instructions {
+  color: var(--color-cocoa-600);
+  font-size: 0.78rem;
+}
+
+.med-slot-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.med-slot-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.35rem;
+  padding: 0.3rem 0.65rem;
+  border-radius: 0.75rem;
+  border: 1.5px solid rgb(110 76 52 / 16%);
+  background: #ffffff;
+  color: var(--color-cocoa-900);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.med-slot-pill:hover {
+  border-color: var(--color-cocoa-500);
+}
+
+.med-slot-pill.is-done {
+  border-color: rgb(22 163 74 / 35%);
+  background: #ecfdf5;
+  color: #166534;
+}
+
+.med-slot-pill.is-due {
+  border-color: #d97706;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.med-slot-pill.is-overdue {
+  border-color: #dc2626;
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.med-slot-who,
+.med-slot-status-text {
+  font-size: 0.72rem;
+  font-weight: 600;
+  opacity: 0.86;
+}
+
+.med-interval-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+}
+
+.med-interval-info {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.med-interval-status {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  background: rgb(15 118 110 / 12%);
+  color: #115e59;
+}
+
+.med-interval-status.is-overdue {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.med-interval-status.is-due {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.med-interval-meta {
+  font-size: 0.78rem;
+  color: var(--color-cocoa-600);
+}
+
+.med-give-now-btn {
+  min-height: 2.3rem;
+  padding: 0.35rem 0.85rem;
+  font-size: 0.82rem;
+}
+
+/* Plan modal & check-off modal styles */
+.med-plan-form,
+.med-checkoff-form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.med-plan-chip-group {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.med-plan-mode-toggle,
+.med-plan-presets,
+.med-plan-time-inputs,
+.med-plan-footer-actions,
+.med-plan-manage-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.med-plan-mode-toggle .portal-inline-button.is-active,
+.med-plan-presets .portal-inline-button.is-active {
+  background: var(--color-cocoa-800);
+  border-color: var(--color-cocoa-800);
+  color: #ffffff;
+}
+
+.med-plan-time-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.med-plan-manage-bar {
+  padding-top: 0.65rem;
+  border-top: 1px dashed rgb(110 76 52 / 18%);
+}
+
+.med-plan-delete-btn {
+  margin-left: auto;
+  color: #b91c1c;
+}
+
+.med-checkoff-instructions {
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.75rem;
+  background: rgb(15 118 110 / 9%);
+  color: #115e59;
+  font-size: 0.84rem;
+}
+
+.med-checkoff-early-warning {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.75rem;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 0.83rem;
+  font-weight: 700;
+}
+
+/* Handover illness & medicine highlight box */
+.handover-illness-box {
+  display: grid;
+  gap: 0.3rem;
+  margin-bottom: 0.65rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.85rem;
+  border: 1px solid rgb(15 118 110 / 20%);
+  background: rgb(204 251 241 / 32%);
+  font-size: 0.84rem;
+}
+
+.handover-illness-box p {
+  margin: 0;
+}
+
+.handover-fever-line {
+  font-weight: 800;
+  color: #b91c1c;
+}
+
+/* Dark / Night Mode Overrides */
+:root[data-theme="dark"] .today-sick-banner {
+  background: rgb(127 29 29 / 34%);
+  border-color: rgb(248 113 113 / 42%);
+  color: #fecaca;
+}
+
+:root[data-theme="dark"] .today-sick-banner-text small {
+  color: #fca5a5;
+}
+
+:root[data-theme="dark"] .med-checklist-card {
+  background: var(--surface-card);
+  border-color: rgb(45 212 191 / 28%);
+}
+
+:root[data-theme="dark"] .med-plan-row {
+  background: var(--surface-soft);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .med-plan-row.is-overdue {
+  background: rgb(127 29 29 / 30%);
+  border-color: rgb(248 113 113 / 38%);
+}
+
+:root[data-theme="dark"] .med-plan-row.is-due {
+  background: rgb(120 53 15 / 28%);
+  border-color: rgb(251 191 36 / 38%);
+}
+
+:root[data-theme="dark"] .med-slot-pill {
+  background: var(--surface-raised);
+  border-color: var(--border-subtle);
+  color: var(--color-cocoa-900);
+}
+
+:root[data-theme="dark"] .med-slot-pill.is-done {
+  background: rgb(20 83 45 / 35%);
+  border-color: rgb(74 222 128 / 38%);
+  color: #bbf7d0;
+}
+
+:root[data-theme="dark"] .med-slot-pill.is-due {
+  background: rgb(120 53 15 / 42%);
+  border-color: rgb(251 191 36 / 45%);
+  color: #fde68a;
+}
+
+:root[data-theme="dark"] .med-slot-pill.is-overdue {
+  background: rgb(127 29 29 / 45%);
+  border-color: rgb(248 113 113 / 48%);
+  color: #fecaca;
+}
+
+:root[data-theme="dark"] .handover-illness-box {
+  background: rgb(19 78 74 / 30%);
+  border-color: rgb(45 212 191 / 30%);
+}
+
+:root[data-theme="dark"] .handover-fever-line {
+  color: #fca5a5;
+}

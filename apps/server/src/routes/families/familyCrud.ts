@@ -1,5 +1,11 @@
-import { CreateFamilySchema, UpdateFamilySchema } from "@familycradle/shared";
-import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  CreateFamilySchema,
+  parseEnabledModules,
+  primaryQuickActionsForModule,
+  UpdateFamilySchema,
+} from "@familycradle/shared";
+import type { TrackableModule } from "@familycradle/shared";
+import { and, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Router } from "express";
 import {
   auditLog,
@@ -8,6 +14,7 @@ import {
   family,
   familyMember,
   familyRevCounter,
+  logEntry,
   user,
   userProfile,
 } from "../../db/schema.js";
@@ -348,6 +355,7 @@ export function registerFamilyCrudRoutes(router: Router, database: Database) {
         ...access.family,
         quickBottleMl: parseQuickBottleMl(access.family.quickBottleMl),
         quickLogActions: parseQuickLogActions(access.family.quickLogActions),
+        enabledModules: parseEnabledModules(access.family.enabledModules),
         timezones: [
           ...new Set([
             ...Intl.supportedValuesOf("timeZone"),
@@ -439,6 +447,51 @@ export function registerFamilyCrudRoutes(router: Router, database: Database) {
       }
 
       const now = new Date().toISOString();
+      const prevModules = parseEnabledModules(access.family.enabledModules);
+      const nextModules =
+        body.enabledModules !== undefined
+          ? parseEnabledModules(body.enabledModules)
+          : null;
+
+      // Guard against disabling timer-capable modules while a timer is running/paused
+      const disabledTimerTypes: Array<"sleep" | "breastfeed" | "pumping"> = [];
+      if (nextModules !== null) {
+        for (const timerMod of ["sleep", "breastfeed", "pumping"] as const) {
+          if (
+            prevModules.includes(timerMod) &&
+            !nextModules.includes(timerMod)
+          ) {
+            disabledTimerTypes.push(timerMod);
+          }
+        }
+      }
+
+      if (disabledTimerTypes.length > 0 && !body.stopRunningTimers) {
+        const running = await database
+          .select({ id: logEntry.id, type: logEntry.type })
+          .from(logEntry)
+          .where(
+            and(
+              eq(logEntry.familyId, familyId),
+              isNull(logEntry.deletedAt),
+              inArray(logEntry.status, ["running", "paused"]),
+              inArray(logEntry.type, disabledTimerTypes),
+            ),
+          );
+        if (running.length > 0) {
+          const activeTimerTypes = [...new Set(running.map((r) => r.type))];
+          response.status(409).json({
+            error: {
+              code: "ACTIVE_TIMERS",
+              message:
+                "Stop active timers before turning off those tracking modules.",
+              activeTimerTypes,
+            },
+          });
+          return;
+        }
+      }
+
       const updated = await database.transaction(async (transaction) => {
         if (body.defaultChildId) {
           const target = await transaction
@@ -455,7 +508,87 @@ export function registerFamilyCrudRoutes(router: Router, database: Database) {
           if (!target) return null;
         }
         const rev = await bumpFamilyRev(transaction, familyId);
-        const { quickBottleMl, quickLogActions, ...rest } = body;
+
+        // If confirmed, stop active timers for newly disabled modules cleanly
+        if (disabledTimerTypes.length > 0 && body.stopRunningTimers) {
+          const running = await transaction
+            .select()
+            .from(logEntry)
+            .where(
+              and(
+                eq(logEntry.familyId, familyId),
+                isNull(logEntry.deletedAt),
+                inArray(logEntry.status, ["running", "paused"]),
+                inArray(logEntry.type, disabledTimerTypes),
+              ),
+            );
+          for (const timer of running) {
+            const elapsedSec = Math.max(
+              0,
+              Math.floor((Date.parse(now) - Date.parse(timer.startedAt)) / 1000),
+            );
+            await transaction
+              .update(logEntry)
+              .set({
+                status: "completed",
+                endedAt: now,
+                durationSec: elapsedSec,
+                updatedAt: now,
+                updatedBy: userId,
+                version: sql`${logEntry.version} + 1`,
+                rev,
+              })
+              .where(eq(logEntry.id, timer.id));
+            await transaction.insert(auditLog).values({
+              id: createUuidV7(),
+              familyId,
+              actorUserId: userId,
+              entityType: "log_entry",
+              entityId: timer.id,
+              action: "update",
+              changes: JSON.stringify({
+                status: "completed",
+                endedAt: now,
+                stoppedByModuleDisable: true,
+              }),
+              at: now,
+            });
+          }
+        }
+
+        const { quickBottleMl, quickLogActions } = body;
+        const rest = {
+          ...(body.name !== undefined ? { name: body.name } : {}),
+          ...(body.timezone !== undefined ? { timezone: body.timezone } : {}),
+          ...(body.pumpingSideMode !== undefined
+            ? { pumpingSideMode: body.pumpingSideMode }
+            : {}),
+          ...(body.defaultChildId !== undefined
+            ? { defaultChildId: body.defaultChildId }
+            : {}),
+        };
+
+        // When re-enabling a module with no quick-log shortcuts yet, auto-add its primary shortcuts
+        let effectiveQuickActions = quickLogActions;
+        if (nextModules !== null && quickLogActions === undefined) {
+          const newlyEnabled = nextModules.filter(
+            (mod: TrackableModule) => !prevModules.includes(mod),
+          );
+          if (newlyEnabled.length > 0) {
+            const currentActions = parseQuickLogActions(
+              access.family.quickLogActions,
+            );
+            const merged = new Set(currentActions);
+            for (const mod of newlyEnabled) {
+              const primaries = primaryQuickActionsForModule(mod);
+              if (!primaries.some((action) => merged.has(action))) {
+                for (const action of primaries) merged.add(action);
+              }
+            }
+            effectiveQuickActions = [...merged];
+          }
+        }
+
         const [row] = await transaction
           .update(family)
           .set({
@@ -463,12 +596,15 @@ export function registerFamilyCrudRoutes(router: Router, database: Database) {
             ...(quickBottleMl
               ? { quickBottleMl: JSON.stringify(quickBottleMl) }
               : {}),
-            ...(quickLogActions !== undefined
+            ...(effectiveQuickActions !== undefined
               ? {
                   quickLogActions: JSON.stringify([
-                    ...new Set(quickLogActions),
+                    ...new Set(effectiveQuickActions),
                   ]),
                 }
+              : {}),
+            ...(nextModules !== null
+              ? { enabledModules: JSON.stringify(nextModules) }
               : {}),
             updatedAt: now,
             updatedBy: userId,
@@ -477,6 +613,19 @@ export function registerFamilyCrudRoutes(router: Router, database: Database) {
           })
           .where(and(eq(family.id, familyId), isNull(family.deletedAt)))
           .returning();
+
+        if (row && nextModules !== null) {
+          await transaction.insert(auditLog).values({
+            id: createUuidV7(),
+            familyId,
+            actorUserId: userId,
+            entityType: "family",
+            entityId: familyId,
+            action: "update",
+            changes: JSON.stringify({ enabledModules: nextModules }),
+            at: now,
+          });
+        }
         return row;
       });
       if (!updated) {
@@ -488,7 +637,12 @@ export function registerFamilyCrudRoutes(router: Router, database: Database) {
         );
         return;
       }
-      response.json(updated);
+      response.json({
+        ...updated,
+        quickBottleMl: parseQuickBottleMl(updated.quickBottleMl),
+        quickLogActions: parseQuickLogActions(updated.quickLogActions),
+        enabledModules: parseEnabledModules(updated.enabledModules),
+      });
     }),
   );
 

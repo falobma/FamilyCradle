@@ -1,12 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import {
+  computeMedicinePlanDay,
+  DEFAULT_ENABLED_MODULES,
   estimateServerClockOffsetMs,
+  filterQuickLogActionsByModules,
+  isLogTypeEnabled,
+  isModuleEnabled,
   QUICK_LOG_ACTIONS,
   timerLimitsMs,
 } from "@familycradle/shared";
-import type { QuickLogAction } from "@familycradle/shared";
+import type {
+  MedicineLogForPlan,
+  MedicinePlanRecord,
+  QuickLogAction,
+  TrackableModule,
+} from "@familycradle/shared";
+import { formatCountdownShort } from "../growth/illnessHelpers";
 import { ActiveTimersBar } from "./ActiveTimersBar";
 import { AsipStashCard } from "./AsipStashCard";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -15,6 +26,7 @@ import { ActivityPickerDialog } from "./ActivityPickerDialog";
 import { EntryDetailDialog } from "./EntryDetailDialog";
 import { JournalEntryFormDialog } from "./JournalEntryFormDialog";
 import { JournalHeader } from "./JournalHeader";
+import { MedicineChecklistCard } from "./MedicineChecklistCard";
 import { PoopQuickSheet } from "./PoopQuickSheet";
 import { RecentTodayList } from "./RecentTodayList";
 import { ScheduleChecklist } from "./ScheduleChecklist";
@@ -71,10 +83,13 @@ export {
 
 export function Journal({
   familyId,
+  role = "mom",
   children,
   pumpingSideMode,
   quickBottleMl,
   quickLogActions = [...QUICK_LOG_ACTIONS],
+  enabledModules = [...DEFAULT_ENABLED_MODULES],
+  onEnableModule,
   defaultChildId,
   familyTimezone,
   initialTab,
@@ -84,17 +99,20 @@ export function Journal({
   onRunningTimersChange,
 }: {
   familyId: string;
+  role?: "mom" | "dad" | "caregiver";
   children: Child[];
   pumpingSideMode: "combined" | "separate";
   quickBottleMl: number[];
   quickLogActions?: QuickLogAction[];
+  enabledModules?: TrackableModule[];
+  onEnableModule?: (mod: TrackableModule) => Promise<void>;
   defaultChildId: string | null;
   familyTimezone: string;
   initialTab?: "record" | "timeline";
   dailySection?: "schedules" | "asip-stash" | "handover" | undefined;
   onSelectActiveChild?: ((childId: string) => void) | undefined;
   onOpenSettings?: (
-    tab?: "children" | "routines" | "members" | "account",
+    tab?: "children" | "modules" | "routines" | "members" | "account",
   ) => void;
   onRunningTimersChange?: (timers: Entry[], serverOffsetMs: number) => void;
 }) {
@@ -137,6 +155,7 @@ export function Journal({
   const [scheduleChecks, setScheduleChecks] = useState<CareScheduleCheckItem[]>(
     [],
   );
+  const [medicinePlans, setMedicinePlans] = useState<MedicinePlanRecord[]>([]);
   const [pendingMutations, setPendingMutations] = useState<OfflineMutation[]>(
     [],
   );
@@ -367,35 +386,43 @@ export function Journal({
       observeServerDate,
     );
     if (expired.stopped > 0) setMessage(tRef.current("timersAutoStopped"));
-    const [response, deleted, schedulesRes, pending] = await Promise.all([
-      api<{
-        items: Entry[];
-        hasMore?: boolean;
-        nextBefore?: string | null;
-      }>(`/api/families/${familyId}/logs`, "GET", undefined, observeServerDate),
-      api<{ items: Entry[] }>(
-        `/api/families/${familyId}/logs/deleted`,
-        "GET",
-        undefined,
-        observeServerDate,
-      ),
-      api<{
-        schedules?: CareScheduleItem[];
-        checks?: CareScheduleCheckItem[];
-      }>(
-        `/api/families/${familyId}/schedules`,
-        "GET",
-        undefined,
-        observeServerDate,
-      ).catch(() => ({ schedules: [], checks: [] })),
-      listPendingMutations(familyId),
-    ]);
+    const [response, deleted, schedulesRes, plansRes, pending] =
+      await Promise.all([
+        api<{
+          items: Entry[];
+          hasMore?: boolean;
+          nextBefore?: string | null;
+        }>(`/api/families/${familyId}/logs`, "GET", undefined, observeServerDate),
+        api<{ items: Entry[] }>(
+          `/api/families/${familyId}/logs/deleted`,
+          "GET",
+          undefined,
+          observeServerDate,
+        ),
+        api<{
+          schedules?: CareScheduleItem[];
+          checks?: CareScheduleCheckItem[];
+        }>(
+          `/api/families/${familyId}/schedules`,
+          "GET",
+          undefined,
+          observeServerDate,
+        ).catch(() => ({ schedules: [], checks: [] })),
+        api<{ items?: MedicinePlanRecord[] }>(
+          `/api/families/${familyId}/medicine-plans`,
+          "GET",
+          undefined,
+          observeServerDate,
+        ).catch(() => ({ items: [] })),
+        listPendingMutations(familyId),
+      ]);
     const nextSchedules = Array.isArray(schedulesRes?.schedules)
       ? schedulesRes.schedules
       : [];
     const nextChecks = Array.isArray(schedulesRes?.checks)
       ? schedulesRes.checks
       : [];
+    const nextPlans = Array.isArray(plansRes?.items) ? plansRes.items : [];
     setEntries(response.items);
     if (!hasLoadedOlderRef.current) {
       setHasMoreEntries(Boolean(response.hasMore));
@@ -404,6 +431,7 @@ export function Journal({
     setDeletedEntries(deleted.items);
     setSchedules(nextSchedules);
     setScheduleChecks(nextChecks);
+    setMedicinePlans(nextPlans);
     setPendingMutations(pending);
     setSyncOffline(false);
     hydratedCacheRef.current = true;
@@ -412,6 +440,7 @@ export function Journal({
       deletedEntries: deleted.items,
       schedules: nextSchedules,
       checks: nextChecks,
+      medicinePlans: nextPlans,
       rev: syncRevision.current,
     });
   }, [familyId, observeServerDate, setMessage, setSyncOffline]);
@@ -1235,8 +1264,17 @@ export function Journal({
     "diaper",
     "medicine",
     "symptom",
-  ];
+  ] as const;
+  const illnessEnabled = isModuleEnabled(enabledModules, "illness");
+  const pumpingEnabled = isModuleEnabled(enabledModules, "pumping");
+  const canManageFamily = role === "mom" || role === "dad";
+  const effectiveQuickLogActions = filterQuickLogActionsByModules(
+    quickLogActions,
+    enabledModules,
+  );
+  const allDailyModulesDisabled = enabledModules.length === 0;
   const handoverEntries = handoverTypes
+    .filter((type) => isLogTypeEnabled(enabledModules, type))
     .map((type) =>
       entries.find(
         (entry) =>
@@ -1278,10 +1316,16 @@ export function Journal({
       entry.type === "diaper" &&
       ["pup", "mixed"].includes(String(entry.details.kind)),
   );
-  const nextMedicine = dayEntries.find(
+  const selectedChild = children.find(
+    (child) => child.id === selectedChildren[0],
+  );
+  const recentMedicineCutoffMs = serverNow - 48 * 3600_000;
+  const nextMedicine = entries.find(
     (entry) =>
       entry.type === "medicine" &&
-      typeof entry.details.nextDoseInHours === "number",
+      (selectedChild ? entry.childId === selectedChild.id : true) &&
+      typeof entry.details.nextDoseInHours === "number" &&
+      Date.parse(entry.startedAt) >= recentMedicineCutoffMs,
   );
   const nextMedicineAt = nextMedicine
     ? new Date(
@@ -1289,6 +1333,102 @@ export function Journal({
           Number(nextMedicine.details.nextDoseInHours) * 3600_000,
       )
     : null;
+  const feverCutoffMs = serverNow - 24 * 3600_000;
+  const recentFeverEntry = selectedChild
+    ? entries.find(
+        (entry) =>
+          entry.childId === selectedChild.id &&
+          (entry.type === "symptom" || entry.type === "medicine") &&
+          typeof entry.details.temperatureC === "number" &&
+          entry.details.temperatureC >= 38.0 &&
+          Date.parse(entry.startedAt) >= feverCutoffMs,
+      )
+    : undefined;
+  const latestTempEntry24h = selectedChild
+    ? entries.find(
+        (entry) =>
+          entry.childId === selectedChild.id &&
+          (entry.type === "symptom" || entry.type === "medicine") &&
+          typeof entry.details.temperatureC === "number" &&
+          Date.parse(entry.startedAt) >= feverCutoffMs,
+      )
+    : undefined;
+  const handoverFeverLine =
+    illnessEnabled && recentFeverEntry && latestTempEntry24h
+      ? `${t("illnessLatestTempTitle")}: ${Number(latestTempEntry24h.details.temperatureC).toFixed(1)}°C @ ${formatTime(latestTempEntry24h.startedAt)}`
+      : null;
+  const handoverMedicineLines = (() => {
+    if (!selectedChild || !illnessEnabled) return [];
+    const langShort: "id" | "en" = i18n.resolvedLanguage?.startsWith("id")
+      ? "id"
+      : "en";
+    const childLogs: MedicineLogForPlan[] = entries
+      .filter(
+        (entry) =>
+          entry.type === "medicine" && entry.childId === selectedChild.id,
+      )
+      .map((entry) => ({
+        id: entry.id,
+        childId: entry.childId,
+        startedAt: entry.startedAt,
+        name:
+          typeof entry.details.name === "string" ? entry.details.name : "",
+        planId:
+          typeof entry.details.planId === "string"
+            ? entry.details.planId
+            : undefined,
+        slotTime:
+          typeof entry.details.slotTime === "string"
+            ? entry.details.slotTime
+            : undefined,
+        createdByDisplayName: entry.createdByDisplayName,
+      }));
+    const activeChildPlans = medicinePlans.filter(
+      (plan) => plan.childId === selectedChild.id && plan.status === "active",
+    );
+    return activeChildPlans.flatMap((plan) => {
+      const state = computeMedicinePlanDay({
+        plan,
+        dayDate: selectedDate,
+        familyTimezone,
+        logs: childLogs,
+        nowMs: serverNow,
+      });
+      if (state.isCourseFinished) return [];
+      const unitLabel = t(`medUnit_${plan.unit}`, { defaultValue: plan.unit });
+      if (plan.scheduleMode === "fixed_times") {
+        const remainingSlots = state.slots
+          .filter((slot) => slot.status !== "done")
+          .map((slot) => slot.time);
+        const remainingPart =
+          remainingSlots.length > 0
+            ? `${t("handoverMedRemaining")}: ${remainingSlots.join(", ")}`
+            : t("handoverMedAllDone");
+        const lastBy = state.latestLog
+          ? ` (${t("illnessLastGivenMeta", {
+              name: state.latestLog.createdByDisplayName ?? t("familyLevel"),
+              time: formatTime(state.latestLog.startedAt),
+            })})`
+          : "";
+        return [
+          `${plan.name} ${plan.dose} ${unitLabel} (${state.completedTodayCount}/${state.slots.length}) · ${remainingPart}${lastBy}`,
+        ];
+      }
+      const nextPart =
+        state.remainingMs === null
+          ? t("medIntervalReady")
+          : state.isOverdue
+            ? t("illnessOverdueBy", {
+                time: formatCountdownShort(state.remainingMs, langShort),
+              })
+            : t("illnessDueIn", {
+                time: formatCountdownShort(state.remainingMs, langShort),
+              });
+      return [
+        `${plan.name} ${plan.dose} ${unitLabel} · ${nextPart} (${state.dosesLast24h}${plan.maxDosesPer24h ? `/${plan.maxDosesPer24h}` : ""} / 24h)`,
+      ];
+    });
+  })();
   const runningTimers = entries.filter(
     (entry) => entry.status === "running" || entry.status === "paused",
   );
@@ -1327,9 +1467,6 @@ export function Journal({
   const viewerTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
   const timezoneMismatch =
     Boolean(familyTimezone) && viewerTimezone !== familyTimezone;
-  const selectedChild = children.find(
-    (child) => child.id === selectedChildren[0],
-  );
   const selectedChildId = selectedChild?.id;
   const mpasiUnderSixMonths = (() => {
     if (!selectedChild) return false;
@@ -1514,53 +1651,128 @@ export function Journal({
         onTimerAction={timerAction}
       />
 
-      {(isTodayHome || dailySection === "schedules") && children.length > 0 && (
-        <ScheduleChecklist
-          familyId={familyId}
-          selectedChild={selectedChild}
-          selectedDate={selectedDate}
-          familyTimezone={familyTimezone}
-          serverNow={serverNow}
-          entries={displayedEntries}
-          schedules={schedules}
-          checks={displayedChecks}
-          quickBottleMl={quickBottleMl}
-          pumpingSideMode={pumpingSideMode}
-          busy={busy}
-          onChanged={refresh}
-          onOfflineQueued={async () => {
-            await refreshPending();
-            setSyncOffline(true);
-            setMessage(t("savedOfflineQueued"));
-          }}
-          onOpenSettings={
-            onOpenSettings ? () => onOpenSettings("routines") : undefined
-          }
-          onSelectEntry={(entryId) => setSelectedEntryId(entryId)}
-        />
+      {isTodayHome && illnessEnabled && recentFeverEntry && latestTempEntry24h && (
+        <Link to="/health/illness" className="today-sick-banner">
+          <span className="today-sick-banner-icon" aria-hidden="true">
+            🌡️
+          </span>
+          <span className="today-sick-banner-text">
+            <strong>
+              {t("todaySickBannerTitle", {
+                temp: Number(latestTempEntry24h.details.temperatureC).toFixed(1),
+                ago: formatTimeAgo(latestTempEntry24h.startedAt),
+              })}
+            </strong>
+            <small>
+              {nextMedicine && nextMedicineAt
+                ? t("todaySickBannerNextMed", {
+                    medicine: String(nextMedicine.details.name ?? ""),
+                    time: formatTime(nextMedicineAt),
+                  })
+                : t("todaySickBannerCta")}
+            </small>
+          </span>
+          <span className="today-sick-banner-arrow" aria-hidden="true">
+            →
+          </span>
+        </Link>
       )}
 
-      {isTodayHome && children.length > 0 && quickLogActions.length > 0 && (
-        <TodayQuickLogPanel
-          quickLogActions={quickLogActions}
-          quickBottleMl={quickBottleMl}
-          labels={labels}
-          busy={busy}
-          hasRunningSleep={hasRunningSleep}
-          hasRunningBreastfeed={hasRunningBreastfeed}
-          hasLastSideUsed={Boolean(lastSideUsed)}
-          nextSide={nextSide}
-          onQuickLog={quickLog}
-          onOpenPoopSheet={() => setPoopSheetOpen(true)}
-          onStartQuickTimer={startQuickTimer}
-          onOpenSheet={(type) => openSheet(type, null)}
-        />
+      {isTodayHome && children.length > 0 && allDailyModulesDisabled && (
+        <section className="module-disabled-card">
+          <h3>🎛️ {t("trackedAllDisabledTitle")}</h3>
+          <p className="portal-muted">{t("trackedAllDisabledBody")}</p>
+          <div className="module-disabled-actions">
+            <Link to="/health" className="portal-primary">
+              🩺 {t("healthTitle")}
+            </Link>
+            {canManageFamily && onOpenSettings && (
+              <button
+                type="button"
+                className="portal-secondary"
+                onClick={() => onOpenSettings("modules")}
+              >
+                🎛️ {t("trackedCustomizeBtn")}
+              </button>
+            )}
+          </div>
+        </section>
       )}
+
+      {(isTodayHome || dailySection === "schedules") && children.length > 0 && (
+        <>
+          {illnessEnabled && (
+            <MedicineChecklistCard
+              familyId={familyId}
+              selectedChild={selectedChild}
+              selectedDate={selectedDate}
+              familyTimezone={familyTimezone}
+              serverNow={serverNow}
+              entries={displayedEntries}
+              plans={medicinePlans}
+              canManagePlans={canManageFamily}
+              showEmptyState={dailySection === "schedules"}
+              showIllnessLink
+              onChanged={async (msg) => {
+                if (msg) setMessage(msg);
+                await refresh();
+              }}
+              onSelectEntry={(entryId) => setSelectedEntryId(entryId)}
+            />
+          )}
+          <ScheduleChecklist
+            familyId={familyId}
+            selectedChild={selectedChild}
+            selectedDate={selectedDate}
+            familyTimezone={familyTimezone}
+            serverNow={serverNow}
+            entries={displayedEntries}
+            schedules={schedules}
+            checks={displayedChecks}
+            quickBottleMl={quickBottleMl}
+            pumpingSideMode={pumpingSideMode}
+            enabledModules={enabledModules}
+            busy={busy}
+            onChanged={refresh}
+            onOfflineQueued={async () => {
+              await refreshPending();
+              setSyncOffline(true);
+              setMessage(t("savedOfflineQueued"));
+            }}
+            onOpenSettings={
+              onOpenSettings ? () => onOpenSettings("routines") : undefined
+            }
+            onSelectEntry={(entryId) => setSelectedEntryId(entryId)}
+          />
+        </>
+      )}
+
+      {isTodayHome &&
+        children.length > 0 &&
+        effectiveQuickLogActions.length > 0 && (
+          <TodayQuickLogPanel
+            quickLogActions={effectiveQuickLogActions}
+            quickBottleMl={quickBottleMl}
+            labels={labels}
+            busy={busy}
+            hasRunningSleep={hasRunningSleep}
+            hasRunningBreastfeed={hasRunningBreastfeed}
+            hasLastSideUsed={Boolean(lastSideUsed)}
+            nextSide={nextSide}
+            onQuickLog={quickLog}
+            onOpenPoopSheet={() => setPoopSheetOpen(true)}
+            onStartQuickTimer={startQuickTimer}
+            onOpenSheet={(type) => openSheet(type, null)}
+          />
+        )}
 
       <TodayGlanceSummary
         visible={
-          (isTodayHome || dailySection === "handover") && children.length > 0
+          (isTodayHome || dailySection === "handover") &&
+          children.length > 0 &&
+          (!allDailyModulesDisabled || dailySection === "handover")
         }
+        enabledModules={enabledModules}
         handoverOnly={dailySection === "handover"}
         showHandover={dailySection === "handover"}
         serverNow={serverNow}
@@ -1585,12 +1797,15 @@ export function Journal({
         nextMedicine={nextMedicine}
         nextMedicineAt={nextMedicineAt}
         handoverEntries={handoverEntries}
+        handoverFeverLine={handoverFeverLine}
+        handoverMedicineLines={handoverMedicineLines}
         formatTime={formatTime}
         formatDateTime={formatDateTime}
         formatTimeAgo={formatTimeAgo}
         breastfeedSummary={breastfeedSummary}
         detailSummary={detailSummary}
         onSelectEntry={setSelectedEntryId}
+        onLogActivity={(category) => openSheet(category, null)}
         onLogSleep={() => openSheet("sleep", null)}
         onStartSleepTimer={startSleepWithOffset}
         onStopSleepTimer={stop}
@@ -1605,14 +1820,44 @@ export function Journal({
           serverNow,
         )}
       />
-      <AsipStashCard
-        key={familyId}
-        visible={dailySection === "asip-stash" && children.length > 0}
-        familyId={familyId}
-        entries={combinedEntries}
-        serverNow={serverNow}
-        formatDateTime={formatDateTime}
-      />
+      {dailySection === "asip-stash" && children.length > 0 && !pumpingEnabled ? (
+        <section className="module-disabled-card">
+          <h3>🫙 {t("trackedModuleDisabledTitle", { module: t("trackedModule_pumping") })}</h3>
+          <p className="portal-muted">
+            {canManageFamily
+              ? t("trackedModuleDisabledParentBody")
+              : t("trackedModuleDisabledCaregiverBody")}
+          </p>
+          <div className="module-disabled-actions">
+            {canManageFamily && onEnableModule && (
+              <button
+                type="button"
+                className="portal-primary"
+                disabled={busy}
+                onClick={() => void onEnableModule("pumping")}
+              >
+                {t("trackedTurnBackOn")}
+              </button>
+            )}
+            <Link to="/today" className="portal-secondary">
+              ← {t("today")}
+            </Link>
+          </div>
+        </section>
+      ) : (
+        <AsipStashCard
+          key={familyId}
+          visible={
+            dailySection === "asip-stash" &&
+            children.length > 0 &&
+            pumpingEnabled
+          }
+          familyId={familyId}
+          entries={combinedEntries}
+          serverNow={serverNow}
+          formatDateTime={formatDateTime}
+        />
+      )}
       {timezoneMismatch && (
         <p className="portal-muted" hidden={activeTab !== "record"}>
           {t("familyTimezoneHint")}: {familyTimezone}
@@ -1738,6 +1983,7 @@ export function Journal({
         dialogRef={pickerDialogRef}
         open={pickerOpen && activeTab === "record"}
         labels={labels}
+        enabledModules={enabledModules}
         onClose={() => setPickerOpen(false)}
         onPick={(type) => openSheet(type, null)}
       />
@@ -1759,6 +2005,7 @@ export function Journal({
       />
       <TimelineHistory
         visible={activeTab === "timeline"}
+        enabledModules={enabledModules}
         selectedChildId={selectedChild?.id}
         selectedTypes={selectedTypes}
         onToggleType={(type) =>

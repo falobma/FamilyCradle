@@ -192,21 +192,166 @@ export function targetRanges(
   });
 }
 
+const DAY_MS = 86_400_000;
 const CHART_FUTURE_CONTEXT_DAYS = 60;
-const CHART_FUTURE_CONTEXT_MS = CHART_FUTURE_CONTEXT_DAYS * 86_400_000;
+const BIRTH_RELEVANCE_MAX_GAP_DAYS = 120;
 
-export function growthChartDomain(points: GrowthPoint[]): {
+export function selectRelevantGrowthPoints<
+  T extends { id: string; time: number },
+>(points: T[]): T[] {
+  if (points.length === 0) return [];
+  const birthPoint = points.find((point) => point.id === "birth");
+  const recordedPoints = points.filter((point) => point.id !== "birth");
+  if (recordedPoints.length === 0) {
+    return birthPoint ? [birthPoint] : [];
+  }
+  if (!birthPoint) return recordedPoints;
+  const firstRecordedTime = Math.min(...recordedPoints.map((p) => p.time));
+  const gapDays = (firstRecordedTime - birthPoint.time) / DAY_MS;
+  if (gapDays <= BIRTH_RELEVANCE_MAX_GAP_DAYS) {
+    return [birthPoint, ...recordedPoints];
+  }
+  return recordedPoints;
+}
+
+export function growthChartDomain(
+  points: GrowthPoint[],
+  options?: { birthDate?: string; referenceTimes?: number[] },
+): {
   minTime: number;
   maxTime: number;
 } | null {
-  const recordedPoints = points.filter((point) => point.id !== "birth");
-  if (recordedPoints.length === 0) return null;
-  const pointTimes = recordedPoints.map((point) => point.time);
-  const minTime = Math.min(...pointTimes);
-  const maxTime = Math.max(...pointTimes);
+  const relevantPoints = selectRelevantGrowthPoints(points);
+  if (relevantPoints.length === 0) return null;
+
+  const pointTimes = relevantPoints.map((point) => point.time);
+  const dataMinTime = Math.min(...pointTimes);
+  const dataMaxTime = Math.max(...pointTimes);
+  const spanDays = (dataMaxTime - dataMinTime) / DAY_MS;
+
+  const birthPoint = points.find((point) => point.id === "birth");
+  const parsedBirth = options?.birthDate
+    ? Date.parse(`${options.birthDate}T00:00:00Z`)
+    : undefined;
+  const birthTime =
+    parsedBirth !== undefined && !Number.isNaN(parsedBirth)
+      ? parsedBirth
+      : birthPoint?.time;
+
+  const startsAtBirth =
+    birthTime !== undefined && Math.abs(dataMinTime - birthTime) < DAY_MS;
+  const latestAgeDays =
+    birthTime !== undefined
+      ? Math.max(0, (dataMaxTime - birthTime) / DAY_MS)
+      : null;
+  const isWeeklyRef =
+    latestAgeDays !== null ? latestAgeDays <= 91 : spanDays <= 91;
+
+  let leftPadDays: number;
+  let rightPadDays: number;
+
+  if (spanDays === 0) {
+    if (startsAtBirth) {
+      leftPadDays = 2;
+      rightPadDays = 14;
+    } else if (isWeeklyRef) {
+      leftPadDays =
+        latestAgeDays !== null
+          ? Math.max(4, Math.min(10, Math.ceil(latestAgeDays) + 2))
+          : 7;
+      rightPadDays = 14;
+    } else {
+      leftPadDays = 20;
+      rightPadDays = 35;
+    }
+  } else {
+    leftPadDays = startsAtBirth
+      ? Math.max(2, Math.min(10, Math.round(spanDays * 0.12)))
+      : Math.max(
+          isWeeklyRef ? 3 : 12,
+          Math.min(20, Math.round(spanDays * 0.15)),
+        );
+    rightPadDays = Math.min(
+      CHART_FUTURE_CONTEXT_DAYS,
+      Math.max(isWeeklyRef ? 10 : 25, Math.round(spanDays * 0.45)),
+    );
+  }
+
+  let minTime = dataMinTime - leftPadDays * DAY_MS;
+  let maxTime = dataMaxTime + rightPadDays * DAY_MS;
+
+  if (options?.referenceTimes && options.referenceTimes.length > 0) {
+    const sortedRefs = [...options.referenceTimes].sort((a, b) => a - b);
+    if (!startsAtBirth) {
+      let prevRef: number | null = null;
+      for (const refTime of sortedRefs) {
+        if (refTime <= dataMinTime) prevRef = refTime;
+        else break;
+      }
+      if (
+        prevRef !== null &&
+        prevRef < minTime &&
+        dataMinTime - prevRef <= 35 * DAY_MS
+      ) {
+        minTime = prevRef;
+      }
+    }
+    const nextRef = sortedRefs.find((refTime) => refTime >= dataMaxTime);
+    if (
+      nextRef !== undefined &&
+      nextRef > maxTime &&
+      nextRef - dataMaxTime <= 35 * DAY_MS
+    ) {
+      maxTime = nextRef;
+    }
+  }
+
+  return { minTime, maxTime };
+}
+
+export function growthTimeTicks(
+  minTime: number,
+  maxTime: number,
+  count = 4,
+): number[] {
+  if (!Number.isFinite(minTime) || !Number.isFinite(maxTime) || maxTime <= minTime) {
+    return [minTime];
+  }
+  const totalDays = Math.round((maxTime - minTime) / DAY_MS);
+  if (totalDays <= 1) return [minTime, maxTime];
+  const segments = Math.max(1, Math.min(count - 1, totalDays));
+  const ticks: number[] = [];
+  for (let i = 0; i <= segments; i += 1) {
+    const dayOffset = Math.round((totalDays * i) / segments);
+    const tick = minTime + dayOffset * DAY_MS;
+    if (ticks[ticks.length - 1] !== tick) {
+      ticks.push(tick);
+    }
+  }
+  return ticks;
+}
+
+export function weightForLengthDomain(
+  points: WeightForLengthPoint[],
+  refMin = 45,
+  refMax = 120,
+): { minLen: number; maxLen: number; points: WeightForLengthPoint[] } {
+  const relevantPoints = selectRelevantGrowthPoints(points);
+  if (relevantPoints.length === 0) {
+    return { minLen: refMin, maxLen: Math.min(refMax, 110), points: [] };
+  }
+  const lengths = relevantPoints.map((p) => p.lengthCm);
+  const dataMinLen = Math.min(...lengths);
+  const dataMaxLen = Math.max(...lengths);
+  const lenSpan = dataMaxLen - dataMinLen;
+  const leftPad = Math.max(3, Math.min(6, Math.round(lenSpan * 0.25) + 2));
+  const rightPad = Math.max(5, Math.min(10, Math.round(lenSpan * 0.45) + 4));
+  const minLen = Math.max(refMin - 2, Math.floor(dataMinLen) - leftPad);
+  const maxLen = Math.min(refMax, Math.ceil(dataMaxLen) + rightPad);
   return {
-    minTime,
-    maxTime: maxTime + CHART_FUTURE_CONTEXT_MS,
+    minLen,
+    maxLen: maxLen > minLen ? maxLen : minLen + 5,
+    points: relevantPoints,
   };
 }
 

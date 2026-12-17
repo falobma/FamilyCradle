@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { OptionSelector } from "../../components/OptionSelector";
 import { localDate, localDateTimeInput } from "./journalHelpers";
 
 function pad2(n: number): string {
@@ -20,7 +21,10 @@ function parseDateTimeParts(value: string) {
   };
 }
 
-function recentDayOptions(t: (key: string, fallback?: string) => string) {
+function recentDayOptions(
+  t: (key: string, fallback?: string) => string,
+  locale: string,
+) {
   const now = new Date();
   const options: Array<{ value: string; label: string }> = [];
   for (let offset = 0; offset < 7; offset += 1) {
@@ -31,7 +35,7 @@ function recentDayOptions(t: (key: string, fallback?: string) => string) {
     if (offset === 0) label = t("dayToday", "Hari ini");
     else if (offset === 1) label = t("dayYesterday", "Kemarin");
     else {
-      label = d.toLocaleDateString("id-ID", {
+      label = d.toLocaleDateString(locale, {
         weekday: "short",
         day: "numeric",
         month: "short",
@@ -41,9 +45,6 @@ function recentDayOptions(t: (key: string, fallback?: string) => string) {
   }
   return options;
 }
-
-const HOURS = Array.from({ length: 24 }, (_, i) => pad2(i));
-const MINUTES = Array.from({ length: 60 }, (_, i) => pad2(i));
 
 export function TimeFieldPicker({
   name,
@@ -60,10 +61,14 @@ export function TimeFieldPicker({
   defaultExpanded?: boolean;
   compactToggleLabel?: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [expanded, setExpanded] = useState(defaultExpanded);
   const parts = parseDateTimeParts(value);
-  const days = recentDayOptions((key, fallback) => t(key, fallback ?? key));
+  const locale = i18n.resolvedLanguage === "en" ? "en-US" : "id-ID";
+  const days = recentDayOptions(
+    (key, fallback) => t(key, fallback ?? key),
+    locale,
+  );
   const hasSelectedDay = days.some((d) => d.value === parts.date);
 
   function update(
@@ -86,7 +91,7 @@ export function TimeFieldPicker({
         <div className="clean-time-collapsed">
           <span className="clean-time-summary">
             {label ? `${label}: ` : ""}
-            <strong>{t("timeNowLabel", "Sekarang")}</strong> ({parts.hour}.
+            <strong>{t("timeNowLabel", "Sekarang")}</strong> ({parts.hour}:
             {parts.minute})
           </span>
           <button
@@ -113,10 +118,11 @@ export function TimeFieldPicker({
             </button>
           </div>
           <div className="clean-time-select-row">
-            <select
+            <OptionSelector
               aria-label={t("selectDate", "Tanggal")}
+              title={t("selectDate", "Tanggal")}
               value={parts.date}
-              onChange={(e) => update({ date: e.currentTarget.value })}
+              onChange={(nextDate) => update({ date: nextDate })}
             >
               {!hasSelectedDay && (
                 <option value={parts.date}>{parts.date}</option>
@@ -126,34 +132,24 @@ export function TimeFieldPicker({
                   {d.label}
                 </option>
               ))}
-            </select>
-            <div className="clean-time-hm">
-              <select
-                aria-label={t("hourLabel", "Jam")}
-                value={parts.hour}
-                onChange={(e) => update({ hour: e.currentTarget.value })}
-              >
-                {HOURS.map((h) => (
-                  <option key={h} value={h}>
-                    {h}
-                  </option>
-                ))}
-              </select>
-              <span className="clean-time-colon" aria-hidden="true">
-                :
-              </span>
-              <select
-                aria-label={t("minuteLabel", "Menit")}
-                value={parts.minute}
-                onChange={(e) => update({ minute: e.currentTarget.value })}
-              >
-                {MINUTES.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            </div>
+            </OptionSelector>
+            <input
+              type="time"
+              className="clean-time-input"
+              aria-label={label ?? t("time")}
+              value={`${parts.hour}:${parts.minute}`}
+              onChange={(e) => {
+                const nextTime = e.currentTarget.value;
+                if (/^\d{2}:\d{2}/.test(nextTime)) {
+                  const [h, m] = nextTime.split(":");
+                  update({
+                    hour: pad2(Number(h ?? 0)),
+                    minute: pad2(Number(m ?? 0)),
+                  });
+                }
+              }}
+              required
+            />
           </div>
         </div>
       )}

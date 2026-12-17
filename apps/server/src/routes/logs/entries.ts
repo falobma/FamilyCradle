@@ -1,6 +1,7 @@
 import {
   CreateLogEntrySchema,
   LogEntryDetailsSchemas,
+  LogEntryTypeSchema,
   UpdateLogEntrySchema,
   UuidSchema,
 } from "@familycradle/shared";
@@ -153,11 +154,30 @@ export function registerEntryRoutes(router: Router, db: Db) {
         !Number.isNaN(Date.parse(req.query.to))
           ? req.query.to
           : null;
+      const childIdFilter =
+        typeof req.query.childId === "string" &&
+        UuidSchema.safeParse(req.query.childId).success
+          ? req.query.childId
+          : null;
+      const typesFilter =
+        typeof req.query.types === "string"
+          ? req.query.types
+              .split(",")
+              .map((item) => item.trim())
+              .filter(Boolean)
+              .flatMap((item) => {
+                const parsed = LogEntryTypeSchema.safeParse(item);
+                return parsed.success ? [parsed.data] : [];
+              })
+          : [];
 
       const conditions = [
         eq(logEntry.familyId, fid),
         isNull(logEntry.deletedAt),
       ];
+      if (childIdFilter) conditions.push(eq(logEntry.childId, childIdFilter));
+      if (typesFilter.length > 0)
+        conditions.push(inArray(logEntry.type, typesFilter));
       if (before) conditions.push(lt(logEntry.startedAt, before));
       if (from) conditions.push(gte(logEntry.startedAt, from));
       if (to) conditions.push(lte(logEntry.startedAt, to));

@@ -1,7 +1,19 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatElapsed, localDate } from "./journalHelpers";
 import type { Entry } from "./journalHelpers";
+
+function isMobileViewportOrTouch(): boolean {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
+    return false;
+  }
+  return window.matchMedia(
+    "(hover: none), (pointer: coarse), (max-width: 760px)",
+  ).matches;
+}
 
 type Block = {
   id: string;
@@ -34,6 +46,26 @@ export function RoutineRhythmChart({
     dayLabel: string;
     block: Block;
   } | null>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const lastPointerTypeRef = useRef<string | null>(null);
+  const wasActiveOnPointerDownRef = useRef(false);
+
+  useEffect(() => {
+    if (!hovered) return;
+    const handleOutsidePointerDown = (event: PointerEvent) => {
+      if (
+        gridRef.current &&
+        event.target instanceof Node &&
+        !gridRef.current.contains(event.target)
+      ) {
+        setHovered(null);
+      }
+    };
+    document.addEventListener("pointerdown", handleOutsidePointerDown);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsidePointerDown);
+    };
+  }, [hovered]);
 
   const fmtClock = (ms: number) =>
     new Date(ms).toLocaleTimeString(timeLocale, {
@@ -209,8 +241,13 @@ export function RoutineRhythmChart({
         </div>
       </summary>
       <div
+        ref={gridRef}
         className="routine-rhythm-grid"
-        onMouseLeave={() => setHovered(null)}
+        onMouseLeave={() => {
+          if (lastPointerTypeRef.current !== "touch") {
+            setHovered(null);
+          }
+        }}
       >
         <div className="routine-rhythm-axis" aria-hidden="true">
           <span />
@@ -241,13 +278,29 @@ export function RoutineRhythmChart({
                         width: `${block.widthPct.toFixed(2)}%`,
                       }}
                       aria-label={`${day.label}: ${block.title}`}
-                      onMouseEnter={() =>
+                      onPointerDown={(event) => {
+                        lastPointerTypeRef.current = event.pointerType;
+                        wasActiveOnPointerDownRef.current =
+                          hovered?.block.id === block.id;
+                      }}
+                      onPointerEnter={(event) => {
+                        if (event.pointerType === "mouse") {
+                          lastPointerTypeRef.current = "mouse";
+                          setHovered({
+                            dayKey: day.dateKey,
+                            dayLabel: day.label,
+                            block,
+                          });
+                        }
+                      }}
+                      onMouseEnter={() => {
+                        if (lastPointerTypeRef.current === "touch") return;
                         setHovered({
                           dayKey: day.dateKey,
                           dayLabel: day.label,
                           block,
-                        })
-                      }
+                        });
+                      }}
                       onFocus={() =>
                         setHovered({
                           dayKey: day.dateKey,
@@ -261,7 +314,23 @@ export function RoutineRhythmChart({
                         )
                       }
                       onClick={() => {
-                        if (hovered?.block.id === block.id && onSelectEntry) {
+                        const isTouchOrMobile =
+                          lastPointerTypeRef.current === "touch" ||
+                          isMobileViewportOrTouch();
+                        if (isTouchOrMobile) {
+                          if (wasActiveOnPointerDownRef.current) {
+                            setHovered(null);
+                          } else {
+                            setHovered({
+                              dayKey: day.dateKey,
+                              dayLabel: day.label,
+                              block,
+                            });
+                          }
+                          wasActiveOnPointerDownRef.current = false;
+                          return;
+                        }
+                        if (onSelectEntry) {
                           onSelectEntry(block.entryId);
                         } else {
                           setHovered({

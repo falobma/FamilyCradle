@@ -11,6 +11,7 @@ import { sql } from "drizzle-orm";
 import {
   index,
   integer,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
@@ -167,6 +168,11 @@ export const family = sqliteTable("family", {
     .notNull()
     .default(
       '["bottle_shortcuts","quick_wet","quick_pup","sleep","breastfeed","bottle","diaper","pumping","mpasi","medicine"]',
+    ),
+  enabledModules: text("enabled_modules")
+    .notNull()
+    .default(
+      '["breastfeed","bottle","pumping","diaper","sleep","mpasi","illness"]',
     ),
   defaultChildId: text("default_child_id"),
   createdBy: text("created_by")
@@ -924,6 +930,84 @@ export const curhatDailySummary = sqliteTable(
   ],
 );
 
+export const medicinePlan = sqliteTable(
+  "medicine_plan",
+  {
+    id: text("id").primaryKey(),
+    familyId: text("family_id")
+      .notNull()
+      .references(() => family.id, { onDelete: "cascade" }),
+    childId: text("child_id")
+      .notNull()
+      .references(() => child.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    dose: real("dose").notNull(),
+    unit: text("unit", {
+      enum: [
+        "ml",
+        "mg",
+        "tetes",
+        "tablet",
+        "sachet",
+        "puff",
+        "oles",
+        "lainnya",
+      ],
+    }).notNull(),
+    route: text("route", {
+      enum: [
+        "oral",
+        "tetes_hidung",
+        "tetes_mata",
+        "tetes_telinga",
+        "oles",
+        "supositoria",
+        "inhalasi",
+        "lainnya",
+      ],
+    }),
+    concentration: text("concentration"),
+    mealTiming: text("meal_timing", {
+      enum: ["anytime", "before_meal", "after_meal", "with_meal"],
+    })
+      .notNull()
+      .default("anytime"),
+    scheduleMode: text("schedule_mode", {
+      enum: ["fixed_times", "interval"],
+    }).notNull(),
+    timesOfDay: text("times_of_day").notNull().default("[]"),
+    intervalHours: integer("interval_hours"),
+    maxDosesPer24h: integer("max_doses_per_24h"),
+    startDate: text("start_date").notNull(),
+    durationDays: integer("duration_days"),
+    instructions: text("instructions"),
+    status: text("status", {
+      enum: ["active", "paused", "completed"],
+    })
+      .notNull()
+      .default("active"),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+    updatedBy: text("updated_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    deletedAt: text("deleted_at"),
+    version: integer("version").notNull().default(1),
+    rev: integer("rev").notNull().default(1),
+  },
+  (table) => [
+    index("medicine_plan_family_child_idx").on(
+      table.familyId,
+      table.childId,
+      table.status,
+    ),
+    index("medicine_plan_family_rev_idx").on(table.familyId, table.rev),
+  ],
+);
+
 export const schema = {
   ...familyAuthSchema,
   sessionRelations,
@@ -934,6 +1018,7 @@ export const schema = {
   notificationLog,
   careSchedule,
   careScheduleCheck,
+  medicinePlan,
   aiInsight,
   aiUsage,
   child,

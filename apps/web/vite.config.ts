@@ -8,7 +8,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: "prompt",
+      registerType: "autoUpdate",
       manifest: {
         name: "FamilyCradle",
         short_name: "FamilyCradle",
@@ -48,10 +48,34 @@ export default defineConfig({
         ],
       },
       workbox: {
+        skipWaiting: true,
+        clientsClaim: true,
         cleanupOutdatedCaches: true,
         globPatterns: ["**/*.{css,html,js,png,svg,woff2}"],
+        globIgnores: [
+          "**/vendor-recharts-*.js",
+          "**/GrowthTrends-*.js",
+          "**/AiInsights-*.{js,css}",
+          "**/CurhatPage-*.js",
+        ],
         importScripts: ["/push-sw.js"],
         navigateFallbackDenylist: [/^\/api\//],
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith("/assets/"),
+            handler: "CacheFirst",
+            options: {
+              cacheName: "familycradle-lazy-assets",
+              expiration: {
+                maxEntries: 60,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+        ],
       },
     }),
   ],

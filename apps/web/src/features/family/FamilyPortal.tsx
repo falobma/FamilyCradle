@@ -8,9 +8,13 @@ import {
 } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router";
-import { QUICK_LOG_ACTIONS } from "@familycradle/shared";
-import type { QuickLogAction } from "@familycradle/shared";
+import { OptionSelector } from "../../components/OptionSelector";
+import { useNavigate, useSearchParams } from "react-router";
+import {
+  parseEnabledModules,
+  QUICK_LOG_ACTIONS,
+} from "@familycradle/shared";
+import type { QuickLogAction, TrackableModule } from "@familycradle/shared";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import type { ConfirmDialogState } from "../../components/ConfirmDialog";
 import { PersistentTimersBanner } from "../../components/PersistentTimersBanner";
@@ -25,6 +29,7 @@ import { ChildrenSection } from "./ChildrenSection";
 import {
   FamilyQuickLogCard,
   FamilySettingsSection,
+  TrackedModulesCard,
 } from "./FamilySettingsSection";
 import { JoinFamilyPanel } from "./JoinFamilyPanel";
 import { MembersSection } from "./MembersSection";
@@ -80,6 +85,7 @@ export type FamilyContextSummary = {
   defaultChildId: string | null;
   children: Child[];
   role: "mom" | "dad" | "caregiver";
+  enabledModules: TrackableModule[];
 };
 
 export function FamilyPortal({
@@ -107,6 +113,7 @@ export function FamilyPortal({
     | "reset-password";
   healthSection?:
     | "overview"
+    | "illness"
     | "vaccines"
     | "growth"
     | "milestones"
@@ -120,13 +127,14 @@ export function FamilyPortal({
     ((ctx: FamilyContextSummary | null) => void) | undefined;
   onSessionChange?: (signedIn: boolean) => void;
   onOpenSettings?: (
-    tab?: "children" | "routines" | "members" | "account",
+    tab?: "children" | "modules" | "routines" | "members" | "account",
   ) => void;
   onOpenToday?: () => void;
   resetToken?: string | null;
   onReturnToSignIn?: () => void;
 }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const tRef = useRef(t);
   useEffect(() => {
     tRef.current = t;
@@ -163,12 +171,13 @@ export function FamilyPortal({
   );
   const [searchParams, setSearchParams] = useSearchParams();
   const [settingsTabState, setSettingsTabState] = useState<
-    "children" | "routines" | "members" | "account"
+    "children" | "modules" | "routines" | "members" | "account"
   >("children");
   const tabParam = searchParams.get("tab");
   const settingsTab =
     view === "settings" &&
     (tabParam === "account" ||
+      tabParam === "modules" ||
       tabParam === "routines" ||
       tabParam === "members" ||
       tabParam === "children")
@@ -176,7 +185,7 @@ export function FamilyPortal({
       : settingsTabState;
 
   const setSettingsTab = (
-    nextTab: "children" | "routines" | "members" | "account",
+    nextTab: "children" | "modules" | "routines" | "members" | "account",
   ) => {
     setSettingsTabState(nextTab);
     if (searchParams.has("tab")) {
@@ -210,8 +219,11 @@ export function FamilyPortal({
     };
   });
 
-  const normalizeFamilyDetails = (details: FamilyDetails): FamilyDetails =>
-    details.role ? details : { ...details, role: details.myRole };
+  const normalizeFamilyDetails = (details: FamilyDetails): FamilyDetails => ({
+    ...details,
+    role: details.role ?? details.myRole,
+    enabledModules: parseEnabledModules(details.enabledModules),
+  });
 
   const selectFamily = useCallback(
     async (
@@ -669,6 +681,73 @@ export function FamilyPortal({
     setNotice(t("familySaved"));
   }
 
+  async function saveEnabledModules(
+    nextModules: TrackableModule[],
+    options: { stopRunningTimers?: boolean; skipPlanCheck?: boolean } = {},
+  ) {
+    if (!familyDetails) return;
+    const prevModules = parseEnabledModules(familyDetails.enabledModules);
+    const disablingIllness =
+      prevModules.includes("illness") && !nextModules.includes("illness");
+
+    if (disablingIllness && !options.skipPlanCheck) {
+      const activePlans = await apiRequest<{ items?: Array<{ name: string }> }>(
+        `/api/families/${familyDetails.id}/medicine-plans`,
+      ).catch(() => ({ items: [] }));
+      const count = activePlans.items?.length ?? 0;
+      if (count > 0) {
+        setConfirmState({
+          title: t("trackedDisableIllnessTitle"),
+          message: t("trackedDisableIllnessConfirm", { count }),
+          confirmLabel: t("trackedDisableProceed"),
+          danger: true,
+          onConfirm: () =>
+            runAction(() =>
+              saveEnabledModules(nextModules, {
+                ...options,
+                skipPlanCheck: true,
+              }),
+            ),
+        });
+        return;
+      }
+    }
+
+    try {
+      await apiRequest(`/api/families/${familyDetails.id}`, "PATCH", {
+        enabledModules: nextModules,
+        ...(options.stopRunningTimers ? { stopRunningTimers: true } : {}),
+      });
+      await selectFamily(familyDetails.id);
+      setNotice(t("trackedModulesSaved"));
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.code === "ACTIVE_TIMERS") {
+        setConfirmState({
+          title: t("trackedActiveTimersTitle"),
+          message: t("trackedActiveTimersConfirm"),
+          confirmLabel: t("trackedStopTimersAndSave"),
+          danger: true,
+          onConfirm: () =>
+            runAction(() =>
+              saveEnabledModules(nextModules, {
+                stopRunningTimers: true,
+                skipPlanCheck: true,
+              }),
+            ),
+        });
+        return;
+      }
+      throw error;
+    }
+  }
+
+  async function enableSingleModule(mod: TrackableModule) {
+    if (!familyDetails) return;
+    const current = parseEnabledModules(familyDetails.enabledModules);
+    if (current.includes(mod)) return;
+    await runAction(() => saveEnabledModules([...current, mod]));
+  }
+
   async function changeMyRole(role: "mom" | "dad") {
     if (!familyDetails) return;
     await apiRequest(`/api/families/${familyDetails.id}/members/me`, "PATCH", {
@@ -845,6 +924,7 @@ export function FamilyPortal({
         defaultChildId: familyDetails.defaultChildId,
         children: familyDetails.children,
         role: familyDetails.role,
+        enabledModules: parseEnabledModules(familyDetails.enabledModules),
       });
     } else if (phase !== "loading") {
       onFamilyContextChange(null);
@@ -984,10 +1064,14 @@ export function FamilyPortal({
               </label>
               <label>
                 {t("yourRole")}
-                <select defaultValue="mom" name="role">
+                <OptionSelector
+                  defaultValue="mom"
+                  name="role"
+                  title={t("yourRole")}
+                >
                   <option value="mom">{t("mom")}</option>
                   <option value="dad">{t("dad")}</option>
-                </select>
+                </OptionSelector>
               </label>
               <button className="portal-primary" disabled={busy} type="submit">
                 {t("createFamily")}
@@ -1068,12 +1152,17 @@ export function FamilyPortal({
             >
               <Journal
                 familyId={familyDetails.id}
+                role={familyDetails.role}
                 children={familyDetails.children}
                 pumpingSideMode={familyDetails.pumpingSideMode}
                 quickBottleMl={familyDetails.quickBottleMl}
                 quickLogActions={
                   familyDetails.quickLogActions ?? [...QUICK_LOG_ACTIONS]
                 }
+                enabledModules={parseEnabledModules(
+                  familyDetails.enabledModules,
+                )}
+                onEnableModule={enableSingleModule}
                 defaultChildId={activeChildId ?? familyDetails.defaultChildId}
                 familyTimezone={familyDetails.timezone}
                 initialTab={view === "timeline" ? "timeline" : "record"}
@@ -1094,11 +1183,17 @@ export function FamilyPortal({
               fallback={<p className="portal-loading">{t("loading")}</p>}
             >
               <HealthRecords
+                familyId={familyDetails.id}
                 children={familyDetails.children}
                 role={familyDetails.role}
+                enabledModules={parseEnabledModules(
+                  familyDetails.enabledModules,
+                )}
+                onEnableModule={enableSingleModule}
                 defaultChildId={activeChildId ?? familyDetails.defaultChildId}
                 consentEnabled={familyDetails.aiConsent}
                 onOpenSettings={() => onOpenSettings?.()}
+                onNavigateHealth={(path) => void navigate(path)}
                 initialTab={
                   view === "ai-insights"
                     ? "insights"
@@ -1163,6 +1258,7 @@ export function FamilyPortal({
                   {(
                     [
                       { id: "children", label: t("settingsTabChildren") },
+                      { id: "modules", label: t("settingsTabModules") },
                       { id: "routines", label: t("settingsTabRoutines") },
                       { id: "members", label: t("settingsTabMembers") },
                       { id: "account", label: t("settingsTabAccount") },
@@ -1211,11 +1307,24 @@ export function FamilyPortal({
               </div>
             )}
 
+            {view === "settings" && settingsTab === "modules" && (
+              <TrackedModulesCard
+                familyDetails={familyDetails}
+                busy={busy}
+                onSaveModules={(mods) =>
+                  runAction(() => saveEnabledModules(mods))
+                }
+              />
+            )}
+
             {view === "settings" && settingsTab === "routines" && (
               <div className="settings-card" id="settings-schedules">
                 <ScheduleSettings
                   familyId={familyDetails.id}
                   role={familyDetails.role}
+                  enabledModules={parseEnabledModules(
+                    familyDetails.enabledModules,
+                  )}
                 />
               </div>
             )}

@@ -187,7 +187,8 @@ describe("HealthRecords", () => {
     expect(await screen.findByText("750 ml / day")).toBeInTheDocument();
     expect(screen.getByText(/75–120 minutes after waking/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Growth" }));
+    // Navigate from Health Hub to Growth sub-page
+    await user.click(screen.getByRole("button", { name: /Growth/i }));
     expect(
       await screen.findByRole("button", { name: "Doctor visit summary" }),
     ).toBeInTheDocument();
@@ -195,11 +196,14 @@ describe("HealthRecords", () => {
       await screen.findByText("Recent growth", {}, { timeout: 3000 }),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Vaccines" }));
+    // Return to Health Hub via back button, then open Vaccines
+    await user.click(screen.getByRole("button", { name: /Health/i }));
+    await user.click(screen.getByRole("button", { name: /Vaccines/i }));
     expect(await screen.findByText("DTP 1")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /⚙️ Schedule/i }));
-    await user.selectOptions(screen.getByLabelText("DTP schedule"), "2-4-6");
+    await user.click(screen.getByLabelText("DTP schedule"));
+    await user.click(screen.getByRole("option", { name: "2–4–6" }));
     await waitFor(() =>
       expect(
         calls.some(
@@ -211,7 +215,9 @@ describe("HealthRecords", () => {
       ).toBe(true),
     );
 
-    await user.click(screen.getByRole("tab", { name: "Milestones" }));
+    // Return to Health Hub and open Milestones
+    await user.click(screen.getByRole("button", { name: /Health/i }));
+    await user.click(screen.getByRole("button", { name: /Milestones/i }));
     const milestoneCheckbox = await screen.findByLabelText(
       "Smiles when spoken to",
     );
@@ -226,8 +232,9 @@ describe("HealthRecords", () => {
         ),
       ).toBe(true),
     );
+    await user.click(screen.getByRole("button", { name: /Health/i }));
     expect(
-      screen.getByRole("tab", { name: "AI Insights" }),
+      screen.getByRole("button", { name: /AI Insights/i }),
     ).toBeInTheDocument();
   });
 });

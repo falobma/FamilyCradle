@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TRACKABLE_MODULES, TrackableModuleSchema } from "./modules.ts";
 
 export {
   wfaReferenceAtAge,
@@ -263,6 +264,11 @@ export const LogEntryDetailsSchemas = {
     nextDoseInHours: z.number().int().min(1).max(48).optional(),
     temperatureC: z.number().min(34).max(43).optional(),
     symptoms: z.array(z.enum(SYMPTOM_KINDS)).max(10).optional(),
+    planId: UuidSchema.optional(),
+    slotTime: z
+      .string()
+      .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
+      .optional(),
   }),
   symptom: z
     .strictObject({
@@ -455,6 +461,11 @@ export const UpdateFamilySchema = z
       .array(QuickLogActionSchema)
       .max(QUICK_LOG_ACTIONS.length)
       .optional(),
+    enabledModules: z
+      .array(TrackableModuleSchema)
+      .max(TRACKABLE_MODULES.length)
+      .optional(),
+    stopRunningTimers: z.boolean().optional(),
   })
   .refine((value) => Object.keys(value).length > 0);
 
@@ -690,3 +701,5 @@ export const CurhatSummarizeSchema = z.strictObject({
 
 export * from "./health.ts";
 export * from "./schedule.ts";
+export * from "./medicine-plan.ts";
+export * from "./modules.ts";

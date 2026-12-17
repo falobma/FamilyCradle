@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { OptionSelector } from "../../components/OptionSelector";
 import { healthApi as api } from "../../lib/healthApi";
 
 type FoodItem = {
@@ -158,18 +159,19 @@ export function FoodsAllergensTab({ childId }: { childId: string }) {
           value={nameDraft}
           onChange={(event) => setNameDraft(event.currentTarget.value)}
         />
-        <select
+        <OptionSelector
           value={groupDraft}
-          onChange={(event) =>
-            setGroupDraft(event.currentTarget.value as (typeof FOOD_GROUPS)[number])
+          onChange={(next) =>
+            setGroupDraft(next as (typeof FOOD_GROUPS)[number])
           }
+          aria-label={t("foodGroup", "Food group")}
         >
           {FOOD_GROUPS.map((group) => (
             <option key={group} value={group}>
               {t(`foodGroup_${group}`)}
             </option>
           ))}
-        </select>
+        </OptionSelector>
         <label className="foods-allergen-toggle">
           <input
             type="checkbox"

@@ -1,8 +1,27 @@
 import { createServer } from "node:http";
+import { networkInterfaces } from "node:os";
 import pino from "pino";
 import type { Logger } from "pino";
 import { loadEnvironmentFile, readEnvironment } from "./config.js";
 import type { Environment } from "./config.js";
+
+function devLanOrigins(env: Environment): string[] {
+  if (env.NODE_ENV !== "development") return [];
+  const appUrl = new URL(env.APP_URL);
+  if (appUrl.hostname !== "localhost" && appUrl.hostname !== "127.0.0.1") {
+    return [];
+  }
+  const origins = new Set<string>();
+  const portSuffix = appUrl.port ? `:${appUrl.port}` : "";
+  for (const entries of Object.values(networkInterfaces())) {
+    for (const entry of entries ?? []) {
+      if (entry.family === "IPv4" && !entry.internal) {
+        origins.add(`${appUrl.protocol}//${entry.address}${portSuffix}`);
+      }
+    }
+  }
+  return [...origins];
+}
 
 if (process.env.NODE_ENV !== "production") {
   loadEnvironmentFile();
@@ -30,6 +49,7 @@ async function initApi(env: Environment, log: Logger) {
     { createReportRouter },
     { createReminderRouter },
     { createScheduleRouter },
+    { createMedicinePlanRouter },
     { createMeRouter },
   ] = await Promise.all([
     import("better-auth/node"),
@@ -50,6 +70,7 @@ async function initApi(env: Environment, log: Logger) {
     import("./routes/reports.js"),
     import("./routes/reminders.js"),
     import("./routes/schedules.js"),
+    import("./routes/medicines.js"),
     import("./routes/me.js"),
   ]);
 
@@ -58,7 +79,20 @@ async function initApi(env: Environment, log: Logger) {
     await database.client.execute("PRAGMA foreign_keys = ON");
   }
 
-  const auth = createAuth(env, database.db, createEmailTransport(env), log);
+  const extraDevOrigins = devLanOrigins(env);
+  if (extraDevOrigins.length > 0) {
+    log.info(
+      { origins: extraDevOrigins },
+      "Allowing local network origins in development mode",
+    );
+  }
+  const auth = createAuth(
+    env,
+    database.db,
+    createEmailTransport(env),
+    log,
+    extraDevOrigins,
+  );
   const apiRouter = Router();
   const internalJobs = createInternalJobHandlers(database.db, env);
   apiRouter.use(createFamilyRouter(database.db));
@@ -85,10 +119,12 @@ async function initApi(env: Environment, log: Logger) {
   apiRouter.use(createReportRouter(database.db));
   apiRouter.use(createReminderRouter(database.db, env));
   apiRouter.use(createScheduleRouter(database.db));
+  apiRouter.use(createMedicinePlanRouter(database.db));
   apiRouter.use(createMeRouter(database.db));
 
   const app = createApp({
     appOrigin: env.APP_URL,
+    extraAllowedOrigins: extraDevOrigins,
     apiAuthMiddleware: requireSession(auth),
     apiRateLimitMiddleware: apiRateLimitMiddleware(database.db),
     apiRouter,

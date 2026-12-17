@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { FormEvent, RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { OptionSelector } from "../../components/OptionSelector";
 import { localDateTimeToUtcMs } from "@familycradle/shared";
 import { enqueueMutation, isRetryableFailure } from "../../lib/offlineCache";
 import { api, JournalApiError, uuidV7 } from "./journalHelpers";
@@ -411,18 +412,17 @@ function ScheduleCheckModalInner({
             <div className="schedule-log-fields">
               <label>
                 {t("milkType")}
-                <select
+                <OptionSelector
                   value={bottleType}
-                  onChange={(event) =>
-                    setBottleType(
-                      event.target.value as "formula" | "asip" | "mixed",
-                    )
+                  title={t("milkType")}
+                  onChange={(next) =>
+                    setBottleType(next as "formula" | "asip" | "mixed")
                   }
                 >
                   <option value="asip">ASI</option>
                   <option value="formula">{t("formula")}</option>
                   <option value="mixed">{t("mixedMilk")}</option>
-                </select>
+                </OptionSelector>
               </label>
               <div className="schedule-quick-chips">
                 {quickBottleMl.map((ml) => (
@@ -454,16 +454,17 @@ function ScheduleCheckModalInner({
             <div className="schedule-log-fields">
               <label>
                 {t("scheduleSideLabel")}
-                <select
+                <OptionSelector
                   value={bfSide}
-                  onChange={(event) =>
-                    setBfSide(event.target.value as "both" | "left" | "right")
+                  title={t("scheduleSideLabel")}
+                  onChange={(next) =>
+                    setBfSide(next as "both" | "left" | "right")
                   }
                 >
                   <option value="both">{t("bothSides")}</option>
                   <option value="left">{t("left")}</option>
                   <option value="right">{t("right")}</option>
-                </select>
+                </OptionSelector>
               </label>
               <div className="schedule-quick-chips">
                 {[5, 10, 15, 20].map((mins) => (

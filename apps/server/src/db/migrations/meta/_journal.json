@@ -134,6 +134,20 @@
       "when": 1797439523230,
       "tag": "0018_ordinary_lady_ursula",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1797522448908,
+      "tag": "0019_yielding_steel_serpent",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1797524866562,
+      "tag": "0020_faulty_sabretooth",
+      "breakpoints": true
     }
   ]
 }

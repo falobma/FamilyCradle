@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { DateFieldPicker } from "../../components/DateFieldPicker";
 import { healthApi as api } from "../../lib/healthApi";
 
 type MilestoneItem = {
@@ -273,16 +274,16 @@ export function MilestonesTab({
                         <div className="milestone-meta-row">
                           <label className="milestone-date-field">
                             <span>{t("milestonesAchievedOn")}</span>
-                            <input
-                              type="date"
+                            <DateFieldPicker
                               min={childDob}
                               max={todayDate()}
                               value={item.achievedOn ?? ""}
+                              title={t("milestonesAchievedOn")}
                               disabled={busyId === item.id}
-                              onChange={(event) =>
+                              onChange={(nextValue) =>
                                 void updateMilestone(item, {
                                   achieved: true,
-                                  achievedOn: event.currentTarget.value || null,
+                                  achievedOn: nextValue || null,
                                 })
                               }
                             />

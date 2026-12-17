@@ -1153,4 +1153,77 @@ describe("log entry routes", () => {
       .set("x-test-user", userId);
     expect(expiredRestore.status).toBe(404);
   });
+
+  it("filters logs by optional childId and comma-separated types", async () => {
+    const now = new Date().toISOString();
+    const otherChildId = "019ac600-0000-7000-8000-000000000191";
+    await db.insert(child).values({
+      id: otherChildId,
+      familyId,
+      name: "Sibling",
+      sex: "male",
+      dateOfBirth: "2025-06-01",
+      birthWeightG: 3200,
+      createdBy: userId,
+      createdAt: now,
+      updatedAt: now,
+      updatedBy: userId,
+    });
+
+    await request(app)
+      .post(`/api/families/${familyId}/logs`)
+      .set("x-test-user", userId)
+      .send({
+        id: "019ac600-0000-7000-8000-000000000192",
+        childId,
+        type: "symptom",
+        startedAt: now,
+        details: { temperatureC: 38.4, symptoms: ["fever"] },
+      });
+    await request(app)
+      .post(`/api/families/${familyId}/logs`)
+      .set("x-test-user", userId)
+      .send({
+        id: "019ac600-0000-7000-8000-000000000193",
+        childId,
+        type: "medicine",
+        startedAt: now,
+        details: { name: "Paracetamol", dose: 2.5, unit: "ml" },
+      });
+    await request(app)
+      .post(`/api/families/${familyId}/logs`)
+      .set("x-test-user", userId)
+      .send({
+        id: "019ac600-0000-7000-8000-000000000194",
+        childId: otherChildId,
+        type: "symptom",
+        startedAt: now,
+        details: { temperatureC: 37.9, symptoms: ["cough"] },
+      });
+    await request(app)
+      .post(`/api/families/${familyId}/logs`)
+      .set("x-test-user", userId)
+      .send({
+        id: "019ac600-0000-7000-8000-000000000195",
+        childId,
+        type: "sleep",
+        startedAt: now,
+        endedAt: now,
+        details: { category: "nap" },
+      });
+
+    const filtered = await request(app)
+      .get(
+        `/api/families/${familyId}/logs?childId=${childId}&types=symptom,medicine`,
+      )
+      .set("x-test-user", userId);
+    expect(filtered.status).toBe(200);
+    const ids = (filtered.body.items as Array<{ id: string }>).map(
+      (item) => item.id,
+    );
+    expect(ids).toContain("019ac600-0000-7000-8000-000000000192");
+    expect(ids).toContain("019ac600-0000-7000-8000-000000000193");
+    expect(ids).not.toContain("019ac600-0000-7000-8000-000000000194");
+    expect(ids).not.toContain("019ac600-0000-7000-8000-000000000195");
+  });
 });

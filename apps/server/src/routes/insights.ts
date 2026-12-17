@@ -1,4 +1,9 @@
 import { createHash } from "node:crypto";
+import {
+  isFeedingEnabled,
+  isModuleEnabled,
+  parseEnabledModules,
+} from "@familycradle/shared";
 import { and, desc, eq, gte, isNull, lt, lte, sql } from "drizzle-orm";
 import { Router } from "express";
 import {
@@ -120,6 +125,7 @@ export function createInsightsRouter(
         familyId: family.id,
         timezone: family.timezone,
         aiConsent: family.aiConsent,
+        enabledModules: family.enabledModules,
         childId: child.id,
         dateOfBirth: child.dateOfBirth,
         sex: child.sex,
@@ -531,6 +537,7 @@ export function createInsightsRouter(
           "There is not enough recent journal data.",
         );
 
+      const enabledModules = parseEnabledModules(context.enabledModules);
       const missingData: string[] = [];
       if (kind === "pattern") {
         if (recent.daysWithLogs < 14)
@@ -542,13 +549,23 @@ export function createInsightsRouter(
             "No recorded growth measurements in the 14-day window.",
           );
         if (
+          (isFeedingEnabled(enabledModules) ||
+            isModuleEnabled(enabledModules, "pumping")) &&
           recent.feeding.bottleSessions === 0 &&
           recent.feeding.breastfeedingSessions === 0 &&
           recent.feeding.pumpingSessions === 0
         )
           missingData.push("No feeding records.");
-        if (recent.sleep.sessions === 0) missingData.push("No sleep records.");
-        if (recent.mpasiMeals === 0) missingData.push("No MPASI records.");
+        if (
+          isModuleEnabled(enabledModules, "sleep") &&
+          recent.sleep.sessions === 0
+        )
+          missingData.push("No sleep records.");
+        if (
+          isModuleEnabled(enabledModules, "mpasi") &&
+          recent.mpasiMeals === 0
+        )
+          missingData.push("No MPASI records.");
       } else if (kind === "milk_suggestion") {
         const totalMilkLogs =
           recent.feeding.bottleSessions +
@@ -593,6 +610,7 @@ export function createInsightsRouter(
         },
         language,
         kind,
+        trackedModules: enabledModules,
         data: recent,
         populationComparison: data.populationComparison,
         missingData,

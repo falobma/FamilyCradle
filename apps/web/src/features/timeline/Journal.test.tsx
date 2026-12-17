@@ -204,10 +204,14 @@ describe("Journal", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
     await user.click(screen.getByRole("button", { name: /MPASI/ }));
-    expect(screen.getByRole("option", { name: "Smooth puree" })).toHaveValue(
-      "puree_halus",
-    );
+    const textureTrigger = screen.getByRole("combobox", { name: "Texture" });
+    expect(textureTrigger).toHaveTextContent("Smooth puree");
+    await user.click(textureTrigger);
+    expect(
+      screen.getByRole("option", { name: "Smooth puree" }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "puree_halus" })).toBeNull();
+    await user.click(screen.getByRole("option", { name: "Smooth puree" }));
 
     const foodCheckbox = await screen.findByRole("checkbox", {
       name: /Egg/,

@@ -239,13 +239,12 @@ describe("FamilyPortal", () => {
     await user.click(screen.getByRole("tab", { name: "Children" }));
     await user.click(screen.getByRole("button", { name: "+ Add child" }));
     await user.type(screen.getByLabelText("Child’s name"), "Raka");
-    await user.type(screen.getByLabelText("Date of birth"), "2026-03-01");
+    await user.click(screen.getByLabelText("Date of birth"));
+    await user.click(screen.getByRole("button", { name: "Today" }));
     await user.type(screen.getByLabelText("Birth weight (grams)"), "3100");
     await user.type(screen.getByLabelText("Birth length (cm)"), "48.5");
-    await user.selectOptions(
-      screen.getByLabelText("Feeding mode"),
-      "breastmilk",
-    );
+    await user.click(screen.getByRole("combobox", { name: "Feeding mode" }));
+    await user.click(screen.getByRole("option", { name: "Breastmilk only" }));
     await user.type(screen.getByLabelText("Gestational age (weeks)"), "38");
     await user.type(screen.getByLabelText("Allergies note"), "Egg");
     await user.click(screen.getByRole("button", { name: "Save profile" }));
@@ -403,7 +402,7 @@ describe("FamilyPortal", () => {
     ).toBeInTheDocument();
     expect(await screen.findByText("700 ml / day")).toBeInTheDocument();
     expect(
-      screen.getByRole("tab", { name: "AI Insights" }),
+      screen.getByRole("button", { name: /AI Insights/i }),
     ).toBeInTheDocument();
   });
 
@@ -534,8 +533,9 @@ describe("FamilyPortal", () => {
       </MemoryRouter>,
     );
 
-    const insightsTab = await screen.findByRole("tab", { name: "AI Insights" });
-    expect(insightsTab).toHaveAttribute("aria-selected", "true");
+    expect(
+      await screen.findByRole("heading", { name: /AI Insights/i }),
+    ).toBeInTheDocument();
     expect(
       await screen.findByRole("heading", { name: "Insights and suggestions" }),
     ).toBeInTheDocument();

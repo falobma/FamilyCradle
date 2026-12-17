@@ -1,5 +1,6 @@
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { DateFieldPicker } from "../../components/DateFieldPicker";
 import type { GrowthTarget } from "../../lib/growth-trends";
 import type { Child } from "./growthHelpers";
 
@@ -66,9 +67,9 @@ export function GrowthTargetsSection({
         >
           <label>
             {t("growthTargetDate")}
-            <input
+            <DateFieldPicker
               name="targetDate"
-              type="date"
+              title={t("growthTargetDate")}
               min={child.dateOfBirth}
               required
             />

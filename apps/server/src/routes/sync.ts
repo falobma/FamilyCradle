@@ -17,6 +17,7 @@ import {
   growthMeasurement,
   growthTarget,
   logEntry,
+  medicinePlan,
   mpasiFood,
 } from "../db/schema.js";
 
@@ -33,7 +34,8 @@ type SyncTable =
   | "family"
   | "ai_insight"
   | "care_schedule"
-  | "care_schedule_check";
+  | "care_schedule_check"
+  | "medicine_plan";
 type SyncRow = { id: string; rev: number };
 type SyncItem = {
   table: SyncTable;
@@ -134,6 +136,7 @@ export function createSyncRouter(db: Db) {
         insights,
         schedules,
         scheduleChecks,
+        medicinePlans,
       ] = await Promise.all([
         db
           .select()
@@ -230,6 +233,17 @@ export function createSyncRouter(db: Db) {
           )
           .orderBy(asc(careScheduleCheck.rev))
           .limit(PageSize + 1),
+        db
+          .select()
+          .from(medicinePlan)
+          .where(
+            and(
+              eq(medicinePlan.familyId, familyId),
+              changed(medicinePlan.rev),
+            ),
+          )
+          .orderBy(asc(medicinePlan.rev))
+          .limit(PageSize + 1),
       ]);
 
       const candidates = [
@@ -245,6 +259,7 @@ export function createSyncRouter(db: Db) {
         ...itemsFor("ai_insight", insights),
         ...itemsFor("care_schedule", schedules),
         ...itemsFor("care_schedule_check", scheduleChecks),
+        ...itemsFor("medicine_plan", medicinePlans),
       ].sort(
         (left, right) =>
           left.rev - right.rev ||

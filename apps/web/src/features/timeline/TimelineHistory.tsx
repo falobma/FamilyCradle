@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import { isLogTypeEnabled } from "@familycradle/shared";
+import type { TrackableModule } from "@familycradle/shared";
 import { api, localDate, types } from "./journalHelpers";
 import { ActivityIcon } from "../../components/ActivityIcon";
 import type { CurhatDailySummaryItem } from "../curhat/CurhatPage";
@@ -43,6 +45,7 @@ function computeDayQuickTotals(entries: Entry[]) {
 
 export function TimelineHistory({
   visible,
+  enabledModules,
   selectedTypes,
   onToggleType,
   onSelectAllTypes,
@@ -72,6 +75,7 @@ export function TimelineHistory({
   selectedChildId,
 }: {
   visible: boolean;
+  enabledModules?: TrackableModule[] | undefined;
   selectedTypes: string[];
   onToggleType: (type: string) => void;
   onSelectAllTypes?: () => void;
@@ -233,7 +237,15 @@ export function TimelineHistory({
                     {t("growthFilterAll")}
                   </button>
                 )}
-                {types.map((type) => (
+                {types
+                  .filter(
+                    (type) =>
+                      isLogTypeEnabled(enabledModules, type) ||
+                      historyGroups.some((group) =>
+                        group.entries.some((entry) => entry.type === type),
+                      ),
+                  )
+                  .map((type) => (
                   <button
                     className="portal-inline-button"
                     aria-pressed={!allSelected && selectedTypes.includes(type)}

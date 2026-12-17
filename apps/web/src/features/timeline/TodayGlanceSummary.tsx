@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import { isFeedingEnabled, isModuleEnabled } from "@familycradle/shared";
+import type { TrackableModule } from "@familycradle/shared";
 import { ActivityIcon } from "../../components/ActivityIcon";
 import { LiveTimer } from "../../components/LiveTimer";
+import { OptionSelector } from "../../components/OptionSelector";
 import { formatElapsed } from "./journalHelpers";
 import type { Child, Entry } from "./journalHelpers";
 import type { TodayHealthSummary } from "./journalFormatting";
@@ -38,6 +41,7 @@ export function TodayGlanceSummary({
   breastfeedSummary,
   detailSummary,
   onSelectEntry,
+  onLogActivity,
   onLogSleep,
   onStartSleepTimer,
   onStopSleepTimer,
@@ -45,6 +49,9 @@ export function TodayGlanceSummary({
   medianFeedIntervalMs = null,
   showHandover = false,
   handoverOnly = false,
+  handoverFeverLine = null,
+  handoverMedicineLines = [],
+  enabledModules,
 }: {
   visible: boolean;
   serverNow: number;
@@ -73,6 +80,7 @@ export function TodayGlanceSummary({
   breastfeedSummary: (entry: Entry) => string;
   detailSummary: (entry: Entry) => string;
   onSelectEntry: (entryId: string) => void;
+  onLogActivity?: (category: GlanceCategory) => void;
   onLogSleep?: () => void;
   onStartSleepTimer?: (offsetMinutes?: number) => Promise<void>;
   onStopSleepTimer?: (entry: Entry, offsetMinutes?: number) => Promise<void>;
@@ -80,6 +88,9 @@ export function TodayGlanceSummary({
   medianFeedIntervalMs?: number | null;
   showHandover?: boolean;
   handoverOnly?: boolean;
+  handoverFeverLine?: string | null;
+  handoverMedicineLines?: string[];
+  enabledModules?: TrackableModule[] | undefined;
 }) {
   const { t } = useTranslation();
   const [activeCategory, setActiveCategory] = useState<GlanceCategory | null>(
@@ -149,9 +160,16 @@ export function TodayGlanceSummary({
   })();
 
   async function shareHandoverSummary() {
-    if (handoverEntries.length === 0) return;
+    if (
+      handoverEntries.length === 0 &&
+      !handoverFeverLine &&
+      handoverMedicineLines.length === 0
+    )
+      return;
     const lines = [
       `FamilyCradle — ${t("handoverShareTitle")}`,
+      ...(handoverFeverLine ? [`🌡️ ${handoverFeverLine}`] : []),
+      ...handoverMedicineLines.map((line) => `💊 ${line}`),
       ...handoverEntries.map((entry) => {
         const childSuffix =
           entry.childId && childrenList.length > 1
@@ -368,8 +386,11 @@ export function TodayGlanceSummary({
             </div>
           )}
           <span className="today-section-label">{t("todayAtAGlance")}</span>
-          <div className="today-bento-primary">
-            <div className="today-bento-card is-milk-card">
+          {(isFeedingEnabled(enabledModules) ||
+            isModuleEnabled(enabledModules, "sleep")) && (
+            <div className="today-bento-primary">
+              {isFeedingEnabled(enabledModules) && (
+                <div className="today-bento-card is-milk-card">
               <div className="today-bento-head-row">
                 <button
                   type="button"
@@ -403,62 +424,69 @@ export function TodayGlanceSummary({
                   ✨ AI
                 </Link>
               </div>
-              {currentHealthSummary ? (
-                currentHealthSummary.milkTarget.targetMl === null ? (
-                  <strong className="today-bento-metric">
-                    {t("feedingFrequency", {
-                      count: currentHealthSummary.milkTarget.feedingCountToday,
-                    })}
-                  </strong>
-                ) : (
-                  <>
+              <div className="today-bento-milk-body">
+                {currentHealthSummary ? (
+                  currentHealthSummary.milkTarget.targetMl === null ? (
                     <strong className="today-bento-metric">
-                      {currentHealthSummary.milkTarget.consumedMlToday} /{" "}
-                      {currentHealthSummary.milkTarget.targetMl} ml
+                      {t("feedingFrequency", {
+                        count:
+                          currentHealthSummary.milkTarget.feedingCountToday,
+                      })}
                     </strong>
-                    <div
-                      aria-label={t("milkTargetTitle")}
-                      aria-valuemax={100}
-                      aria-valuemin={0}
-                      aria-valuenow={Math.min(
-                        100,
-                        Math.max(
-                          0,
-                          currentHealthSummary.milkTarget.progressPercent ?? 0,
-                        ),
-                      )}
-                      aria-valuetext={`${Math.min(
-                        100,
-                        Math.max(
-                          0,
-                          currentHealthSummary.milkTarget.progressPercent ?? 0,
-                        ),
-                      )}%`}
-                      className={`health-progress ${
-                        (currentHealthSummary.milkTarget.progressPercent ?? 0) <
-                        50
-                          ? "neutral"
-                          : (currentHealthSummary.milkTarget.progressPercent ??
-                                0) < 100
-                            ? "amber"
-                            : "complete"
-                      }`}
-                      role="meter"
-                    >
-                      <span
-                        style={{
-                          width: `${Math.min(100, Math.max(0, currentHealthSummary.milkTarget.progressPercent ?? 0))}%`,
-                        }}
-                      />
-                    </div>
-                  </>
-                )
-              ) : (
-                <strong className="today-bento-metric">{bottleMl} ml</strong>
+                  ) : (
+                    <>
+                      <strong className="today-bento-metric">
+                        {currentHealthSummary.milkTarget.consumedMlToday} /{" "}
+                        {currentHealthSummary.milkTarget.targetMl} ml
+                      </strong>
+                      <div
+                        aria-label={t("milkTargetTitle")}
+                        aria-valuemax={100}
+                        aria-valuemin={0}
+                        aria-valuenow={Math.min(
+                          100,
+                          Math.max(
+                            0,
+                            currentHealthSummary.milkTarget.progressPercent ??
+                              0,
+                          ),
+                        )}
+                        aria-valuetext={`${Math.min(
+                          100,
+                          Math.max(
+                            0,
+                            currentHealthSummary.milkTarget.progressPercent ??
+                              0,
+                          ),
+                        )}%`}
+                        className={`health-progress ${
+                          (currentHealthSummary.milkTarget.progressPercent ??
+                            0) < 50
+                            ? "neutral"
+                            : (currentHealthSummary.milkTarget
+                                  .progressPercent ?? 0) < 100
+                              ? "amber"
+                              : "complete"
+                        }`}
+                        role="meter"
+                      >
+                        <span
+                          style={{
+                            width: `${Math.min(100, Math.max(0, currentHealthSummary.milkTarget.progressPercent ?? 0))}%`,
+                          }}
+                        />
+                      </div>
+                    </>
+                  )
+                ) : (
+                  <strong className="today-bento-metric">{bottleMl} ml</strong>
+                )}
+              </div>
+                </div>
               )}
-            </div>
 
-            <div className="today-bento-card is-sleep-card">
+              {isModuleEnabled(enabledModules, "sleep") && (
+                <div className="today-bento-card is-sleep-card">
               <button
                 type="button"
                 className="today-bento-head today-bento-head-btn"
@@ -557,31 +585,56 @@ export function TodayGlanceSummary({
                       >
                         ☀️ {t("alreadyAwakeBtn", "Sudah bangun")}
                       </button>
-                      <select
-                        aria-label={t("wakeEarlierSelect", "Bangun lebih awal")}
-                        className="sleep-card-offset-select"
+                      <OptionSelector
+                        aria-label={t(
+                          "wakeEarlierSelect",
+                          "Bangun lebih awal",
+                        )}
+                        title={t("wakeEarlierSelect", "Bangun lebih awal")}
+                        className="sleep-card-offset-trigger"
                         disabled={busy}
+                        actionMenu
                         value=""
-                        onChange={(e) => {
-                          const val = e.currentTarget.value;
-                          e.currentTarget.value = "";
+                        onChange={(val) => {
                           if (val === "manual") {
                             onLogSleep?.();
                           } else if (val) {
                             void onStopSleepTimer(latestSleep, Number(val));
                           }
                         }}
+                        renderTriggerContent={() => (
+                          <span
+                            className="sleep-card-offset-visual"
+                            aria-hidden="true"
+                          >
+                            <svg
+                              className="sleep-card-offset-icon"
+                              width="13"
+                              height="13"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
+                              <circle cx="12" cy="12" r="9" />
+                              <path d="M12 7v5l3 2" />
+                            </svg>
+                            <span className="sleep-card-offset-text">
+                              {t("otherTimeLink", "jam lain")}
+                            </span>
+                            <span className="sleep-card-offset-caret">▾</span>
+                          </span>
+                        )}
                       >
-                        <option value="">
-                          {t("otherTimeLink", "jam lain")}
-                        </option>
                         <option value="5">5 mnt lalu</option>
                         <option value="15">15 mnt lalu</option>
                         <option value="30">30 mnt lalu</option>
                         <option value="manual">
                           {t("pickExactTime", "Pilih jam...")}
                         </option>
-                      </select>
+                      </OptionSelector>
                     </>
                   ) : (
                     onStartSleepTimer && (
@@ -594,133 +647,172 @@ export function TodayGlanceSummary({
                         >
                           🌙 {t("startSleepBtn", "Mulai tidur")}
                         </button>
-                        <select
+                        <OptionSelector
                           aria-label={t(
                             "sleepEarlierSelect",
                             "Mulai tidur lebih awal",
                           )}
-                          className="sleep-card-offset-select"
+                          title={t(
+                            "sleepEarlierSelect",
+                            "Mulai tidur lebih awal",
+                          )}
+                          className="sleep-card-offset-trigger"
                           disabled={busy}
+                          actionMenu
                           value=""
-                          onChange={(e) => {
-                            const val = e.currentTarget.value;
-                            e.currentTarget.value = "";
+                          onChange={(val) => {
                             if (val === "manual") {
                               onLogSleep?.();
                             } else if (val) {
                               void onStartSleepTimer(Number(val));
                             }
                           }}
+                          renderTriggerContent={() => (
+                            <span
+                              className="sleep-card-offset-visual"
+                              aria-hidden="true"
+                            >
+                              <svg
+                                className="sleep-card-offset-icon"
+                                width="13"
+                                height="13"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <circle cx="12" cy="12" r="9" />
+                                <path d="M12 7v5l3 2" />
+                              </svg>
+                              <span className="sleep-card-offset-text">
+                                {t("otherTimeLink", "jam lain")}
+                              </span>
+                              <span className="sleep-card-offset-caret">▾</span>
+                            </span>
+                          )}
                         >
-                          <option value="">
-                            {t("otherTimeLink", "jam lain")}
-                          </option>
                           <option value="5">5 mnt lalu</option>
                           <option value="15">15 mnt lalu</option>
                           <option value="30">30 mnt lalu</option>
                           <option value="manual">
                             {t("pickExactTime", "Pilih jam...")}
                           </option>
-                        </select>
+                        </OptionSelector>
                       </>
                     )
                   )}
                 </div>
               )}
+                </div>
+              )}
             </div>
-          </div>
+          )}
 
-          <div className="today-mini-stats">
-            <button
-              className="today-mini-stat"
-              onClick={() => openCategory("breastfeed")}
-              type="button"
-            >
-              <span className="today-mini-label">
-                <span>
-                  <ActivityIcon kind="breastfeed" size={14} />{" "}
-                  {t("recordBreastfeed")}
-                </span>
-                <span className="today-card-chevron" aria-hidden="true">
-                  ›
-                </span>
-              </span>
-              <strong>
-                {latestBreastfeed ? breastfeedSummary(latestBreastfeed) : "—"}
-              </strong>
-              <small>
-                {latestBreastfeed
-                  ? `${formatTime(latestBreastfeed.startedAt)} · ${formatTimeAgo(latestBreastfeed.startedAt)}`
-                  : t("noEntries")}
-              </small>
-            </button>
-            <button
-              className="today-mini-stat"
-              onClick={() => openCategory("diaper")}
-              type="button"
-            >
-              <span className="today-mini-label">
-                <span>
-                  <ActivityIcon kind="diaper" size={14} /> {t("diaperKind")}
-                </span>
-                <span className="today-card-chevron" aria-hidden="true">
-                  ›
-                </span>
-              </span>
-              <strong>
-                {t("wet")}: {wetCount} · {t("pup")}: {pupCount}
-              </strong>
-              <small>
-                {latestPup
-                  ? `${t("lastPup")}: ${formatTime(latestPup.startedAt)} · ${formatTimeAgo(latestPup.startedAt)}`
-                  : latestDiaper
-                    ? `${t("lastEntry")}: ${formatTime(latestDiaper.startedAt)} · ${formatTimeAgo(latestDiaper.startedAt)}`
-                    : wetCount > 0 || pupCount > 0
-                      ? `${wetCount + pupCount} ${t("sessions")}`
+          {(isModuleEnabled(enabledModules, "breastfeed") ||
+            isModuleEnabled(enabledModules, "diaper") ||
+            isModuleEnabled(enabledModules, "pumping") ||
+            (Boolean(nextMedicine) &&
+              isModuleEnabled(enabledModules, "illness"))) && (
+            <div className="today-mini-stats">
+              {isModuleEnabled(enabledModules, "breastfeed") && (
+                <button
+                  className="today-mini-stat"
+                  onClick={() => openCategory("breastfeed")}
+                  type="button"
+                >
+                  <span className="today-mini-label">
+                    <span>
+                      <ActivityIcon kind="breastfeed" size={14} />{" "}
+                      {t("recordBreastfeed")}
+                    </span>
+                    <span className="today-card-chevron" aria-hidden="true">
+                      ›
+                    </span>
+                  </span>
+                  <strong>
+                    {latestBreastfeed ? breastfeedSummary(latestBreastfeed) : "—"}
+                  </strong>
+                  <small>
+                    {latestBreastfeed
+                      ? `${formatTime(latestBreastfeed.startedAt)} · ${formatTimeAgo(latestBreastfeed.startedAt)}`
                       : t("noEntries")}
-              </small>
-            </button>
-            <button
-              className="today-mini-stat"
-              onClick={() => openCategory("pumping")}
-              type="button"
-            >
-              <span className="today-mini-label">
-                <span>
-                  <ActivityIcon kind="pumping" size={14} /> {t("pumping")}
-                </span>
-                <span className="today-card-chevron" aria-hidden="true">
-                  ›
-                </span>
-              </span>
-              <strong>{pumpTotal} ml</strong>
-              <small>
-                {pumpingCount} {t("sessions")}
-              </small>
-            </button>
-            {nextMedicine && (
-              <button
-                className="today-mini-stat"
-                onClick={() => openCategory("medicine")}
-                type="button"
-              >
-                <span className="today-mini-label">
-                  <span>
-                    <ActivityIcon kind="medicine" size={14} />{" "}
-                    {t("medicineName")}
+                  </small>
+                </button>
+              )}
+              {isModuleEnabled(enabledModules, "diaper") && (
+                <button
+                  className="today-mini-stat"
+                  onClick={() => openCategory("diaper")}
+                  type="button"
+                >
+                  <span className="today-mini-label">
+                    <span>
+                      <ActivityIcon kind="diaper" size={14} /> {t("diaperKind")}
+                    </span>
+                    <span className="today-card-chevron" aria-hidden="true">
+                      ›
+                    </span>
                   </span>
-                  <span className="today-card-chevron" aria-hidden="true">
-                    ›
+                  <strong>
+                    {t("wet")}: {wetCount} · {t("pup")}: {pupCount}
+                  </strong>
+                  <small>
+                    {latestPup
+                      ? `${t("lastPup")}: ${formatTime(latestPup.startedAt)} · ${formatTimeAgo(latestPup.startedAt)}`
+                      : latestDiaper
+                        ? `${t("lastEntry")}: ${formatTime(latestDiaper.startedAt)} · ${formatTimeAgo(latestDiaper.startedAt)}`
+                        : wetCount > 0 || pupCount > 0
+                          ? `${wetCount + pupCount} ${t("sessions")}`
+                          : t("noEntries")}
+                  </small>
+                </button>
+              )}
+              {isModuleEnabled(enabledModules, "pumping") && (
+                <button
+                  className="today-mini-stat"
+                  onClick={() => openCategory("pumping")}
+                  type="button"
+                >
+                  <span className="today-mini-label">
+                    <span>
+                      <ActivityIcon kind="pumping" size={14} /> {t("pumping")}
+                    </span>
+                    <span className="today-card-chevron" aria-hidden="true">
+                      ›
+                    </span>
                   </span>
-                </span>
-                <strong>{String(nextMedicine.details.name)}</strong>
-                <small>
-                  {t("nextDoseAt")}:{" "}
-                  {nextMedicineAt ? formatTime(nextMedicineAt) : "—"}
-                </small>
-              </button>
-            )}
-          </div>
+                  <strong>{pumpTotal} ml</strong>
+                  <small>
+                    {pumpingCount} {t("sessions")}
+                  </small>
+                </button>
+              )}
+              {nextMedicine && isModuleEnabled(enabledModules, "illness") && (
+                <button
+                  className="today-mini-stat"
+                  onClick={() => openCategory("medicine")}
+                  type="button"
+                >
+                  <span className="today-mini-label">
+                    <span>
+                      <ActivityIcon kind="medicine" size={14} />{" "}
+                      {t("medicineName")}
+                    </span>
+                    <span className="today-card-chevron" aria-hidden="true">
+                      ›
+                    </span>
+                  </span>
+                  <strong>{String(nextMedicine.details.name)}</strong>
+                  <small>
+                    {t("nextDoseAt")}:{" "}
+                    {nextMedicineAt ? formatTime(nextMedicineAt) : "—"}
+                  </small>
+                </button>
+              )}
+            </div>
+          )}
           <Link to="/curhat" className="today-curhat-banner">
             <span className="today-curhat-banner-icon" aria-hidden="true">
               🎙️
@@ -844,6 +936,20 @@ export function TodayGlanceSummary({
               >
                 {t("viewAllTimeline")} →
               </Link>
+              {onLogActivity && (
+                <button
+                  className="portal-primary"
+                  disabled={busy}
+                  onClick={() => {
+                    const category = displayedCategory;
+                    setActiveCategory(null);
+                    onLogActivity(category);
+                  }}
+                  type="button"
+                >
+                  + {labels[displayedCategory] ?? displayedCategory}
+                </button>
+              )}
               <button
                 className="portal-secondary"
                 onClick={() => setActiveCategory(null)}
@@ -879,25 +985,43 @@ export function TodayGlanceSummary({
               ▾
             </span>
           </summary>
-          {handoverEntries.length > 0 ? (
+          {handoverEntries.length > 0 ||
+          handoverFeverLine ||
+          handoverMedicineLines.length > 0 ? (
             <>
-              <ul>
-                {handoverEntries.map((entry) => (
-                  <li key={entry.id}>
-                    <span>
-                      <strong>{labels[entry.type] ?? entry.type}</strong>
-                      {entry.childId && childrenList.length > 1
-                        ? ` · ${childrenList.find((child) => child.id === entry.childId)?.name ?? ""}`
-                        : ""}
-                      {`: ${detailSummary(entry) || t("recordDetails")}`}
-                    </span>
-                    <small>
-                      {formatHandoverTimestamp(entry.startedAt)}
-                      {` · ${t("loggedBy")} ${entry.createdByDisplayName ?? ""}`}
-                    </small>
-                  </li>
-                ))}
-              </ul>
+              {(handoverFeverLine || handoverMedicineLines.length > 0) && (
+                <div className="handover-illness-box">
+                  {handoverFeverLine && (
+                    <p className="handover-fever-line">
+                      🌡️ {handoverFeverLine}
+                    </p>
+                  )}
+                  {handoverMedicineLines.map((line, index) => (
+                    <p key={index} className="handover-med-line">
+                      💊 {line}
+                    </p>
+                  ))}
+                </div>
+              )}
+              {handoverEntries.length > 0 && (
+                <ul>
+                  {handoverEntries.map((entry) => (
+                    <li key={entry.id}>
+                      <span>
+                        <strong>{labels[entry.type] ?? entry.type}</strong>
+                        {entry.childId && childrenList.length > 1
+                          ? ` · ${childrenList.find((child) => child.id === entry.childId)?.name ?? ""}`
+                          : ""}
+                        {`: ${detailSummary(entry) || t("recordDetails")}`}
+                      </span>
+                      <small>
+                        {formatHandoverTimestamp(entry.startedAt)}
+                        {` · ${t("loggedBy")} ${entry.createdByDisplayName ?? ""}`}
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+              )}
               <div className="handover-share-row">
                 <button
                   className="portal-secondary handover-share-button"

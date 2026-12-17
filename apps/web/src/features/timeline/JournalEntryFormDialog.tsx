@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { OptionSelector } from "../../components/OptionSelector";
 import { enqueueMutation } from "../../lib/offlineCache";
 import type { FoodCatalogItem } from "./journalFormatting";
 import {
@@ -35,6 +36,8 @@ type JournalEntryFormDialogProps = {
   open: boolean;
   kind: ActivityKind | null;
   editingEntry: Entry | null;
+  prefillDetails?: Record<string, unknown> | null;
+  prefillKey?: string;
   familyId: string;
   childrenList: Child[];
   selectedChildren: string[];
@@ -57,7 +60,7 @@ type JournalEntryFormDialogProps = {
 };
 
 export function JournalEntryFormDialog(props: JournalEntryFormDialogProps) {
-  const { dialogRef, open, kind, editingEntry, onClose } = props;
+  const { dialogRef, open, kind, editingEntry, prefillKey, onClose } = props;
 
   return (
     <dialog
@@ -74,7 +77,7 @@ export function JournalEntryFormDialog(props: JournalEntryFormDialogProps) {
     >
       {kind && open && (
         <JournalEntryFormInner
-          key={`${kind}-${editingEntry?.id ?? "new"}`}
+          key={`${kind}-${editingEntry?.id ?? prefillKey ?? "new"}`}
           {...props}
           kind={kind}
         />
@@ -86,6 +89,7 @@ export function JournalEntryFormDialog(props: JournalEntryFormDialogProps) {
 function JournalEntryFormInner({
   kind,
   editingEntry,
+  prefillDetails,
   familyId,
   childrenList,
   selectedChildren,
@@ -241,15 +245,16 @@ function JournalEntryFormInner({
       ? ((editingEntry.details.foodIds as string[] | undefined) ?? [])
       : [],
   );
+  const seedDetails = editingEntry?.details ?? prefillDetails ?? undefined;
   const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>(() =>
     (kind === "medicine" || kind === "symptom") &&
-    Array.isArray(editingEntry?.details.symptoms)
-      ? (editingEntry.details.symptoms as string[])
+    Array.isArray(seedDetails?.symptoms)
+      ? (seedDetails.symptoms as string[])
       : [],
   );
   const [symptomTempDraft, setSymptomTempDraft] = useState(() =>
-    kind === "symptom" && editingEntry?.details.temperatureC != null
-      ? String(editingEntry.details.temperatureC)
+    kind === "symptom" && seedDetails?.temperatureC != null
+      ? String(seedDetails.temperatureC)
       : "",
   );
   const [symptomValidationError, setSymptomValidationError] = useState("");
@@ -819,11 +824,11 @@ function JournalEntryFormInner({
 
           <label>
             {t("amountMl")}
-            <select
+            <OptionSelector
               name="amountMlSelect"
+              title={t("amountMl")}
               value={bottleAmountChoice}
-              onChange={(event) => {
-                const next = event.currentTarget.value;
+              onChange={(next) => {
                 setBottleAmountChoice(next);
                 if (next !== "custom") setBottleCustomMl(next);
               }}
@@ -836,7 +841,7 @@ function JournalEntryFormInner({
               <option value="custom">
                 {t("customAmountOption", "Jumlah lain...")}
               </option>
-            </select>
+            </OptionSelector>
           </label>
           {bottleAmountChoice === "custom" && (
             <label>
@@ -857,12 +862,11 @@ function JournalEntryFormInner({
           )}
           <label>
             {t("leftoverMl")}
-            <select
+            <OptionSelector
               name="leftoverMl"
+              title={t("leftoverMl")}
               value={bottleLeftoverMl}
-              onChange={(event) =>
-                setBottleLeftoverMl(event.currentTarget.value)
-              }
+              onChange={(next) => setBottleLeftoverMl(next)}
             >
               {LEFTOVER_ML_STEPS.map((ml) => (
                 <option key={ml} value={String(ml)}>
@@ -871,7 +875,7 @@ function JournalEntryFormInner({
                     : `${ml} ml`}
                 </option>
               ))}
-            </select>
+            </OptionSelector>
           </label>
           {bottleMilkType !== "asip" && (
             <label>
@@ -993,15 +997,16 @@ function JournalEntryFormInner({
                   {Number(leftMinutes) > 0 && Number(rightMinutes) > 0 && (
                     <label>
                       {t("lastSideOptional")}
-                      <select
+                      <OptionSelector
                         name="lastSide"
+                        title={t("lastSideOptional")}
                         value={lastSide}
-                        onChange={(event) => setLastSide(event.target.value)}
+                        onChange={(next) => setLastSide(next)}
                       >
                         <option value="">{t("chooseLastSide")}</option>
                         <option value="left">{t("left")}</option>
                         <option value="right">{t("right")}</option>
-                      </select>
+                      </OptionSelector>
                     </label>
                   )}
                 </>
@@ -1294,8 +1299,9 @@ function JournalEntryFormInner({
             <div>
               <label>
                 {t("location")}
-                <select
+                <OptionSelector
                   name="location"
+                  title={t("location")}
                   defaultValue={String(editingEntry?.details.location ?? "")}
                 >
                   <option value="">—</option>
@@ -1304,12 +1310,13 @@ function JournalEntryFormInner({
                       {t(label)}
                     </option>
                   ))}
-                </select>
+                </OptionSelector>
               </label>
               <label>
                 {t("fallAsleepMethod")}
-                <select
+                <OptionSelector
                   name="fallAsleepMethod"
+                  title={t("fallAsleepMethod")}
                   defaultValue={String(
                     editingEntry?.details.fallAsleepMethod ?? "",
                   )}
@@ -1320,12 +1327,13 @@ function JournalEntryFormInner({
                       {t(label)}
                     </option>
                   ))}
-                </select>
+                </OptionSelector>
               </label>
               <label>
                 {t("quality")}
-                <select
+                <OptionSelector
                   name="quality"
+                  title={t("quality")}
                   defaultValue={String(editingEntry?.details.quality ?? "")}
                 >
                   <option value="">—</option>
@@ -1334,7 +1342,7 @@ function JournalEntryFormInner({
                       {t(label)}
                     </option>
                   ))}
-                </select>
+                </OptionSelector>
               </label>
               <label>
                 {t("note")}
@@ -1385,19 +1393,18 @@ function JournalEntryFormInner({
                     <span className="journal-chip">{t("confirmedAvoid")}</span>
                   )}
                 </label>
-                <select
+                <OptionSelector
                   aria-label={`${food.name} — ${t("reactionStatus")}`}
+                  title={`${food.name} — ${t("reactionStatus")}`}
                   value={food.reactionStatus}
-                  onChange={(event) =>
-                    void updateFoodReaction(food.id, event.target.value)
-                  }
+                  onChange={(next) => void updateFoodReaction(food.id, next)}
                 >
                   <option value="none">{t("reactionNone")}</option>
                   <option value="suspected">{t("reactionSuspected")}</option>
                   <option value="confirmed_avoid">
                     {t("reactionConfirmedAvoid")}
                   </option>
-                </select>
+                </OptionSelector>
               </div>
             ))}
           </fieldset>
@@ -1414,8 +1421,9 @@ function JournalEntryFormInner({
           ) && <p className="portal-message">{t("avoidWarning")}</p>}
           <label>
             {t("mealType")}
-            <select
+            <OptionSelector
               name="mealType"
+              title={t("mealType")}
               defaultValue={String(editingEntry?.details.mealType ?? "sarapan")}
             >
               {["sarapan", "makan_siang", "makan_malam", "selingan"].map(
@@ -1425,12 +1433,13 @@ function JournalEntryFormInner({
                   </option>
                 ),
               )}
-            </select>
+            </OptionSelector>
           </label>
           <label>
             {t("texture")}
-            <select
+            <OptionSelector
               name="texture"
+              title={t("texture")}
               defaultValue={String(
                 editingEntry?.details.texture ?? "puree_halus",
               )}
@@ -1447,13 +1456,14 @@ function JournalEntryFormInner({
                   {t(`texture_${v}`)}
                 </option>
               ))}
-            </select>
+            </OptionSelector>
           </label>
           <div className="portal-form-row">
             <label>
               {t("portionEaten")}
-              <select
+              <OptionSelector
                 name="portionEaten"
+                title={t("portionEaten")}
                 defaultValue={String(editingEntry?.details.portionEaten ?? "")}
               >
                 <option value="">—</option>
@@ -1468,7 +1478,7 @@ function JournalEntryFormInner({
                     {t(`portion_${v}`)}
                   </option>
                 ))}
-              </select>
+              </OptionSelector>
             </label>
             <label>
               {t("spoons")}
@@ -1487,8 +1497,9 @@ function JournalEntryFormInner({
           </div>
           <label>
             {t("reaction")}
-            <select
+            <OptionSelector
               name="reaction"
+              title={t("reaction")}
               defaultValue={String(
                 (
                   editingEntry?.details.reaction as
@@ -1504,7 +1515,7 @@ function JournalEntryFormInner({
                   </option>
                 ),
               )}
-            </select>
+            </OptionSelector>
           </label>
         </>
       )}
@@ -1605,7 +1616,7 @@ function JournalEntryFormInner({
               name="medicine"
               maxLength={60}
               required
-              defaultValue={String(editingEntry?.details.name ?? "")}
+              defaultValue={String(seedDetails?.name ?? "")}
             />
           </label>
           <div className="portal-form-row">
@@ -1618,17 +1629,16 @@ function JournalEntryFormInner({
                 step="any"
                 required
                 defaultValue={
-                  editingEntry?.details.dose != null
-                    ? String(editingEntry.details.dose)
-                    : ""
+                  seedDetails?.dose != null ? String(seedDetails.dose) : ""
                 }
               />
             </label>
             <label>
               {t("unit")}
-              <select
+              <OptionSelector
                 name="unit"
-                defaultValue={String(editingEntry?.details.unit ?? "ml")}
+                title={t("unit")}
+                defaultValue={String(seedDetails?.unit ?? "ml")}
               >
                 {[
                   "ml",
@@ -1644,14 +1654,15 @@ function JournalEntryFormInner({
                     {t(`medUnit_${v}`)}
                   </option>
                 ))}
-              </select>
+              </OptionSelector>
             </label>
           </div>
           <label>
             {t("route")}
-            <select
+            <OptionSelector
               name="route"
-              defaultValue={String(editingEntry?.details.route ?? "")}
+              title={t("route")}
+              defaultValue={String(seedDetails?.route ?? "")}
             >
               <option value="">—</option>
               {[
@@ -1668,7 +1679,7 @@ function JournalEntryFormInner({
                   {t(`medRoute_${v}`)}
                 </option>
               ))}
-            </select>
+            </OptionSelector>
           </label>
           <div className="portal-form-row">
             <label>
@@ -1681,8 +1692,8 @@ function JournalEntryFormInner({
                 step="0.1"
                 placeholder={t("temperaturePlaceholder")}
                 defaultValue={
-                  editingEntry?.details.temperatureC != null
-                    ? String(editingEntry.details.temperatureC)
+                  seedDetails?.temperatureC != null
+                    ? String(seedDetails.temperatureC)
                     : ""
                 }
               />
@@ -1692,7 +1703,7 @@ function JournalEntryFormInner({
               <input
                 name="reason"
                 maxLength={100}
-                defaultValue={String(editingEntry?.details.reason ?? "")}
+                defaultValue={String(seedDetails?.reason ?? "")}
               />
             </label>
           </div>
@@ -1703,10 +1714,13 @@ function JournalEntryFormInner({
                 "fever",
                 "cough",
                 "runny_nose",
+                "congestion",
                 "vomiting",
                 "diarrhea",
                 "rash",
                 "fussy",
+                "ear_pain",
+                "poor_appetite",
               ].map((symptom) => {
                 const active = selectedSymptoms.includes(symptom);
                 return (
@@ -1737,8 +1751,8 @@ function JournalEntryFormInner({
               min="1"
               max="48"
               defaultValue={
-                editingEntry?.details.nextDoseInHours != null
-                  ? String(editingEntry.details.nextDoseInHours)
+                seedDetails?.nextDoseInHours != null
+                  ? String(seedDetails.nextDoseInHours)
                   : ""
               }
             />
@@ -1766,11 +1780,10 @@ function JournalEntryFormInner({
             </label>
             <label>
               {t("tempSiteLabel")}
-              <select
+              <OptionSelector
                 name="measurementSite"
-                defaultValue={String(
-                  editingEntry?.details.measurementSite ?? "",
-                )}
+                title={t("tempSiteLabel")}
+                defaultValue={String(seedDetails?.measurementSite ?? "")}
               >
                 <option value="">{t("optional")}</option>
                 {["forehead", "ear", "armpit", "rectal", "oral"].map((site) => (
@@ -1778,7 +1791,7 @@ function JournalEntryFormInner({
                     {t(`tempSite_${site}`)}
                   </option>
                 ))}
-              </select>
+              </OptionSelector>
             </label>
           </div>
           {symptomTempDraft !== "" &&
@@ -1801,9 +1814,10 @@ function JournalEntryFormInner({
             )}
           <label>
             {t("symptomSeverityLabel")}
-            <select
+            <OptionSelector
               name="severity"
-              defaultValue={String(editingEntry?.details.severity ?? "")}
+              title={t("symptomSeverityLabel")}
+              defaultValue={String(seedDetails?.severity ?? "")}
             >
               <option value="">{t("optional")}</option>
               {["mild", "moderate", "severe"].map((level) => (
@@ -1811,7 +1825,7 @@ function JournalEntryFormInner({
                   {t(`symptomSeverity_${level}`)}
                 </option>
               ))}
-            </select>
+            </OptionSelector>
           </label>
           <div className="medicine-symptoms-field">
             <span className="today-section-label">{t("symptomsLabel")}</span>

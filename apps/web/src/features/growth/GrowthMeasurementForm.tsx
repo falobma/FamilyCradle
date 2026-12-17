@@ -1,5 +1,7 @@
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { DateFieldPicker } from "../../components/DateFieldPicker";
+import { OptionSelector } from "../../components/OptionSelector";
 import { localDate } from "./growthHelpers";
 import type { Child } from "./growthHelpers";
 
@@ -51,13 +53,13 @@ export function GrowthMeasurementForm({
       )}
       <label>
         {t("measurementDate")}
-        <input
+        <DateFieldPicker
           defaultValue={localDate()}
           max={localDate()}
           min={child.dateOfBirth}
           name="measuredAt"
+          title={t("measurementDate")}
           required
-          type="date"
         />
       </label>
       <label>
@@ -89,13 +91,13 @@ export function GrowthMeasurementForm({
       </label>
       <label>
         {t("measurementPlace")}
-        <select defaultValue="home" name="place">
+        <OptionSelector defaultValue="home" name="place" title={t("measurementPlace")}>
           <option value="home">{t("home")}</option>
           <option value="posyandu">Posyandu</option>
           <option value="clinic_doctor">{t("clinic")}</option>
           <option value="hospital">{t("hospital")}</option>
           <option value="other">{t("other")}</option>
-        </select>
+        </OptionSelector>
       </label>
       <label>
         {t("note")}

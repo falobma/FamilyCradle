@@ -1,5 +1,8 @@
 .health-records {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
   gap: 1.15rem;
   margin-top: 2rem;
   padding: 1.35rem;
@@ -61,6 +64,8 @@
 }
 .health-card label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 0.4rem;
   color: var(--color-cocoa-800);
   font-size: 0.85rem;
@@ -69,6 +74,9 @@
 .health-card input:not([type="checkbox"]),
 .health-card select,
 .health-card textarea {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: 2.75rem;
   padding: 0.6rem 0.8rem;
   border: 2px solid rgb(110 76 52 / 10%);
@@ -77,6 +85,10 @@
   color: var(--color-cocoa-900);
   font: inherit;
   box-shadow: inset 0 2px 4px rgb(110 76 52 / 4%);
+}
+.health-card input[type="file"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .health-card textarea {
   min-height: 4.5rem;
@@ -103,15 +115,17 @@
   color: var(--color-cocoa-700);
   box-shadow: none;
 }
-.health-tabs .portal-secondary:hover:not(:disabled) {
+.health-tabs .portal-secondary:hover:not(:disabled):not([aria-selected="true"]) {
   background: var(--color-cocoa-100);
   transform: none;
   box-shadow: none;
 }
-.health-tabs .portal-secondary[aria-selected="true"] {
+.health-tabs .portal-secondary[aria-selected="true"],
+.health-tabs .portal-secondary[aria-selected="true"]:hover {
   background: var(--color-cocoa-900);
   color: #fffdfa;
   box-shadow: 0 4px 12px rgb(51 36 26 / 18%);
+  transform: none;
 }
 .health-actions,
 .health-option-row,
@@ -128,6 +142,9 @@
 }
 .health-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
   align-content: start;
   gap: 0.85rem;
   padding: 1.15rem;
@@ -172,8 +189,10 @@
 }
 .growth-trends {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.85rem;
   min-width: 0;
+  max-width: 100%;
   --growth-band-fill: rgb(143 191 176 / 26%);
 }
 .growth-trends-header {
@@ -182,16 +201,21 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.6rem;
+  min-width: 0;
+  max-width: 100%;
 }
 .growth-trends-header h3 {
   margin: 0;
 }
 .growth-filter-bar {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  min-width: 0;
   gap: 0.35rem;
-  padding: 0.25rem;
+  padding: 0.3rem;
   border: 1px solid var(--color-cocoa-200);
-  border-radius: 999px;
+  border-radius: 1.15rem;
   background: white;
 }
 .growth-filter-bar .portal-inline-button {
@@ -346,8 +370,10 @@
 }
 .growth-trend-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   min-width: 0;
+  max-width: 100%;
   padding: 1rem;
   border: 1px solid var(--color-cocoa-200);
   border-radius: 0.8rem;
@@ -551,6 +577,9 @@
 .health-form,
 .health-inline-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
   gap: 0.85rem;
 }
 .report-form {
@@ -656,18 +685,29 @@
 }
 .growth-measurement-dialog {
   max-height: min(90vh, 90dvh);
+  overflow-x: clip;
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }
 .growth-measurement-dialog .health-form {
-  padding: 0 1.25rem;
+  padding: 0;
+}
+.growth-measurement-dialog
+  .health-form
+  > :not(.journal-form-header):not(.health-actions):not(.portal-message) {
+  padding-inline: 1.25rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.growth-measurement-dialog .health-form > .portal-message {
+  margin-inline: 1.25rem;
 }
 .growth-measurement-dialog .journal-form-header {
   position: sticky;
   top: 0;
   z-index: 2;
-  margin: 0 -1.25rem;
+  margin: 0;
   padding: 1.1rem 1.25rem 0.75rem;
   background: white;
   border-bottom: 1px solid var(--color-cocoa-100, #efe7dc);
@@ -676,7 +716,7 @@
   position: sticky;
   bottom: 0;
   z-index: 2;
-  margin: 0.25rem -1.25rem 0;
+  margin: 0.25rem 0 0;
   padding: 0.85rem 1.25rem calc(1rem + env(safe-area-inset-bottom));
   background: white;
   border-top: 1px solid var(--color-cocoa-100, #efe7dc);
@@ -1231,6 +1271,8 @@
 
 .food-status-pills {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 0.3rem;
 }
 
@@ -1319,4 +1361,1360 @@
 
 .growth-velocity-details {
   margin-bottom: 0.5rem;
+}
+
+/* ============================================================================
+   Dedicated Illness & Medicine Page (/health/illness)
+   ============================================================================ */
+.illness-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.illness-vaccine-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-radius: 1rem;
+  border: 1px solid rgb(15 118 110 / 22%);
+  background: rgb(204 251 241 / 45%);
+  color: #115e59;
+  font-size: 0.88rem;
+}
+
+.illness-vaccine-banner p {
+  margin: 0.2rem 0 0;
+  font-size: 0.82rem;
+}
+
+.illness-hero-grid,
+.illness-doctor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1rem;
+}
+
+.illness-hero-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.illness-hero-card.is-temp-fever {
+  border-color: rgb(220 38 38 / 32%);
+  background: linear-gradient(155deg, #fff8f7, #fff1ef);
+}
+
+.illness-hero-card.is-temp-elevated {
+  border-color: rgb(217 119 6 / 32%);
+  background: linear-gradient(155deg, #fffcf4, #fef6e4);
+}
+
+.illness-hero-card.is-temp-normal,
+.illness-hero-card.is-clear {
+  border-color: rgb(22 163 74 / 22%);
+}
+
+.illness-card-header,
+.illness-chart-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.illness-kicker {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--color-cocoa-700);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.illness-status-pill,
+.illness-count-pill,
+.illness-caution-pill,
+.illness-24h-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.65rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.illness-status-pill.is-fever {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.illness-status-pill.is-elevated,
+.illness-caution-pill,
+.illness-24h-pill.is-caution {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.illness-status-pill.is-normal {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.illness-count-pill,
+.illness-24h-pill {
+  background: rgb(110 76 52 / 10%);
+  color: var(--color-cocoa-800);
+}
+
+.illness-temp-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.illness-temp-value {
+  font-family: var(--font-display);
+  font-size: clamp(2.1rem, 5vw, 2.75rem);
+  line-height: 1;
+  color: var(--color-cocoa-900);
+}
+
+.illness-temp-submeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.84rem;
+  color: var(--color-cocoa-700);
+}
+
+.illness-site-chip {
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--radius-pill);
+  background: rgb(110 76 52 / 9%);
+  font-weight: 700;
+  font-size: 0.76rem;
+}
+
+.illness-trend-line {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--color-cocoa-800);
+}
+
+.illness-spell-pills,
+.illness-symptom-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.illness-spell-pill {
+  padding: 0.25rem 0.65rem;
+  border-radius: 0.65rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.illness-spell-pill.is-fever {
+  background: rgb(220 38 38 / 12%);
+  color: #991b1b;
+}
+
+.illness-spell-pill.is-recovering {
+  background: rgb(15 118 110 / 12%);
+  color: #115e59;
+}
+
+.illness-site-hint {
+  color: var(--color-cocoa-600);
+  font-size: 0.78rem;
+}
+
+.illness-symptom-chip {
+  padding: 0.2rem 0.6rem;
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 78%);
+  border: 1px solid rgb(110 76 52 / 14%);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--color-cocoa-800);
+}
+
+.illness-clear-state {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.25rem 0;
+}
+
+.illness-clear-state p {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--color-cocoa-700);
+}
+
+.illness-countdown-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.illness-countdown-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.9rem;
+  border: 1px solid rgb(110 76 52 / 12%);
+  background: rgb(255 255 255 / 75%);
+}
+
+.illness-countdown-item.is-overdue {
+  border-color: rgb(220 38 38 / 32%);
+  background: rgb(254 226 226 / 45%);
+}
+
+.illness-countdown-item.is-soon {
+  border-color: rgb(217 119 6 / 35%);
+  background: rgb(254 243 199 / 45%);
+}
+
+.illness-countdown-info {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.illness-countdown-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.illness-countdown-badge {
+  padding: 0.12rem 0.5rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.74rem;
+  font-weight: 800;
+  background: rgb(15 118 110 / 14%);
+  color: #115e59;
+}
+
+.illness-countdown-badge.is-overdue {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.illness-countdown-badge.is-soon {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.illness-countdown-meta {
+  color: var(--color-cocoa-700);
+  font-size: 0.78rem;
+}
+
+.illness-countdown-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.illness-give-btn {
+  min-height: 2.2rem;
+  padding: 0.35rem 0.8rem;
+  font-size: 0.82rem;
+}
+
+.illness-stop-btn {
+  font-size: 0.76rem;
+  padding: 0.3rem 0.55rem;
+}
+
+.illness-quick-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-top: auto;
+  padding-top: 0.35rem;
+}
+
+.illness-quick-action-row > button {
+  flex: 1 1 160px;
+}
+
+/* Inline 2 AM quick temp logger */
+.illness-quick-temp {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.illness-quick-temp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.illness-quick-temp-head small {
+  color: var(--color-cocoa-600);
+}
+
+.illness-quick-temp-controls {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) minmax(130px, 1fr) auto;
+  gap: 0.6rem;
+  align-items: end;
+}
+
+.illness-quick-temp-save {
+  min-height: 2.75rem;
+  padding: 0 1.15rem;
+}
+
+.illness-quick-symptom-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+/* Hydration strip */
+.illness-hydration-strip.is-caution {
+  border-color: rgb(217 119 6 / 35%);
+}
+
+.illness-hydration-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.4rem;
+}
+
+.illness-metric-box {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.85rem;
+  background: rgb(110 76 52 / 5%);
+}
+
+.illness-metric-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--color-cocoa-700);
+}
+
+.illness-metric-box strong {
+  font-size: 1.2rem;
+  color: var(--color-cocoa-900);
+}
+
+.illness-metric-box small {
+  color: var(--color-cocoa-600);
+  font-size: 0.78rem;
+}
+
+/* Fever Curve Chart */
+.illness-range-toggle,
+.illness-log-filters {
+  display: inline-flex;
+  gap: 0.3rem;
+}
+
+.illness-range-toggle .portal-inline-button.is-active,
+.illness-log-filters .portal-inline-button.is-active {
+  background: var(--color-cocoa-800);
+  color: #fffdfa;
+  border-color: var(--color-cocoa-800);
+}
+
+.illness-chart-wrap {
+  margin-top: 0.65rem;
+}
+
+.illness-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  margin-top: 0.5rem;
+  font-size: 0.78rem;
+  color: var(--color-cocoa-700);
+}
+
+.illness-chart-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.illness-legend-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.illness-legend-dot.is-temp {
+  background: #e05a47;
+}
+
+.illness-legend-dot.is-med {
+  background: #0f766e;
+}
+
+.illness-legend-line {
+  width: 14px;
+  height: 0;
+  border-top: 2px dashed;
+  display: inline-block;
+}
+
+.illness-legend-line.is-elevated {
+  border-color: #d97706;
+}
+
+.illness-legend-line.is-fever {
+  border-color: #dc2626;
+}
+
+.illness-chart-tooltip {
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.75rem;
+  border: 1px solid rgb(110 76 52 / 16%);
+  background: #fffdfa;
+  box-shadow: 0 8px 20px rgb(60 40 25 / 14%);
+  font-size: 0.8rem;
+  color: var(--color-cocoa-900);
+}
+
+.illness-chart-tooltip p {
+  margin: 0.2rem 0 0;
+}
+
+.illness-tooltip-temp {
+  font-weight: 800;
+  color: #b91c1c;
+}
+
+.illness-tooltip-med {
+  font-weight: 800;
+  color: #0f766e;
+}
+
+.illness-tooltip-meta {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--color-cocoa-600);
+}
+
+.illness-empty-chart {
+  margin: 0.85rem 0 0.2rem;
+  padding: 1.2rem;
+  border-radius: 0.9rem;
+  border: 1px dashed rgb(110 76 52 / 20%);
+  text-align: center;
+  color: var(--color-cocoa-600);
+  font-size: 0.88rem;
+}
+
+/* Active medicines summary */
+.illness-weight-chip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: var(--radius-pill);
+  background: rgb(110 76 52 / 8%);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--color-cocoa-800);
+}
+
+.illness-weight-chip.is-stale {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.illness-meds-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.65rem;
+}
+
+.illness-med-tile {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.8rem 0.9rem;
+  border-radius: 0.95rem;
+  border: 1px solid rgb(110 76 52 / 12%);
+  background: rgb(255 255 255 / 72%);
+}
+
+.illness-med-tile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.illness-med-dose-line {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--color-cocoa-800);
+}
+
+.illness-med-last-line {
+  color: var(--color-cocoa-600);
+  font-size: 0.78rem;
+}
+
+.illness-caution-note {
+  color: #92400e;
+  font-weight: 700;
+  font-size: 0.78rem;
+}
+
+.illness-med-tile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.illness-early-hint {
+  font-size: 0.76rem;
+  color: var(--color-cocoa-600);
+}
+
+/* Doctor Summary + Safety Notice */
+.illness-doctor-card {
+  display: grid;
+  gap: 0.6rem;
+  align-content: start;
+}
+
+.illness-doctor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.illness-doctor-actions a {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.illness-preview-toggle {
+  justify-self: start;
+  font-size: 0.8rem;
+}
+
+.illness-summary-preview {
+  margin: 0;
+  padding: 0.75rem 0.85rem;
+  border-radius: 0.8rem;
+  background: rgb(110 76 52 / 6%);
+  border: 1px solid rgb(110 76 52 / 12%);
+  font-family: inherit;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--color-cocoa-900);
+}
+
+.illness-safety-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  cursor: pointer;
+  font-weight: 800;
+  color: var(--color-cocoa-900);
+}
+
+.illness-safety-summary small {
+  font-weight: 600;
+  color: var(--color-cocoa-600);
+}
+
+.illness-safety-list {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.illness-safety-item {
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.8rem;
+  border-left: 4px solid rgb(110 76 52 / 25%);
+  background: rgb(110 76 52 / 5%);
+  font-size: 0.83rem;
+}
+
+.illness-safety-item p {
+  margin: 0.2rem 0 0;
+  color: var(--color-cocoa-700);
+}
+
+.illness-safety-item.is-urgent {
+  border-left-color: #dc2626;
+  background: rgb(254 226 226 / 55%);
+}
+
+.illness-safety-item.is-caution {
+  border-left-color: #d97706;
+  background: rgb(254 243 199 / 55%);
+}
+
+/* Chronological log list */
+.illness-log-list {
+  list-style: none;
+  margin: 0.65rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.illness-log-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.9rem;
+  border: 1px solid rgb(110 76 52 / 11%);
+  background: rgb(255 255 255 / 72%);
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+
+.illness-log-row:hover {
+  border-color: rgb(110 76 52 / 26%);
+  background: #fffdfa;
+}
+
+.illness-log-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.65rem;
+  flex-shrink: 0;
+}
+
+.illness-log-icon.is-symptom {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.illness-log-icon.is-medicine {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
+.illness-log-body {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.illness-log-title {
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--color-cocoa-900);
+}
+
+.illness-log-meta {
+  font-size: 0.78rem;
+  color: var(--color-cocoa-600);
+}
+
+.illness-log-chevron {
+  font-size: 1.2rem;
+  color: var(--color-cocoa-500);
+}
+
+@media (max-width: 640px) {
+  .illness-quick-temp-controls {
+    grid-template-columns: 1fr 1fr;
+  }
+  .illness-quick-temp-save {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Dark / Night Mode Overrides */
+:root[data-theme="dark"] .illness-hero-card.is-temp-fever {
+  background: rgb(127 29 29 / 28%);
+  border-color: rgb(248 113 113 / 38%);
+}
+
+:root[data-theme="dark"] .illness-hero-card.is-temp-elevated {
+  background: rgb(120 53 15 / 26%);
+  border-color: rgb(251 191 36 / 36%);
+}
+
+:root[data-theme="dark"] .illness-vaccine-banner {
+  background: rgb(19 78 74 / 35%);
+  border-color: rgb(45 212 191 / 30%);
+  color: #99f6e4;
+}
+
+:root[data-theme="dark"] .illness-countdown-item,
+:root[data-theme="dark"] .illness-med-tile,
+:root[data-theme="dark"] .illness-log-row,
+:root[data-theme="dark"] .illness-chart-tooltip {
+  background: var(--surface-soft);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .illness-countdown-item.is-overdue,
+:root[data-theme="dark"] .illness-safety-item.is-urgent {
+  background: rgb(127 29 29 / 34%);
+  border-color: rgb(248 113 113 / 40%);
+}
+
+:root[data-theme="dark"] .illness-countdown-item.is-soon,
+:root[data-theme="dark"] .illness-safety-item.is-caution {
+  background: rgb(120 53 15 / 32%);
+  border-color: rgb(251 191 36 / 38%);
+}
+
+:root[data-theme="dark"] .illness-symptom-chip {
+  background: var(--surface-raised);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .illness-metric-box,
+:root[data-theme="dark"] .illness-summary-preview,
+:root[data-theme="dark"] .illness-safety-item {
+  background: var(--surface-soft);
+}
+
+:root[data-theme="dark"] .illness-range-toggle .portal-inline-button.is-active,
+:root[data-theme="dark"] .illness-log-filters .portal-inline-button.is-active {
+  background: #e05a47;
+  border-color: #e05a47;
+  color: #fff;
+}
+
+/* ============================================================================
+   Option 1: Health Hub & Focused Sub-Page Header
+   ============================================================================ */
+.health-records.is-subpage {
+  margin-top: 1rem;
+  gap: 0.9rem;
+}
+
+.health-subpage-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid rgb(110 76 52 / 11%);
+}
+
+.health-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 36px;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid rgb(110 76 52 / 14%);
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 85%);
+  color: var(--color-cocoa-700);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.health-back-btn:hover {
+  background: var(--color-peach-100);
+  border-color: rgb(110 76 52 / 24%);
+  color: var(--color-cocoa-900);
+}
+
+.health-subpage-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.15rem, 2.8vw, 1.45rem);
+  font-weight: 700;
+  color: var(--color-cocoa-900);
+  flex: 1;
+  min-width: 0;
+}
+
+.health-subpage-action {
+  margin-left: auto;
+  font-size: 0.8rem;
+}
+
+.health-hub-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.health-hub-header h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.35rem, 3.2vw, 1.75rem);
+  font-weight: 700;
+  color: var(--color-cocoa-900);
+}
+
+.health-hub-subtitle {
+  margin: 0.15rem 0 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--color-cocoa-600);
+}
+
+.health-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.7rem;
+}
+
+.health-hub-tile {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.85rem 0.95rem;
+  border-radius: 1.05rem;
+  border: 1.5px solid rgb(110 76 52 / 12%);
+  background: rgb(255 255 255 / 86%);
+  text-align: left;
+  cursor: pointer;
+  color: var(--color-cocoa-900);
+  font: inherit;
+  box-shadow: 0 4px 14px rgb(86 67 52 / 5%);
+  transition:
+    transform 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.health-hub-tile:hover {
+  transform: translateY(-1px);
+  border-color: rgb(110 76 52 / 28%);
+  box-shadow: 0 8px 20px rgb(86 67 52 / 10%);
+}
+
+.health-hub-tile.is-illness {
+  background: linear-gradient(155deg, #fff9f8, #fff1ef);
+  border-color: rgb(220 38 38 / 20%);
+}
+
+.health-hub-tile.is-insights {
+  background: linear-gradient(155deg, #fbfaff, #f3efff);
+  border-color: rgb(124 58 237 / 18%);
+}
+
+.health-hub-tile.is-alert .health-hub-tile-sub {
+  color: #b91c1c;
+  font-weight: 700;
+}
+
+.health-hub-tile-top {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.health-hub-tile-icon {
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.health-hub-tile-title {
+  font-weight: 800;
+  font-size: 0.92rem;
+  color: var(--color-cocoa-900);
+  flex: 1;
+}
+
+.health-hub-tile-chevron {
+  color: var(--color-cocoa-500);
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.health-hub-tile-sub {
+  font-size: 0.78rem;
+  color: var(--color-cocoa-600);
+  line-height: 1.35;
+}
+
+.health-hub-report-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-radius: 1rem;
+  border: 1px solid rgb(110 76 52 / 14%);
+  background: rgb(255 255 255 / 80%);
+  color: var(--color-cocoa-900);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.health-hub-report-bar:hover {
+  border-color: rgb(110 76 52 / 28%);
+  background: #fffdfa;
+}
+
+.health-hub-report-bar > span:first-child {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.health-hub-report-bar small {
+  font-size: 0.78rem;
+  color: var(--color-cocoa-600);
+}
+
+.health-footer-disclaimer {
+  margin: 0.4rem 0 0;
+  padding-top: 0.65rem;
+  border-top: 1px solid rgb(110 76 52 / 10%);
+  font-size: 0.76rem;
+  color: var(--color-cocoa-600);
+  line-height: 1.45;
+}
+
+:root[data-theme="dark"] .health-subpage-bar {
+  border-bottom-color: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .health-back-btn,
+:root[data-theme="dark"] .health-hub-tile,
+:root[data-theme="dark"] .health-hub-report-bar {
+  background: var(--surface-soft);
+  border-color: var(--border-subtle);
+  color: var(--color-cocoa-900);
+}
+
+:root[data-theme="dark"] .health-hub-tile.is-illness {
+  background: rgb(127 29 29 / 24%);
+  border-color: rgb(248 113 113 / 30%);
+}
+
+:root[data-theme="dark"] .health-hub-tile.is-insights {
+  background: rgb(76 29 149 / 24%);
+  border-color: rgb(167 139 250 / 30%);
+}
+
+:root[data-theme="dark"] .health-footer-disclaimer {
+  border-top-color: var(--border-subtle);
+  color: var(--color-cocoa-600);
+}
+
+/* ============================================================================
+   Dedicated Modules Settings Tab & Disabled Module Empty States
+   ============================================================================ */
+.tracked-modules-card {
+  display: grid;
+  gap: 1.1rem;
+  padding: 1.25rem;
+}
+
+.tracked-modules-hero-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+}
+
+.tracked-modules-hero-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #fff5eb, #f6e2cf);
+  border: 1px solid rgb(110 76 52 / 14%);
+  font-size: 1.35rem;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgb(91 67 49 / 8%);
+}
+
+.tracked-modules-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tracked-modules-title-row h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--color-cocoa-900);
+}
+
+.tracked-modules-count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.16rem 0.6rem;
+  border-radius: var(--radius-pill);
+  background: rgb(15 118 110 / 12%);
+  color: #115e59;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.tracked-modules-hero p {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.tracked-modules-readonly-note {
+  margin: 0;
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.85rem;
+  background: rgb(110 76 52 / 7%);
+  color: var(--color-cocoa-700);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.tracked-modules-presets-wrap {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.tracked-modules-section-label {
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-cocoa-600);
+}
+
+.tracked-modules-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.tracked-preset-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 36px;
+  padding: 0.35rem 0.85rem;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid rgb(110 76 52 / 14%);
+  background: #fffdfa;
+  color: var(--color-cocoa-800);
+  font: inherit;
+  font-size: 0.81rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgb(86 67 52 / 5%);
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    transform 120ms ease;
+}
+
+.tracked-preset-pill:hover:not(.is-active) {
+  background: var(--color-peach-100);
+  border-color: rgb(110 76 52 / 26%);
+  transform: translateY(-1px);
+}
+
+.tracked-preset-pill.is-active {
+  background: #6c4b34;
+  border-color: #6c4b34;
+  color: #fffdfa;
+  box-shadow: 0 4px 12px rgb(91 63 42 / 22%);
+}
+
+.tracked-modules-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 0.65rem;
+}
+
+.tracked-module-tile {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.8rem 0.9rem;
+  border-radius: 1.05rem;
+  border: 1.5px solid rgb(110 76 52 / 11%);
+  background: rgb(255 255 255 / 78%);
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 160ms ease,
+    opacity 160ms ease;
+}
+
+.tracked-module-tile:hover:not(.is-readonly) {
+  border-color: rgb(110 76 52 / 24%);
+  box-shadow: 0 6px 16px rgb(86 67 52 / 7%);
+}
+
+.tracked-module-tile.is-active {
+  border-color: rgb(15 118 110 / 26%);
+  background: linear-gradient(155deg, #ffffff, #f5fcf9);
+}
+
+.tracked-module-tile.is-off {
+  opacity: 0.74;
+  background: rgb(247 242 235 / 60%);
+}
+
+.tracked-module-tile.is-readonly {
+  cursor: default;
+}
+
+.tracked-module-icon-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  font-size: 1.2rem;
+  flex-shrink: 0;
+  background: rgb(110 76 52 / 8%);
+}
+
+.tracked-module-icon-badge.is-breastfeed {
+  background: #fdece3;
+}
+.tracked-module-icon-badge.is-bottle {
+  background: #e3f2fd;
+}
+.tracked-module-icon-badge.is-pumping {
+  background: #e0f2f1;
+}
+.tracked-module-icon-badge.is-diaper {
+  background: #fef3c7;
+}
+.tracked-module-icon-badge.is-sleep {
+  background: #ede9fe;
+}
+.tracked-module-icon-badge.is-mpasi {
+  background: #e6f4ea;
+}
+.tracked-module-icon-badge.is-illness {
+  background: #fee2e2;
+}
+
+.tracked-module-text {
+  display: grid;
+  gap: 0.12rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.tracked-module-text strong {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--color-cocoa-900);
+}
+
+.tracked-module-text small {
+  font-size: 0.76rem;
+  color: var(--color-cocoa-600);
+  line-height: 1.35;
+}
+
+/* iOS-style animated toggle switch */
+.tracked-module-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.tracked-module-switch input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.tracked-switch-track {
+  position: relative;
+  display: inline-block;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background: rgb(110 76 52 / 22%);
+  transition: background-color 180ms ease;
+}
+
+.tracked-switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 2px 5px rgb(30 20 12 / 22%);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tracked-module-switch input:checked + .tracked-switch-track {
+  background: #2f855a;
+}
+
+.tracked-module-switch input:checked + .tracked-switch-track .tracked-switch-thumb {
+  transform: translateX(18px);
+}
+
+.tracked-module-switch input:focus-visible + .tracked-switch-track {
+  outline: 2px solid #2f855a;
+  outline-offset: 2px;
+}
+
+.tracked-modules-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid rgb(110 76 52 / 11%);
+}
+
+.tracked-modules-safe-note {
+  margin: 0;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  color: var(--color-cocoa-600);
+  max-width: 34rem;
+  line-height: 1.4;
+}
+
+.tracked-modules-actions,
+.module-disabled-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.module-disabled-card {
+  display: grid;
+  gap: 0.65rem;
+  padding: 1.25rem;
+  border-radius: 1.2rem;
+  border: 1.5px dashed rgb(110 76 52 / 22%);
+  background: rgb(255 255 255 / 72%);
+}
+
+.module-disabled-card h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  color: var(--color-cocoa-900);
+}
+
+.module-disabled-card p {
+  margin: 0;
+}
+
+.module-disabled-actions a {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+:root[data-theme="dark"] .tracked-modules-hero-badge {
+  background: var(--surface-raised);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .tracked-modules-count-pill {
+  background: rgb(45 212 191 / 16%);
+  color: #99f6e4;
+}
+
+:root[data-theme="dark"] .tracked-preset-pill {
+  background: var(--surface-soft);
+  border-color: var(--border-subtle);
+  color: var(--color-cocoa-800);
+}
+
+:root[data-theme="dark"] .tracked-preset-pill.is-active {
+  background: #8c6343;
+  border-color: #8c6343;
+  color: #fffdfa;
+}
+
+:root[data-theme="dark"] .tracked-module-tile,
+:root[data-theme="dark"] .module-disabled-card {
+  background: var(--surface-soft);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .tracked-module-tile.is-active {
+  background: rgb(19 78 74 / 26%);
+  border-color: rgb(45 212 191 / 34%);
+}
+
+:root[data-theme="dark"] .tracked-module-icon-badge {
+  background: var(--surface-raised);
+}
+
+:root[data-theme="dark"] .tracked-switch-track {
+  background: rgb(255 255 255 / 18%);
+}
+
+:root[data-theme="dark"] .tracked-module-switch input:checked + .tracked-switch-track {
+  background: #38a169;
+}
+
+:root[data-theme="dark"] .tracked-modules-footer {
+  border-top-color: var(--border-subtle);
 }

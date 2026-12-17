@@ -102,6 +102,7 @@
 html {
   min-width: 320px;
   scroll-behavior: smooth;
+  overflow-x: clip;
   background-color: #f6efe6;
 }
 
@@ -114,6 +115,7 @@ body {
   min-width: 320px;
   min-height: 100vh;
   margin: 0;
+  overflow-x: clip;
 }
 
 body::before {

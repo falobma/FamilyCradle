@@ -254,11 +254,12 @@
   box-shadow: none;
 }
 
-:root[data-theme="dark"] .health-tabs .portal-secondary:hover:not(:disabled) {
+:root[data-theme="dark"] .health-tabs .portal-secondary:hover:not(:disabled):not([aria-selected="true"]) {
   background: var(--surface-soft);
 }
 
-:root[data-theme="dark"] .health-tabs .portal-secondary[aria-selected="true"] {
+:root[data-theme="dark"] .health-tabs .portal-secondary[aria-selected="true"],
+:root[data-theme="dark"] .health-tabs .portal-secondary[aria-selected="true"]:hover {
   background: #587966;
   color: #fffaf1;
 }
@@ -1263,4 +1264,81 @@
 :root[data-theme="dark"] .journal-detail-close:hover {
   background: var(--color-cocoa-200);
   border-color: var(--color-cocoa-500);
+}
+
+/* --- Side Drawer (Dark Theme) --- */
+:root[data-theme="dark"] .side-drawer-panel,
+:root[data-theme="dark"] .side-drawer-footer {
+  background: var(--color-night-bg, #1c1917);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .side-drawer-header {
+  border-bottom-color: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .side-drawer-baby-chip:hover,
+:root[data-theme="dark"] .side-drawer-item:hover,
+:root[data-theme="dark"] .side-drawer-close:hover {
+  background: var(--surface-soft);
+}
+
+:root[data-theme="dark"] .side-drawer-item.is-active {
+  background: var(--surface-raised);
+  color: var(--color-cocoa-900);
+}
+
+:root[data-theme="dark"] .side-drawer-tool-btn,
+:root[data-theme="dark"] .side-drawer-lang-segment,
+:root[data-theme="dark"] .side-drawer-settings-btn,
+:root[data-theme="dark"] .side-drawer-badge.is-info,
+:root[data-theme="dark"] .side-drawer-caregiver-note {
+  background: var(--surface-soft);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .side-drawer-tool-btn.is-active,
+:root[data-theme="dark"] .side-drawer-lang-btn.is-active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #1c1917;
+}
+
+:root[data-theme="dark"] .side-drawer-settings-btn:hover,
+:root[data-theme="dark"] .side-drawer-settings-btn.is-active {
+  background: var(--surface-raised);
+}
+
+:root[data-theme="dark"] .side-drawer-icon.is-rose,
+:root[data-theme="dark"] .side-drawer-badge.is-urgent {
+  background: rgb(217 102 90 / 18%);
+  color: #f3a197;
+}
+
+:root[data-theme="dark"] .side-drawer-icon.is-sage {
+  background: rgb(98 168 108 / 18%);
+  color: #93d69c;
+}
+
+:root[data-theme="dark"] .side-drawer-icon.is-amber {
+  background: rgb(224 161 67 / 18%);
+  color: #f0bf71;
+}
+
+:root[data-theme="dark"] .side-drawer-icon.is-sky {
+  background: rgb(91 159 217 / 18%);
+  color: #8bc3f2;
+}
+
+:root[data-theme="dark"] .side-drawer-icon.is-lav {
+  background: rgb(154 124 217 / 18%);
+  color: #c4aef5;
+}
+
+:root[data-theme="dark"] .side-drawer-signout {
+  color: #e8897e;
+}
+
+:root[data-theme="dark"] .side-drawer-signout:hover {
+  background: rgb(217 102 90 / 16%);
 }

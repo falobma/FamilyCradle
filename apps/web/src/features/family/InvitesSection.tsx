@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { OptionSelector } from "../../components/OptionSelector";
 import type { FamilyInvite } from "./familyApi";
 
 export function InvitesSection({
@@ -107,10 +108,14 @@ export function InvitesSection({
         >
           <label>
             {t("inviteRole")}
-            <select defaultValue="caregiver" name="targetRole">
+            <OptionSelector
+              defaultValue="caregiver"
+              name="targetRole"
+              title={t("inviteRole")}
+            >
               <option value="caregiver">{t("caregiver")}</option>
               <option value="parent">{t("parent")}</option>
-            </select>
+            </OptionSelector>
           </label>
           <button className="portal-primary" disabled={busy} type="submit">
             {t("createInvite")}

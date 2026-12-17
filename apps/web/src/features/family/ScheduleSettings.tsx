@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { OptionSelector } from "../../components/OptionSelector";
 import {
   CARE_SCHEDULE_INTERVAL_OPTIONS,
+  isFeedingEnabled,
+  isModuleEnabled,
   previewScheduleTimes,
 } from "@familycradle/shared";
+import type { TrackableModule } from "@familycradle/shared";
 import { apiRequest, isParentRole } from "./familyApi";
 import { ActivityIcon } from "../../components/ActivityIcon";
 import type {
@@ -26,9 +30,11 @@ function formatIntervalOption(minutes: number, hoursLabel: string) {
 export function ScheduleSettings({
   familyId,
   role,
+  enabledModules,
 }: {
   familyId: string;
   role: FamilySummary["role"];
+  enabledModules?: TrackableModule[];
 }) {
   const { t } = useTranslation();
   const canEditSchedule = isParentRole(role);
@@ -325,6 +331,15 @@ export function ScheduleSettings({
 
       <div className="schedule-settings-list">
         {schedules.map((item, index) => {
+          if (item.kind === "feeding" && !isFeedingEnabled(enabledModules)) {
+            return null;
+          }
+          if (
+            item.kind === "pumping" &&
+            !isModuleEnabled(enabledModules, "pumping")
+          ) {
+            return null;
+          }
           const preview = previewScheduleTimes({
             dailyCount: item.dailyCount,
             intervalMinutes: item.intervalMinutes,
@@ -364,12 +379,13 @@ export function ScheduleSettings({
               <div className="schedule-settings-fields">
                 <label>
                   {t("scheduleDailyCount")}
-                  <select
+                  <OptionSelector
+                    title={t("scheduleDailyCount")}
                     disabled={!canEditSchedule || busy}
-                    value={item.dailyCount}
-                    onChange={(event) =>
+                    value={String(item.dailyCount)}
+                    onChange={(next) =>
                       updateSchedule(index, {
-                        dailyCount: Number(event.target.value),
+                        dailyCount: Number(next),
                       })
                     }
                   >
@@ -380,17 +396,18 @@ export function ScheduleSettings({
                         </option>
                       ),
                     )}
-                  </select>
+                  </OptionSelector>
                 </label>
 
                 <label>
                   {t("scheduleIntervalLabel")}
-                  <select
+                  <OptionSelector
+                    title={t("scheduleIntervalLabel")}
                     disabled={!canEditSchedule || busy}
-                    value={item.intervalMinutes}
-                    onChange={(event) =>
+                    value={String(item.intervalMinutes)}
+                    onChange={(next) =>
                       updateSchedule(index, {
-                        intervalMinutes: Number(event.target.value),
+                        intervalMinutes: Number(next),
                       })
                     }
                   >
@@ -401,7 +418,7 @@ export function ScheduleSettings({
                         })}
                       </option>
                     ))}
-                  </select>
+                  </OptionSelector>
                 </label>
 
                 <label>

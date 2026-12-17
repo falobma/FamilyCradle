@@ -1,5 +1,7 @@
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { isLogTypeEnabled } from "@familycradle/shared";
+import type { TrackableModule } from "@familycradle/shared";
 import { ActivityIcon } from "../../components/ActivityIcon";
 import { types } from "./journalHelpers";
 
@@ -7,16 +9,21 @@ export function ActivityPickerDialog({
   dialogRef,
   open,
   labels,
+  enabledModules,
   onClose,
   onPick,
 }: {
   dialogRef: RefObject<HTMLDialogElement | null>;
   open: boolean;
   labels: Record<string, string>;
+  enabledModules?: TrackableModule[] | undefined;
   onClose: () => void;
   onPick: (type: (typeof types)[number]) => void;
 }) {
   const { t } = useTranslation();
+  const visibleTypes = types.filter((type) =>
+    isLogTypeEnabled(enabledModules, type),
+  );
 
   return (
     <dialog
@@ -45,7 +52,7 @@ export function ActivityPickerDialog({
             </button>
           </div>
           <div className="journal-picker-grid">
-            {types.map((type) => (
+            {visibleTypes.map((type) => (
               <button
                 className={`portal-secondary journal-action-${type}`}
                 key={type}

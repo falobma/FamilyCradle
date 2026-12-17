@@ -91,6 +91,7 @@ export function createAuth(
   database: Database,
   emailTransport: EmailTransport,
   logger: Logger,
+  extraTrustedOrigins: string[] = [],
 ) {
   async function sendAuthEmail(
     to: string,
@@ -175,7 +176,7 @@ export function createAuth(
     baseURL: environment.BETTER_AUTH_URL,
     basePath: "/api/auth",
     secret: environment.BETTER_AUTH_SECRET,
-    trustedOrigins: [environment.APP_URL],
+    trustedOrigins: [environment.APP_URL, ...extraTrustedOrigins],
     database: drizzleAdapter(database, {
       provider: "sqlite",
       schema: familyAuthSchema,

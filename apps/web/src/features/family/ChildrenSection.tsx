@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { DateFieldPicker } from "../../components/DateFieldPicker";
+import { OptionSelector } from "../../components/OptionSelector";
 import { ChildAvatar } from "../../components/ChildAvatar";
 import { formatChildLiveAge } from "../../lib/childAge";
 import {
@@ -293,16 +295,20 @@ export function ChildrenSection({
                   <div className="portal-form-row">
                     <label>
                       {t("sex")}
-                      <select name="sex" defaultValue={child.sex}>
+                      <OptionSelector
+                        name="sex"
+                        title={t("sex")}
+                        defaultValue={child.sex}
+                      >
                         <option value="female">{t("female")}</option>
                         <option value="male">{t("male")}</option>
-                      </select>
+                      </OptionSelector>
                     </label>
                     <label>
                       {t("dateOfBirth")}
-                      <input
+                      <DateFieldPicker
                         name="dateOfBirth"
-                        type="date"
+                        title={t("dateOfBirth")}
                         min={dateBounds.min}
                         max={dateBounds.max}
                         defaultValue={child.dateOfBirth}
@@ -324,9 +330,10 @@ export function ChildrenSection({
                     </label>
                     <label>
                       {t("feedingModeLabel")}
-                      <select
+                      <OptionSelector
                         defaultValue={child.feedingMode}
                         name="feedingMode"
+                        title={t("feedingModeLabel")}
                       >
                         <option value="breastmilk">
                           {t("feedingMode_breastmilk")}
@@ -335,7 +342,7 @@ export function ChildrenSection({
                           {t("feedingMode_formula")}
                         </option>
                         <option value="mixed">{t("feedingMode_mixed")}</option>
-                      </select>
+                      </OptionSelector>
                     </label>
                   </div>
                   <div className="portal-form-row">
@@ -455,19 +462,23 @@ export function ChildrenSection({
           <div className="portal-form-row">
             <label>
               {t("sex")}
-              <select defaultValue="female" name="sex">
+              <OptionSelector
+                defaultValue="female"
+                name="sex"
+                title={t("sex")}
+              >
                 <option value="female">{t("female")}</option>
                 <option value="male">{t("male")}</option>
-              </select>
+              </OptionSelector>
             </label>
             <label>
               {t("dateOfBirth")}
-              <input
+              <DateFieldPicker
                 max={dateBounds.max}
                 min={dateBounds.min}
                 name="dateOfBirth"
+                title={t("dateOfBirth")}
                 required
-                type="date"
               />
             </label>
           </div>
@@ -484,13 +495,17 @@ export function ChildrenSection({
             </label>
             <label>
               {t("feedingModeLabel")}
-              <select defaultValue="mixed" name="feedingMode">
+              <OptionSelector
+                defaultValue="mixed"
+                name="feedingMode"
+                title={t("feedingModeLabel")}
+              >
                 <option value="breastmilk">
                   {t("feedingMode_breastmilk")}
                 </option>
                 <option value="formula">{t("feedingMode_formula")}</option>
                 <option value="mixed">{t("feedingMode_mixed")}</option>
-              </select>
+              </OptionSelector>
             </label>
           </div>
           <div className="portal-form-row">

@@ -1,11 +1,15 @@
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { isFeedingEnabled, isModuleEnabled } from "@familycradle/shared";
+import type { TrackableModule } from "@familycradle/shared";
+import { DateFieldPicker } from "../../components/DateFieldPicker";
 
 export function PediatricianReportSection({
   reportBusy,
   reportRangeDays,
   reportFrom,
   reportTo,
+  enabledModules,
   onApplyPreset,
   onFromChange,
   onToChange,
@@ -16,6 +20,7 @@ export function PediatricianReportSection({
   reportRangeDays: 7 | 14 | 30 | null;
   reportFrom: string;
   reportTo: string;
+  enabledModules?: TrackableModule[] | undefined;
   onApplyPreset: (days: 7 | 14 | 30) => void;
   onFromChange: (value: string) => void;
   onToChange: (value: string) => void;
@@ -23,6 +28,23 @@ export function PediatricianReportSection({
   onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
 }) {
   const { t } = useTranslation();
+
+  function isSectionDefaultChecked(
+    section:
+      | "feeding"
+      | "sleep"
+      | "diaper"
+      | "medicine"
+      | "growth"
+      | "vaccines",
+  ) {
+    if (section === "feeding") return isFeedingEnabled(enabledModules);
+    if (section === "sleep") return isModuleEnabled(enabledModules, "sleep");
+    if (section === "diaper") return isModuleEnabled(enabledModules, "diaper");
+    if (section === "medicine")
+      return isModuleEnabled(enabledModules, "illness");
+    return true;
+  }
 
   return (
     <form
@@ -53,21 +75,23 @@ export function PediatricianReportSection({
       <div className="portal-form-row">
         <label>
           {t("reportFrom")}
-          <input
+          <DateFieldPicker
             name="from"
-            type="date"
+            title={t("reportFrom")}
             value={reportFrom}
-            onChange={(event) => onFromChange(event.target.value)}
+            max={reportTo || undefined}
+            onChange={(nextValue) => onFromChange(nextValue)}
             required
           />
         </label>
         <label>
           {t("reportTo")}
-          <input
+          <DateFieldPicker
             name="to"
-            type="date"
+            title={t("reportTo")}
             value={reportTo}
-            onChange={(event) => onToChange(event.target.value)}
+            min={reportFrom || undefined}
+            onChange={(nextValue) => onToChange(nextValue)}
             required
           />
         </label>
@@ -87,7 +111,7 @@ export function PediatricianReportSection({
           ).map((section) => (
             <label className="report-section-chip" key={section}>
               <input
-                defaultChecked
+                defaultChecked={isSectionDefaultChecked(section)}
                 name="sections"
                 type="checkbox"
                 value={section}

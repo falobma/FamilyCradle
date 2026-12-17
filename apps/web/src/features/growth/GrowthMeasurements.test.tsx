@@ -128,9 +128,8 @@ describe("GrowthMeasurements", () => {
     });
 
     await user.click(screen.getByText(i18n.t("growthTargets")));
-    const targetDateInput = screen.getByLabelText(i18n.t("growthTargetDate"));
-    await user.clear(targetDateInput);
-    await user.type(targetDateInput, "2026-07-01");
+    await user.click(screen.getByLabelText(i18n.t("growthTargetDate")));
+    await user.click(screen.getByRole("button", { name: i18n.t("dayToday") }));
     await user.type(screen.getByLabelText(i18n.t("growthWeightMin")), "6,5");
     await user.type(screen.getByLabelText(i18n.t("growthWeightMax")), "7,0");
     await user.click(

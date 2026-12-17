@@ -1,8 +1,15 @@
 import {
   computeCareSchedulePlan,
+  computeMedicinePlanDay,
   dateInTimeZone,
   isAllowedPushEndpoint,
+  isFeedingEnabled,
+  isLogTypeEnabled,
+  isModuleEnabled,
+  normalizeMedicineKey,
+  parseEnabledModules,
 } from "@familycradle/shared";
+import type { MedicineLogForPlan, MedicinePlanRecord } from "@familycradle/shared";
 import { and, eq, gte, isNull, sql } from "drizzle-orm";
 import type { createDatabase } from "./db/client.js";
 import type { Environment } from "./config.js";
@@ -14,6 +21,7 @@ import {
   family,
   familyMember,
   logEntry,
+  medicinePlan,
   notificationLog,
   pushSubscription,
   reminderSetting,
@@ -113,6 +121,7 @@ export async function dispatchReminders(
     .select({
       setting: reminderSetting,
       familyTimezone: family.timezone,
+      familyEnabledModules: family.enabledModules,
       role: familyMember.role,
       language: userProfile.language,
       userTimezone: userProfile.timezone,
@@ -145,11 +154,23 @@ export async function dispatchReminders(
   for (const {
     setting,
     familyTimezone,
+    familyEnabledModules,
     role,
     language,
     userTimezone,
     childName,
   } of settings) {
+    const enabledModules = parseEnabledModules(familyEnabledModules);
+    if (
+      (setting.kind === "feed_interval" && !isFeedingEnabled(enabledModules)) ||
+      (setting.kind === "pump_interval" &&
+        !isModuleEnabled(enabledModules, "pumping")) ||
+      (setting.kind === "medicine" &&
+        !isModuleEnabled(enabledModules, "illness"))
+    ) {
+      skipped += 1;
+      continue;
+    }
     const subscriptions = await db
       .select()
       .from(pushSubscription)
@@ -433,9 +454,138 @@ export async function dispatchReminders(
         }
       }
     } else if (setting.kind === "medicine") {
+      const activePlans = await db
+        .select()
+        .from(medicinePlan)
+        .where(
+          and(
+            eq(medicinePlan.familyId, setting.familyId),
+            eq(medicinePlan.childId, setting.childId),
+            eq(medicinePlan.status, "active"),
+            isNull(medicinePlan.deletedAt),
+          ),
+        );
+
+      const medicineLogs: MedicineLogForPlan[] = recentEntries
+        .filter((entry) => entry.type === "medicine")
+        .map((entry) => {
+          const parsed = parseDetails(entry.details);
+          return {
+            id: entry.id,
+            childId: entry.childId,
+            startedAt: entry.startedAt,
+            name: typeof parsed.name === "string" ? parsed.name : "",
+            planId:
+              typeof parsed.planId === "string" ? parsed.planId : undefined,
+            slotTime:
+              typeof parsed.slotTime === "string" ? parsed.slotTime : undefined,
+          };
+        });
+
+      const handledPlanNames = new Set<string>();
+      for (const row of activePlans) {
+        let parsedTimes: string[] = [];
+        try {
+          const arr = JSON.parse(row.timesOfDay);
+          if (Array.isArray(arr)) {
+            parsedTimes = arr.filter(
+              (item): item is string => typeof item === "string",
+            );
+          }
+        } catch {
+          parsedTimes = [];
+        }
+        const planRecord: MedicinePlanRecord = {
+          id: row.id,
+          familyId: row.familyId,
+          childId: row.childId,
+          name: row.name,
+          dose: row.dose,
+          unit: row.unit,
+          route: row.route,
+          concentration: row.concentration,
+          mealTiming: row.mealTiming,
+          scheduleMode: row.scheduleMode,
+          timesOfDay: parsedTimes,
+          intervalHours: row.intervalHours,
+          maxDosesPer24h: row.maxDosesPer24h,
+          startDate: row.startDate,
+          durationDays: row.durationDays,
+          instructions: row.instructions,
+          status: row.status,
+          version: row.version,
+        };
+        const state = computeMedicinePlanDay({
+          plan: planRecord,
+          dayDate: when.date,
+          familyTimezone,
+          logs: medicineLogs,
+          nowMs,
+        });
+        if (state.isBeforeStart || state.isCourseFinished) continue;
+        handledPlanNames.add(normalizeMedicineKey(row.name));
+
+        if (row.scheduleMode === "fixed_times") {
+          for (const slot of state.slots) {
+            if (slot.matchedLog) continue;
+            if (nowMs >= slot.timeMs && nowMs < slot.timeMs + 30 * minute) {
+              candidates.push({
+                kind: "medicine",
+                refId: `plan:${row.id}:${when.date}:${slot.time}:due`,
+                title: "FamilyCradle",
+                body: detail(
+                  `Waktunya obat ${row.name} (${row.dose} ${row.unit}) jadwal ${slot.time}${childName ? ` untuk ${childName}` : ""}.`,
+                  `Time for ${row.name} (${row.dose} ${row.unit}) — ${slot.time} dose${childName ? ` for ${childName}` : ""}.`,
+                ),
+                url: "/today",
+              });
+            } else if (
+              (role === "mom" || role === "dad") &&
+              nowMs >= slot.timeMs + 30 * minute &&
+              nowMs <= slot.timeMs + 4 * hour
+            ) {
+              candidates.push({
+                kind: "medicine",
+                refId: `plan:${row.id}:${when.date}:${slot.time}:overdue`,
+                title: "FamilyCradle",
+                body: detail(
+                  `Pengingat: ${row.name} jadwal ${slot.time}${childName ? ` untuk ${childName}` : ""} belum dicentang.`,
+                  `Reminder: ${row.name} (${slot.time} dose${childName ? ` for ${childName}` : ""}) hasn't been checked off yet.`,
+                ),
+                url: "/today",
+              });
+            }
+          }
+        } else if (
+          state.latestLog &&
+          state.nextDueMs !== null &&
+          !state.at24hCap &&
+          isDueWindow(state.nextDueMs, nowMs)
+        ) {
+          candidates.push({
+            kind: "medicine",
+            refId: `plan-int:${row.id}:${state.latestLog.id}`,
+            title: "FamilyCradle",
+            body: detail(
+              `Waktunya dosis berikutnya: ${row.name} (${row.dose} ${row.unit})${childName ? ` untuk ${childName}` : ""}.`,
+              `Next dose is due: ${row.name} (${row.dose} ${row.unit})${childName ? ` for ${childName}` : ""}.`,
+            ),
+            url: "/today",
+          });
+        }
+      }
+
+      const seenMedicines = new Set<string>(handledPlanNames);
       for (const entry of recentEntries) {
         if (entry.type !== "medicine") continue;
-        const nextDose = parseDetails(entry.details).nextDoseInHours;
+        const parsed = parseDetails(entry.details);
+        const rawName =
+          typeof parsed.name === "string" ? parsed.name.trim() : "";
+        const normalizedName = rawName.toLocaleLowerCase() || entry.id;
+        // recentEntries is ordered newest-first; skip older doses once a newer dose exists.
+        if (seenMedicines.has(normalizedName)) continue;
+        seenMedicines.add(normalizedName);
+        const nextDose = parsed.nextDoseInHours;
         if (
           typeof nextDose === "number" &&
           isDueWindow(Date.parse(entry.startedAt) + nextDose * hour, nowMs)
@@ -444,11 +594,16 @@ export async function dispatchReminders(
             kind: "medicine",
             refId: entry.id,
             title: "FamilyCradle",
-            body: detail(
-              "Periksa jadwal obat yang sudah dicatat keluarga.",
-              "Check the medicine schedule recorded by your family.",
-            ),
-            url,
+            body: rawName
+              ? detail(
+                  `Waktunya dosis berikutnya: ${rawName}${childName ? ` untuk ${childName}` : ""}.`,
+                  `Next dose is due: ${rawName}${childName ? ` for ${childName}` : ""}.`,
+                )
+              : detail(
+                  "Periksa jadwal obat yang sudah dicatat keluarga.",
+                  "Check the medicine schedule recorded by your family.",
+                ),
+            url: "/health/illness",
           });
         }
       }
@@ -497,6 +652,7 @@ export async function dispatchReminders(
       const allTimerEntries = [...recentEntries, ...familyPumpingEntries];
       for (const entry of allTimerEntries) {
         if (!["running", "paused"].includes(entry.status)) continue;
+        if (!isLogTypeEnabled(enabledModules, entry.type)) continue;
         const age = nowMs - Date.parse(entry.startedAt);
         if (
           (entry.type === "sleep" && age >= 14 * hour) ||

@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { DateFieldPicker } from "../../components/DateFieldPicker";
+import { OptionSelector } from "../../components/OptionSelector";
 
 export type TimelineVaccineItem = {
   id: string;
@@ -306,27 +308,25 @@ export function VaccineTimeline({
           <div className="health-option-row vaccine-options-panel">
             <label>
               {t("dtpSchedule")}
-              <select
+              <OptionSelector
                 value={options.DTP_SCHEDULE ?? "2-3-4"}
-                onChange={(event) =>
-                  void onSwitchOption("DTP_SCHEDULE", event.currentTarget.value)
-                }
+                title={t("dtpSchedule")}
+                onChange={(next) => void onSwitchOption("DTP_SCHEDULE", next)}
               >
                 <option value="2-3-4">2–3–4</option>
                 <option value="2-4-6">2–4–6</option>
-              </select>
+              </OptionSelector>
             </label>
             <label>
               {t("rotavirusProduct")}
-              <select
+              <OptionSelector
                 value={options.ROTA_PRODUCT ?? "RV1"}
-                onChange={(event) =>
-                  void onSwitchOption("ROTA_PRODUCT", event.currentTarget.value)
-                }
+                title={t("rotavirusProduct")}
+                onChange={(next) => void onSwitchOption("ROTA_PRODUCT", next)}
               >
                 <option value="RV1">RV1</option>
                 <option value="RV5">RV5</option>
-              </select>
+              </OptionSelector>
             </label>
             {optionalItems.length > 0 && (
               <label className="clean-checkbox-label">
@@ -357,11 +357,21 @@ export function VaccineTimeline({
             <div className="portal-form-row">
               <label>
                 {t("dueDate")}
-                <input min={childDob} name="dueDate" required type="date" />
+                <DateFieldPicker
+                  min={childDob}
+                  name="dueDate"
+                  title={t("dueDate")}
+                  required
+                />
               </label>
               <label>
                 {t("windowEndDate")}
-                <input name="windowEndDate" required type="date" />
+                <DateFieldPicker
+                  min={childDob}
+                  name="windowEndDate"
+                  title={t("windowEndDate")}
+                  required
+                />
               </label>
             </div>
             <label>
@@ -694,9 +704,9 @@ export function VaccineTimeline({
                 <>
                   <label>
                     {t("givenDate")}
-                    <input
+                    <DateFieldPicker
                       name="givenDate"
-                      type="date"
+                      title={t("givenDate")}
                       min={childDob}
                       max={todayDate}
                       defaultValue={detailTarget.givenDate ?? todayDate}
@@ -732,9 +742,9 @@ export function VaccineTimeline({
                 <>
                   <label>
                     {t("dueDate")}
-                    <input
+                    <DateFieldPicker
                       name="dueDate"
-                      type="date"
+                      title={t("dueDate")}
                       min={childDob}
                       defaultValue={detailTarget.dueDate}
                       required
@@ -742,9 +752,9 @@ export function VaccineTimeline({
                   </label>
                   <label>
                     {t("windowEndDate")}
-                    <input
+                    <DateFieldPicker
                       name="windowEndDate"
-                      type="date"
+                      title={t("windowEndDate")}
                       min={childDob}
                       defaultValue={detailTarget.windowEndDate}
                       required

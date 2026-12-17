@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { OptionSelector } from "../../components/OptionSelector";
 import { apiRequest } from "./familyApi";
 
 const INVITE_CODE_PATTERN = /^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/;
@@ -132,9 +133,9 @@ export function JoinFamilyPanel({
           {preview.targetRole === "parent" && (
             <label className="portal-role-field">
               {t("yourRole")}
-              <select
-                onChange={(event) => {
-                  const selectedRole = event.currentTarget.value;
+              <OptionSelector
+                title={t("yourRole")}
+                onChange={(selectedRole) => {
                   if (selectedRole === "mom" || selectedRole === "dad") {
                     setRole(selectedRole);
                   }
@@ -143,7 +144,7 @@ export function JoinFamilyPanel({
               >
                 <option value="mom">{t("mom")}</option>
                 <option value="dad">{t("dad")}</option>
-              </select>
+              </OptionSelector>
             </label>
           )}
           <button
