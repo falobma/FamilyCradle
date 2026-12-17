@@ -77,6 +77,8 @@ async function initApi(env: Environment, log: Logger) {
     createCurhatRouter(database.db, {
       ...(env.AI_API_KEY ? { apiKey: env.AI_API_KEY } : {}),
       model: env.AI_MODEL,
+      onDemandLimit: env.AI_DAILY_ONDEMAND_LIMIT_PER_FAMILY,
+      globalLimit: env.AI_DAILY_GLOBAL_LIMIT_PER_FAMILY,
     }),
   );
   apiRouter.use(createSyncRouter(database.db));

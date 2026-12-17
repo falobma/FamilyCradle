@@ -6,6 +6,7 @@ import {
   child,
   childMilestone,
   childVaccine,
+  curhatEntry,
   family,
   growthMeasurement,
   growthTarget,
@@ -99,6 +100,14 @@ export async function purgeExpiredData(db: Database, now = new Date()) {
           lte(mpasiFood.deletedAt, softDeleteCutoff),
         ),
       );
+    const curhatEntries = await tx
+      .delete(curhatEntry)
+      .where(
+        and(
+          isNotNull(curhatEntry.deletedAt),
+          lte(curhatEntry.deletedAt, softDeleteCutoff),
+        ),
+      );
     const audit = await tx
       .delete(auditLog)
       .where(lte(auditLog.at, auditCutoff));
@@ -117,6 +126,7 @@ export async function purgeExpiredData(db: Database, now = new Date()) {
       purgedVaccines: vaccines.rowsAffected,
       purgedMilestones: milestones.rowsAffected,
       purgedFoods: foods.rowsAffected,
+      purgedCurhatEntries: curhatEntries.rowsAffected,
       purgedAuditRows: audit.rowsAffected,
       purgedRateLimitRows: staleRateLimits.rowsAffected,
     };

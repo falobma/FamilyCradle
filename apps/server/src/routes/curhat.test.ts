@@ -11,6 +11,7 @@ import pino from "pino";
 import request from "supertest";
 import { createApp } from "../app.js";
 import {
+  aiUsage,
   child,
   childPhoto,
   curhatAudio,
@@ -29,6 +30,7 @@ import { createFamilyRouter } from "./families.js";
 import { createInsightsRouter } from "./insights.js";
 
 const userId = "019ac600-0000-7000-8000-000000000181";
+const caregiverId = "019ac600-0000-7000-8000-000000000185";
 const familyId = "019ac600-0000-7000-8000-000000000182";
 const childId = "019ac600-0000-7000-8000-000000000183";
 const currentTime = new Date("2026-12-16T12:00:00.000Z");
@@ -36,6 +38,7 @@ const nowIso = currentTime.toISOString();
 const dbPath = join(tmpdir(), `family-curhat-${randomUUID()}.db`);
 const client = createClient({ url: `file:${dbPath.replaceAll("\\", "/")}` });
 const db = drizzle(client, { schema });
+let curhatProviderCalls = 0;
 
 const apiRouter = Router();
 apiRouter.use(createFamilyRouter(db));
@@ -44,6 +47,7 @@ apiRouter.use(
     model: "test-model",
     now: () => currentTime,
     provider: async ({ jsonSchema }) => {
+      curhatProviderCalls += 1;
       if (jsonSchema) {
         return JSON.stringify({
           headline: "Hari ceria bersama Zoya",
@@ -105,28 +109,54 @@ describe("Curhat ke AI, child photo, and milk AI insight", () => {
       new URL("../db/migrations", import.meta.url),
     );
     await migrate(db, { migrationsFolder });
-    await db.insert(user).values({
-      id: userId,
-      name: "Bunda Zoya",
-      email: "bunda@example.com",
-      emailVerified: true,
-      termsAccepted: true,
-      privacyAccepted: true,
-      adultConfirmed: true,
-      authorizedCaregiver: true,
-      tosAcceptedAt: currentTime,
-      tosVersion: "test",
-      createdAt: currentTime,
-      updatedAt: currentTime,
-    });
-    await db.insert(userProfile).values({
-      userId,
-      displayName: "Bunda Zoya",
-      language: "id",
-      timezone: "Asia/Jakarta",
-      tosAcceptedAt: nowIso,
-      tosVersion: "2026-01",
-    });
+    await db.insert(user).values([
+      {
+        id: userId,
+        name: "Bunda Zoya",
+        email: "bunda@example.com",
+        emailVerified: true,
+        termsAccepted: true,
+        privacyAccepted: true,
+        adultConfirmed: true,
+        authorizedCaregiver: true,
+        tosAcceptedAt: currentTime,
+        tosVersion: "test",
+        createdAt: currentTime,
+        updatedAt: currentTime,
+      },
+      {
+        id: caregiverId,
+        name: "Pengasuh Zoya",
+        email: "pengasuh@example.com",
+        emailVerified: true,
+        termsAccepted: true,
+        privacyAccepted: true,
+        adultConfirmed: true,
+        authorizedCaregiver: true,
+        tosAcceptedAt: currentTime,
+        tosVersion: "test",
+        createdAt: currentTime,
+        updatedAt: currentTime,
+      },
+    ]);
+    await db.insert(userProfile).values([
+      {
+        userId,
+        displayName: "Bunda Zoya",
+        language: "id",
+        timezone: "Asia/Jakarta",
+        tosAcceptedAt: nowIso,
+        tosVersion: "2026-01",
+      },
+      {
+        userId: caregiverId,
+        displayName: "Pengasuh Zoya",
+        language: "id",
+        timezone: "Asia/Jakarta",
+        tosAcceptedAt: nowIso,
+        tosVersion: "2026-01",
+      },
+    ]);
     await db.insert(family).values({
       id: familyId,
       name: "Keluarga Zoya",
@@ -138,17 +168,30 @@ describe("Curhat ke AI, child photo, and milk AI insight", () => {
       updatedBy: userId,
     });
     await db.insert(familyRevCounter).values({ familyId, currentRev: 1 });
-    await db.insert(familyMember).values({
-      id: "019ac600-0000-7000-8000-000000000184",
-      familyId,
-      userId,
-      role: "mom",
-      joinedAt: nowIso,
-      createdAt: nowIso,
-      createdBy: userId,
-      updatedAt: nowIso,
-      updatedBy: userId,
-    });
+    await db.insert(familyMember).values([
+      {
+        id: "019ac600-0000-7000-8000-000000000184",
+        familyId,
+        userId,
+        role: "mom",
+        joinedAt: nowIso,
+        createdAt: nowIso,
+        createdBy: userId,
+        updatedAt: nowIso,
+        updatedBy: userId,
+      },
+      {
+        id: "019ac600-0000-7000-8000-000000000186",
+        familyId,
+        userId: caregiverId,
+        role: "caregiver",
+        joinedAt: nowIso,
+        createdAt: nowIso,
+        createdBy: userId,
+        updatedAt: nowIso,
+        updatedBy: userId,
+      },
+    ]);
     await db.insert(child).values({
       id: childId,
       familyId,
@@ -165,6 +208,8 @@ describe("Curhat ke AI, child photo, and milk AI insight", () => {
   });
 
   beforeEach(async () => {
+    curhatProviderCalls = 0;
+    await db.delete(aiUsage);
     await db.delete(curhatAudio);
     await db.delete(curhatEntry);
     await db.delete(curhatDailySummary);
@@ -177,7 +222,10 @@ describe("Curhat ke AI, child photo, and milk AI insight", () => {
   });
 
   it("saves voice curhat with audio, returns AI reply, plays back audio, summarizes, and deletes cleanly", async () => {
-    const fakeAudio = Buffer.from("fake-opus-audio-bytes").toString("base64");
+    // Valid WebM/EBML magic header (1A 45 DF A3)
+    const validWebmAudio = Buffer.from([
+      0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01,
+    ]).toString("base64");
     const postRes = await request(app)
       .post(`/api/children/${childId}/curhat`)
       .set("x-test-user", userId)
@@ -185,7 +233,7 @@ describe("Curhat ke AI, child photo, and milk AI insight", () => {
         entryDate: "2026-12-16",
         inputMode: "voice",
         content: "Hari ini Zoya ceria banget dan menyusu lahap!",
-        audioBase64: fakeAudio,
+        audioBase64: validWebmAudio,
         mimeType: "audio/webm;codecs=opus",
         durationSec: 18,
         language: "id",
@@ -200,7 +248,7 @@ describe("Curhat ke AI, child photo, and milk AI insight", () => {
       .get(`/api/curhat/entries/${postRes.body.userEntry.id}/audio`)
       .set("x-test-user", userId);
     expect(audioRes.status).toBe(200);
-    expect(audioRes.body.audioBase64).toBe(fakeAudio);
+    expect(audioRes.body.audioBase64).toBe(validWebmAudio);
 
     const sumRes = await request(app)
       .post(`/api/children/${childId}/curhat/summarize`)
@@ -225,6 +273,107 @@ describe("Curhat ke AI, child photo, and milk AI insight", () => {
       .get(`/api/curhat/entries/${postRes.body.userEntry.id}/audio`)
       .set("x-test-user", userId);
     expect(audioAfterDel.status).toBe(404);
+  });
+
+  it("rejects non-audio bytes and disallowed MIME types on voice uploads", async () => {
+    const forgedHtml = Buffer.from("<script>alert(1)</script>").toString(
+      "base64",
+    );
+    const badMagicRes = await request(app)
+      .post(`/api/children/${childId}/curhat`)
+      .set("x-test-user", userId)
+      .send({
+        entryDate: "2026-12-16",
+        inputMode: "voice",
+        content: "Test forged payload",
+        audioBase64: forgedHtml,
+        mimeType: "audio/webm",
+        language: "id",
+      });
+    expect(badMagicRes.status).toBe(400);
+    expect(badMagicRes.body.error.code).toBe("VALIDATION_ERROR");
+
+    const badMimeRes = await request(app)
+      .post(`/api/children/${childId}/curhat`)
+      .set("x-test-user", userId)
+      .send({
+        entryDate: "2026-12-16",
+        inputMode: "voice",
+        content: "Test unsupported mime",
+        audioBase64: Buffer.from([0x1a, 0x45, 0xdf, 0xa3]).toString("base64"),
+        mimeType: "audio/x-executable",
+        language: "id",
+      });
+    expect(badMimeRes.status).toBe(400);
+    expect(badMimeRes.body.error.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("enforces daily AI quota cap on curhat reply and falls back to local summary", async () => {
+    await db.insert(aiUsage).values({
+      familyId,
+      usageDate: "2026-12-16",
+      onDemandCalls: 50,
+      totalCalls: 50,
+    });
+
+    const postRes = await request(app)
+      .post(`/api/children/${childId}/curhat`)
+      .set("x-test-user", userId)
+      .send({
+        entryDate: "2026-12-16",
+        inputMode: "text",
+        content: "Zoya baru tidur nyenyak setelah menyusu.",
+        language: "id",
+      });
+    expect(postRes.status).toBe(201);
+    expect(postRes.body.userEntry.content).toContain("tidur nyenyak");
+    expect(postRes.body.assistantEntry).toBeNull();
+    expect(curhatProviderCalls).toBe(0);
+
+    const sumRes = await request(app)
+      .post(`/api/children/${childId}/curhat/summarize`)
+      .set("x-test-user", userId)
+      .send({ date: "2026-12-16", language: "id" });
+    expect(sumRes.status).toBe(200);
+    expect(sumRes.body.dailySummary.headline).toBe(
+      "Cerita hari ini bersama Zoya",
+    );
+    expect(curhatProviderCalls).toBe(0);
+  });
+
+  it("prevents caregivers from deleting another member's curhat entry while allowing their own", async () => {
+    const parentEntry = await request(app)
+      .post(`/api/children/${childId}/curhat`)
+      .set("x-test-user", userId)
+      .send({
+        entryDate: "2026-12-16",
+        inputMode: "text",
+        content: "Catatan pribadi bunda hari ini.",
+        language: "id",
+      });
+    expect(parentEntry.status).toBe(201);
+
+    const forbiddenDel = await request(app)
+      .delete(`/api/curhat/entries/${parentEntry.body.userEntry.id}`)
+      .set("x-test-user", caregiverId);
+    expect(forbiddenDel.status).toBe(403);
+    expect(forbiddenDel.body.error.code).toBe("FORBIDDEN");
+
+    const caregiverEntry = await request(app)
+      .post(`/api/children/${childId}/curhat`)
+      .set("x-test-user", caregiverId)
+      .send({
+        entryDate: "2026-12-16",
+        inputMode: "text",
+        content: "Catatan pengasuh siang ini.",
+        language: "id",
+      });
+    expect(caregiverEntry.status).toBe(201);
+
+    const ownDel = await request(app)
+      .delete(`/api/curhat/entries/${caregiverEntry.body.userEntry.id}`)
+      .set("x-test-user", caregiverId);
+    expect(ownDel.status).toBe(204);
   });
 
   it("uploads, fetches, and deletes child avatar photo", async () => {

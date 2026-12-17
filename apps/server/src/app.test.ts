@@ -83,6 +83,9 @@ describe("health endpoints", () => {
     expect(response.headers["referrer-policy"]).toBe(
       "strict-origin-when-cross-origin",
     );
+    expect(response.headers["content-security-policy"]).toContain(
+      "media-src 'self' data: blob:",
+    );
     expect(response.headers["content-security-policy"]).not.toContain(
       "upgrade-insecure-requests",
     );

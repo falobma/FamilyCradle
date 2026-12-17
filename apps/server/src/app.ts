@@ -59,6 +59,7 @@ export function createApp({
           fontSrc: ["'self'"],
           frameAncestors: ["'none'"],
           imgSrc: ["'self'", "data:"],
+          mediaSrc: ["'self'", "data:", "blob:"],
           objectSrc: ["'none'"],
           scriptSrc: ["'self'"],
           styleSrc: ["'self'"],

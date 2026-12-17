@@ -28,6 +28,8 @@ import {
 } from "./_shared.js";
 import type { Database } from "./_shared.js";
 import { dateParts, localMidnight } from "./insights/metrics.js";
+import { reserveQuota } from "./insights/provider.js";
+import { DAILY_GLOBAL_LIMIT, DAILY_ON_DEMAND_LIMIT } from "./insights/types.js";
 
 type CurhatReplyProvider = (args: {
   system: string;
@@ -95,6 +97,59 @@ async function callOpenRouterCurhat(
     choices?: Array<{ message?: { content?: string } }>;
   };
   return json.choices?.[0]?.message?.content?.trim() ?? "";
+}
+
+const ALLOWED_AUDIO_MIMES = new Set([
+  "audio/webm",
+  "audio/webm;codecs=opus",
+  "audio/mp4",
+  "audio/mp4;codecs=mp4a.40.2",
+  "audio/ogg",
+  "audio/ogg;codecs=opus",
+  "audio/mpeg",
+  "audio/mp3",
+  "audio/wav",
+]);
+
+function normalizeAudioMime(mime?: string): string {
+  return (mime ?? "audio/webm").trim().toLowerCase().replace(/\s+/g, "");
+}
+
+function hasValidAudioMagicBytes(
+  normalizedMime: string,
+  bytes: Buffer,
+): boolean {
+  if (bytes.length < 4) return false;
+  if (normalizedMime.startsWith("audio/webm")) {
+    return (
+      bytes[0] === 0x1a &&
+      bytes[1] === 0x45 &&
+      bytes[2] === 0xdf &&
+      bytes[3] === 0xa3
+    );
+  }
+  if (normalizedMime.startsWith("audio/ogg")) {
+    return bytes.subarray(0, 4).toString("ascii") === "OggS";
+  }
+  if (normalizedMime === "audio/wav") {
+    return (
+      bytes.length >= 12 &&
+      bytes.subarray(0, 4).toString("ascii") === "RIFF" &&
+      bytes.subarray(8, 12).toString("ascii") === "WAVE"
+    );
+  }
+  if (normalizedMime.startsWith("audio/mp4")) {
+    return (
+      bytes.length >= 8 && bytes.subarray(4, 8).toString("ascii") === "ftyp"
+    );
+  }
+  if (normalizedMime === "audio/mpeg" || normalizedMime === "audio/mp3") {
+    return (
+      bytes.subarray(0, 3).toString("ascii") === "ID3" ||
+      (bytes[0] === 0xff && ((bytes[1] ?? 0) & 0xe0) === 0xe0)
+    );
+  }
+  return false;
 }
 
 function audioFormatFromMime(mime?: string): string {
@@ -190,11 +245,15 @@ export function createCurhatRouter(
     model?: string;
     provider?: CurhatReplyProvider;
     now?: () => Date;
+    onDemandLimit?: number;
+    globalLimit?: number;
   } = {},
 ) {
   const router = Router();
   const now = options.now ?? (() => new Date());
   const model = options.model ?? "openai/gpt-6-luna";
+  const onDemandLimit = options.onDemandLimit ?? DAILY_ON_DEMAND_LIMIT;
+  const globalLimit = options.globalLimit ?? DAILY_GLOBAL_LIMIT;
 
   const invokeAi: CurhatReplyProvider | null = options.provider
     ? options.provider
@@ -512,9 +571,20 @@ export function createCurhatRouter(
         return;
       }
 
+      let normalizedAudioMime: string | null = null;
       if (body.audioBase64) {
-        const audioBytes = Buffer.from(body.audioBase64, "base64").length;
-        if (audioBytes > MAX_CURHAT_AUDIO_BYTES) {
+        normalizedAudioMime = normalizeAudioMime(body.mimeType);
+        if (!ALLOWED_AUDIO_MIMES.has(normalizedAudioMime)) {
+          sendError(
+            response,
+            400,
+            "VALIDATION_ERROR",
+            "Unsupported voice recording format.",
+          );
+          return;
+        }
+        const audioBuffer = Buffer.from(body.audioBase64, "base64");
+        if (audioBuffer.length > MAX_CURHAT_AUDIO_BYTES) {
           sendError(
             response,
             413,
@@ -523,9 +593,19 @@ export function createCurhatRouter(
           );
           return;
         }
+        if (!hasValidAudioMagicBytes(normalizedAudioMime, audioBuffer)) {
+          sendError(
+            response,
+            400,
+            "VALIDATION_ERROR",
+            "Voice recording data does not match a valid audio container.",
+          );
+          return;
+        }
       }
 
-      const entryDate = body.entryDate ?? dateParts(now(), ctx.timezone);
+      const quotaDate = dateParts(now(), ctx.timezone);
+      const entryDate = body.entryDate ?? quotaDate;
       const language = body.language ?? "id";
       const timestamp = now().toISOString();
       let contentText = body.content.trim();
@@ -533,14 +613,26 @@ export function createCurhatRouter(
       // If voice note arrived without client-side transcript, transcribe via AI if available
       if (!contentText && body.audioBase64 && invokeAi && ctx.aiConsent) {
         try {
-          const transcript = await invokeAi({
-            system:
-              "Transcribe this parent's voice note faithfully in its spoken language (Bahasa Indonesia or English). Return only the plain transcript text without quotes or commentary.",
-            userPrompt: "Please transcribe this voice note accurately.",
-            audioBase64: body.audioBase64,
-            audioFormat: audioFormatFromMime(body.mimeType),
-          });
-          if (transcript) contentText = transcript;
+          if (
+            await reserveQuota(
+              db,
+              ctx.familyId,
+              quotaDate,
+              onDemandLimit,
+              globalLimit,
+            )
+          ) {
+            const transcript = await invokeAi({
+              system:
+                "Transcribe this parent's voice note faithfully in its spoken language (Bahasa Indonesia or English). Return only the plain transcript text without quotes or commentary.",
+              userPrompt: "Please transcribe this voice note accurately.",
+              audioBase64: body.audioBase64,
+              audioFormat: audioFormatFromMime(
+                normalizedAudioMime ?? undefined,
+              ),
+            });
+            if (transcript) contentText = transcript;
+          }
         } catch {
           // Keep audio saved even if server transcription fails
         }
@@ -572,7 +664,7 @@ export function createCurhatRouter(
         if (body.audioBase64) {
           await tx.insert(curhatAudio).values({
             entryId: userEntryId,
-            mimeType: body.mimeType ?? "audio/webm",
+            mimeType: normalizedAudioMime ?? "audio/webm",
             data: body.audioBase64,
           });
         }
@@ -592,65 +684,86 @@ export function createCurhatRouter(
 
       if (invokeAi && ctx.aiConsent) {
         try {
-          const [priorEntries, dayStats] = await Promise.all([
-            db
-              .select({
-                role: curhatEntry.role,
-                content: curhatEntry.content,
-              })
-              .from(curhatEntry)
-              .where(
-                and(
-                  eq(curhatEntry.childId, childId),
-                  eq(curhatEntry.entryDate, entryDate),
-                  isNull(curhatEntry.deletedAt),
-                ),
-              )
-              .orderBy(asc(curhatEntry.createdAt))
-              .limit(12),
-            getDayStats(ctx.familyId, childId, entryDate, ctx.timezone),
-          ]);
-
-          const langInstruction =
-            language === "en"
-              ? "Reply warmly in English."
-              : language === "mixed"
-                ? "Reply warmly in casual English/Indonesian mix (retaining Bunda/Ayah/ASI/tidur naturally)."
-                : "Jawab dengan hangat, empatik, santai, dan suportif dalam Bahasa Indonesia.";
-          const convo = priorEntries
-            .map(
-              (e) =>
-                `${e.role === "user" ? "Parent" : "Companion"}: ${e.content}`,
+          if (
+            await reserveQuota(
+              db,
+              ctx.familyId,
+              quotaDate,
+              onDemandLimit,
+              globalLimit,
             )
-            .join("\n");
-          const poopDetails = [
-            Object.keys(dayStats.poopColors).length > 0
-              ? `poop colors: ${Object.entries(dayStats.poopColors)
-                  .map(([c, n]) => `${c}=${n}`)
-                  .join(", ")}`
-              : "",
-            Object.keys(dayStats.poopTextures).length > 0
-              ? `textures: ${Object.entries(dayStats.poopTextures)
-                  .map(([tx, n]) => `${tx}=${n}`)
-                  .join(", ")}`
-              : "",
-          ]
-            .filter(Boolean)
-            .join("; ");
-          const replyText = await invokeAi({
-            system: `You are FamilyCradle's warm, empathetic parenting companion listening to a parent share ("curhat") about their baby's day. ${langInstruction} Keep replies concise (2-4 short sentences), validate their feelings, celebrate small wins, and never diagnose medical conditions or judge feeding/parenting choices.`,
-            userPrompt: `Baby name: ${ctx.childName}\nToday's logged routine snapshot (${entryDate}): ${dayStats.breastfeeds} nursing, ${dayStats.bottleMl}ml bottle, ${dayStats.sleepMin} min sleep, ${dayStats.wetCount} wet, ${dayStats.pupCount} poop${poopDetails ? ` (${poopDetails})` : ""}.\n\nConversation today:\n${convo}\n\nWrite a warm, supportive response to the latest message.`,
-          });
-          if (replyText) {
-            const assistantId = createUuidV7();
-            const replyTime = new Date(Date.now() + 10).toISOString();
-            await db.transaction(async (tx) => {
-              const rev = await bumpFamilyRev(tx, ctx.familyId);
-              await tx.insert(curhatEntry).values({
+          ) {
+            const [priorEntries, dayStats] = await Promise.all([
+              db
+                .select({
+                  role: curhatEntry.role,
+                  content: curhatEntry.content,
+                })
+                .from(curhatEntry)
+                .where(
+                  and(
+                    eq(curhatEntry.childId, childId),
+                    eq(curhatEntry.entryDate, entryDate),
+                    isNull(curhatEntry.deletedAt),
+                  ),
+                )
+                .orderBy(asc(curhatEntry.createdAt))
+                .limit(12),
+              getDayStats(ctx.familyId, childId, entryDate, ctx.timezone),
+            ]);
+
+            const langInstruction =
+              language === "en"
+                ? "Reply warmly in English."
+                : language === "mixed"
+                  ? "Reply warmly in casual English/Indonesian mix (retaining Bunda/Ayah/ASI/tidur naturally)."
+                  : "Jawab dengan hangat, empatik, santai, dan suportif dalam Bahasa Indonesia.";
+            const convo = priorEntries
+              .map(
+                (e) =>
+                  `${e.role === "user" ? "Parent" : "Companion"}: ${e.content}`,
+              )
+              .join("\n");
+            const poopDetails = [
+              Object.keys(dayStats.poopColors).length > 0
+                ? `poop colors: ${Object.entries(dayStats.poopColors)
+                    .map(([c, n]) => `${c}=${n}`)
+                    .join(", ")}`
+                : "",
+              Object.keys(dayStats.poopTextures).length > 0
+                ? `textures: ${Object.entries(dayStats.poopTextures)
+                    .map(([tx, n]) => `${tx}=${n}`)
+                    .join(", ")}`
+                : "",
+            ]
+              .filter(Boolean)
+              .join("; ");
+            const replyText = await invokeAi({
+              system: `You are FamilyCradle's warm, empathetic parenting companion listening to a parent share ("curhat") about their baby's day. ${langInstruction} Keep replies concise (2-4 short sentences), validate their feelings, celebrate small wins, and never diagnose medical conditions or judge feeding/parenting choices.`,
+              userPrompt: `Baby name: ${ctx.childName}\nToday's logged routine snapshot (${entryDate}): ${dayStats.breastfeeds} nursing, ${dayStats.bottleMl}ml bottle, ${dayStats.sleepMin} min sleep, ${dayStats.wetCount} wet, ${dayStats.pupCount} poop${poopDetails ? ` (${poopDetails})` : ""}.\n\nConversation today:\n${convo}\n\nWrite a warm, supportive response to the latest message.`,
+            });
+            if (replyText) {
+              const assistantId = createUuidV7();
+              const replyTime = new Date(Date.now() + 10).toISOString();
+              await db.transaction(async (tx) => {
+                const rev = await bumpFamilyRev(tx, ctx.familyId);
+                await tx.insert(curhatEntry).values({
+                  id: assistantId,
+                  familyId: ctx.familyId,
+                  childId,
+                  createdBy: userId,
+                  entryDate,
+                  role: "assistant",
+                  inputMode: "text",
+                  content: replyText.slice(0, 2000),
+                  hasAudio: false,
+                  durationSec: null,
+                  createdAt: replyTime,
+                  rev,
+                });
+              });
+              assistantEntry = {
                 id: assistantId,
-                familyId: ctx.familyId,
-                childId,
-                createdBy: userId,
                 entryDate,
                 role: "assistant",
                 inputMode: "text",
@@ -658,19 +771,8 @@ export function createCurhatRouter(
                 hasAudio: false,
                 durationSec: null,
                 createdAt: replyTime,
-                rev,
-              });
-            });
-            assistantEntry = {
-              id: assistantId,
-              entryDate,
-              role: "assistant",
-              inputMode: "text",
-              content: replyText.slice(0, 2000),
-              hasAudio: false,
-              durationSec: null,
-              createdAt: replyTime,
-            };
+              };
+            }
           }
         } catch {
           // User's curhat is already safely saved; skip AI reply silently on transient provider error
@@ -765,64 +867,75 @@ export function createCurhatRouter(
       );
       let usedModel = "local-summary";
 
+      const quotaDate = dateParts(now(), ctx.timezone);
       if (invokeAi && ctx.aiConsent) {
         try {
-          const langNote =
-            language === "en"
-              ? "Write in warm English."
-              : language === "mixed"
-                ? "Write in warm Bahasa Indonesia / English mix."
-                : "Tulis dalam Bahasa Indonesia yang hangat, personal, dan menyentuh seperti buku harian orang tua.";
-          const raw = await invokeAi({
-            system: `You create a warm keepsake end-of-day ("Tutup Hari") summary card for parents about their baby's day, combining their voice/text reflections with the day's routine numbers. ${langNote} Never diagnose medical conditions. Return strictly valid JSON.`,
-            userPrompt: JSON.stringify({
-              childName: ctx.childName,
-              date: summaryDate,
-              routineSnapshot: dayStats,
-              parentReflections: userMessages,
-            }),
-            jsonSchema: {
-              type: "object",
-              additionalProperties: false,
-              properties: {
-                headline: { type: "string", minLength: 1, maxLength: 100 },
-                mood: {
-                  type: "string",
-                  enum: [
-                    "ceria",
-                    "hangat",
-                    "tenang",
-                    "rewel",
-                    "lelah_tapi_bersyukur",
-                  ],
+          if (
+            await reserveQuota(
+              db,
+              ctx.familyId,
+              quotaDate,
+              onDemandLimit,
+              globalLimit,
+            )
+          ) {
+            const langNote =
+              language === "en"
+                ? "Write in warm English."
+                : language === "mixed"
+                  ? "Write in warm Bahasa Indonesia / English mix."
+                  : "Tulis dalam Bahasa Indonesia yang hangat, personal, dan menyentuh seperti buku harian orang tua.";
+            const raw = await invokeAi({
+              system: `You create a warm keepsake end-of-day ("Tutup Hari") summary card for parents about their baby's day, combining their voice/text reflections with the day's routine numbers. ${langNote} Never diagnose medical conditions. Return strictly valid JSON.`,
+              userPrompt: JSON.stringify({
+                childName: ctx.childName,
+                date: summaryDate,
+                routineSnapshot: dayStats,
+                parentReflections: userMessages,
+              }),
+              jsonSchema: {
+                type: "object",
+                additionalProperties: false,
+                properties: {
+                  headline: { type: "string", minLength: 1, maxLength: 100 },
+                  mood: {
+                    type: "string",
+                    enum: [
+                      "ceria",
+                      "hangat",
+                      "tenang",
+                      "rewel",
+                      "lelah_tapi_bersyukur",
+                    ],
+                  },
+                  story: { type: "string", minLength: 1, maxLength: 900 },
+                  highlights: {
+                    type: "array",
+                    maxItems: 5,
+                    items: { type: "string", minLength: 1, maxLength: 160 },
+                  },
                 },
-                story: { type: "string", minLength: 1, maxLength: 900 },
-                highlights: {
-                  type: "array",
-                  maxItems: 5,
-                  items: { type: "string", minLength: 1, maxLength: 160 },
-                },
+                required: ["headline", "mood", "story", "highlights"],
               },
-              required: ["headline", "mood", "story", "highlights"],
-            },
-          });
-          if (raw) {
-            const parsed = JSON.parse(raw) as {
-              headline?: string;
-              mood?: string;
-              story?: string;
-              highlights?: string[];
-            };
-            if (parsed.headline && parsed.story) {
-              summary = {
-                headline: parsed.headline.slice(0, 100),
-                mood: parsed.mood ?? "hangat",
-                story: parsed.story.slice(0, 900),
-                highlights: Array.isArray(parsed.highlights)
-                  ? parsed.highlights.slice(0, 5)
-                  : summary.highlights,
+            });
+            if (raw) {
+              const parsed = JSON.parse(raw) as {
+                headline?: string;
+                mood?: string;
+                story?: string;
+                highlights?: string[];
               };
-              usedModel = model;
+              if (parsed.headline && parsed.story) {
+                summary = {
+                  headline: parsed.headline.slice(0, 100),
+                  mood: parsed.mood ?? "hangat",
+                  story: parsed.story.slice(0, 900),
+                  highlights: Array.isArray(parsed.highlights)
+                    ? parsed.highlights.slice(0, 5)
+                    : summary.highlights,
+                };
+                usedModel = model;
+              }
             }
           }
         } catch {
@@ -913,6 +1026,8 @@ export function createCurhatRouter(
         .select({
           id: curhatEntry.id,
           familyId: curhatEntry.familyId,
+          createdBy: curhatEntry.createdBy,
+          memberRole: familyMember.role,
         })
         .from(curhatEntry)
         .innerJoin(
@@ -927,6 +1042,18 @@ export function createCurhatRouter(
         .get();
       if (!existing) {
         sendError(response, 404, "NOT_FOUND", "Curhat entry not found.");
+        return;
+      }
+      if (
+        existing.createdBy !== userId &&
+        existing.memberRole === "caregiver"
+      ) {
+        sendError(
+          response,
+          403,
+          "FORBIDDEN",
+          "Caregivers can only delete their own journal entries.",
+        );
         return;
       }
       const timestamp = now().toISOString();
