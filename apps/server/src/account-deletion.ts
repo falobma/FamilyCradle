@@ -2,6 +2,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import type { createDatabase } from "./db/client.js";
 import {
   aiInsight,
+  aiUsageEvent,
   auditLog,
   careSchedule,
   careScheduleCheck,
@@ -12,6 +13,7 @@ import {
   curhatDailySummary,
   curhatEntry,
   family,
+  familyAiOverride,
   familyInvite,
   familyMember,
   familyRevCounter,
@@ -19,6 +21,7 @@ import {
   growthTarget,
   logEntry,
   mpasiFood,
+  systemBanner,
   user,
   userProfile,
 } from "./db/schema.js";
@@ -258,5 +261,17 @@ export async function anonymizeAccountReferences(db: Database, userId: string) {
       .update(curhatDailySummary)
       .set({ createdBy: tombstoneId })
       .where(eq(curhatDailySummary.createdBy, userId));
+    await tx
+      .update(aiUsageEvent)
+      .set({ userId: null })
+      .where(eq(aiUsageEvent.userId, userId));
+    await tx
+      .update(familyAiOverride)
+      .set({ updatedBy: null })
+      .where(eq(familyAiOverride.updatedBy, userId));
+    await tx
+      .update(systemBanner)
+      .set({ updatedBy: null })
+      .where(eq(systemBanner.updatedBy, userId));
   });
 }

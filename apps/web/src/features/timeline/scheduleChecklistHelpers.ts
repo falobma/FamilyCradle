@@ -16,7 +16,12 @@ export type ActiveModal =
       defaultTime: string;
     };
 
-export type CheckSubmitMode = "time-only" | "bottle" | "breastfeed" | "pumping";
+export type CheckSubmitMode =
+  | "time-only"
+  | "bottle"
+  | "breastfeed"
+  | "pumping"
+  | "pumping-timer";
 
 export function formatClockInTz(utcMs: number, timeZone: string) {
   try {

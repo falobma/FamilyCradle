@@ -60,7 +60,13 @@
   "noteForDoctor": "Catatan untuk dokter (opsional)",
   "reportNotePrivacy": "Catatan ini hanya dimasukkan ke PDF dan tidak disimpan di FamilyCradle.",
   "downloadPdf": "Unduh PDF",
+  "sharePdf": "Bagikan PDF",
   "reportReady": "Ringkasan PDF berhasil dibuat.",
+  "reportShared": "Ringkasan PDF berhasil dibagikan.",
+  "reportVisitType": "Fokus kunjungan",
+  "reportVisit_auto": "Otomatis",
+  "reportVisit_routine": "Kontrol rutin",
+  "reportVisit_sick": "Kunjungan sakit",
   "termsConsent": "Saya menyetujui ketentuan penggunaan dan kebijakan privasi.",
   "adultConsent": "Saya menyatakan bahwa saya sudah dewasa.",
   "caregiverConsent": "Saya adalah orang tua atau pengasuh yang berwenang untuk anak ini.",
@@ -508,7 +514,7 @@
   "bmiForAgeTitle": "IMT menurut umur (kg/m²)",
   "growthWflNeedBoth": "Catat berat dan panjang pada tanggal yang sama untuk melihat grafik BB/PB.",
   "growthSinceDate": "sejak {{date}}",
-  "reportSubtitle": "Buat ringkasan PDF (makan, tidur, pertumbuhan & imunisasi) untuk dibawa saat kontrol ke dokter atau Posyandu.",
+  "reportSubtitle": "Buat ringkasan PDF berisi temuan utama, kurva pertumbuhan WHO, grafik ritme harian, dan topik diskusi untuk dibawa ke dokter atau Posyandu.",
   "reportRange7": "7 hari terakhir",
   "reportRange14": "14 hari terakhir",
   "reportRange30": "30 hari terakhir",
@@ -1381,5 +1387,8 @@
   "consentGateSubtitle": "Mohon konfirmasi ketentuan berikut sebelum membuka jurnal FamilyCradle Anda.",
   "consentGateContinue": "Setuju & lanjutkan",
   "deleteAccountGoogleNote": "Anda masuk menggunakan Google sehingga kata sandi tidak diperlukan. Jika Anda masuk lebih dari 24 jam lalu, keluar lalu masuk kembali dengan Google sebelum menghapus akun.",
-  "deleteAccountReauthGoogle": "Demi keamanan, silakan keluar lalu masuk kembali dengan Google sebelum menghapus akun Anda."
+  "deleteAccountReauthGoogle": "Demi keamanan, silakan keluar lalu masuk kembali dengan Google sebelum menghapus akun Anda.",
+  "superAdminNav": "Admin",
+  "drawerSectionAdmin": "Administrasi",
+  "drawerSuperAdmin": "Dasbor Super Admin"
 }

@@ -38,6 +38,15 @@ import { dateParts, localMidnight } from "./insights/metrics.js";
 import { reserveQuota } from "./insights/provider.js";
 import { DAILY_GLOBAL_LIMIT, DAILY_ON_DEMAND_LIMIT } from "./insights/types.js";
 
+import {
+  FALLBACK_INPUT_USD_PER_M,
+  FALLBACK_OUTPUT_USD_PER_M,
+  USD_TO_IDR,
+  recordAiUsageEvent,
+  resolveAiCost,
+  resolveFamilyAiLimits,
+} from "../ai-cost.js";
+
 export type CurhatAiUsage = {
   model: string;
   inputTokens: number;
@@ -45,14 +54,12 @@ export type CurhatAiUsage = {
   thinkingTokens: number;
   totalTokens: number;
   costUsd: number | null;
+  costSource?: "exact" | "estimated";
   estimatedCostIdr: number | null;
 };
 
-const DEFAULT_USD_TO_IDR = 16_500;
+const DEFAULT_USD_TO_IDR = USD_TO_IDR;
 const CURHAT_RETENTION_DAYS = 7;
-// Conservative fallback rates (USD per 1M tokens) only when OpenRouter omits `usage.cost`
-const FALLBACK_INPUT_USD_PER_M = 0.25;
-const FALLBACK_OUTPUT_USD_PER_M = 1.25;
 
 type CurhatProviderResult =
   | string
@@ -225,6 +232,7 @@ async function callOpenRouterCurhat(
       thinkingTokens,
       totalTokens,
       costUsd: Number(costUsd.toFixed(6)),
+      costSource: exactCostUsd !== null ? "exact" : "estimated",
       estimatedCostIdr,
     };
   }
@@ -1123,14 +1131,20 @@ export function createCurhatRouter(
 
       if (invokeAi && ctx.aiConsent) {
         try {
+          const familyLimits = await resolveFamilyAiLimits(db, ctx.familyId, {
+            onDemandLimit,
+            globalLimit,
+            weeklyLimit: 10,
+          });
           if (
-            await reserveQuota(
+            !familyLimits.aiPaused &&
+            (await reserveQuota(
               db,
               ctx.familyId,
               quotaDate,
-              onDemandLimit,
-              globalLimit,
-            )
+              familyLimits.onDemandLimit,
+              familyLimits.globalLimit,
+            ))
           ) {
             const enabledMods = parseEnabledModules(ctx.enabledModules);
             const [priorEntries, dayStats, supplement] = await Promise.all([
@@ -1332,6 +1346,35 @@ Write a warm, helpful, directly informed response to the latest message.`,
                   createdAt: replyTime,
                   rev,
                 });
+                const replyCost = resolveAiCost({
+                  exactCostUsd:
+                    replyUsage?.costSource === "exact"
+                      ? replyUsage.costUsd
+                      : replyUsage?.costUsd,
+                  promptTokens: replyUsage?.inputTokens ?? 0,
+                  completionTokens: replyUsage?.outputTokens ?? 0,
+                  thinkingTokens: replyUsage?.thinkingTokens ?? 0,
+                });
+                await recordAiUsageEvent(tx, {
+                  familyId: ctx.familyId,
+                  childId,
+                  userId,
+                  feature: "curhat_reply",
+                  sourceId: assistantId,
+                  model: replyUsage?.model || model,
+                  promptTokens: replyUsage?.inputTokens ?? 0,
+                  completionTokens: replyUsage?.outputTokens ?? 0,
+                  thinkingTokens: replyUsage?.thinkingTokens ?? 0,
+                  totalTokens: replyUsage?.totalTokens ?? 0,
+                  costUsd: replyCost.costUsd,
+                  costSource:
+                    replyUsage?.costSource ??
+                    (replyUsage?.costUsd !== null &&
+                    replyUsage?.costUsd !== undefined
+                      ? "exact"
+                      : replyCost.costSource),
+                  createdAt: replyTime,
+                });
               });
               assistantEntry = {
                 id: assistantId,
@@ -1448,18 +1491,26 @@ Write a warm, helpful, directly informed response to the latest message.`,
         language,
       );
       let usedModel = "local-summary";
+      let summaryAiUsage: CurhatAiUsage | null = null;
+      let summaryCalledAi = false;
 
       const quotaDate = dateParts(now(), ctx.timezone);
       if (invokeAi && ctx.aiConsent) {
         try {
+          const familyLimits = await resolveFamilyAiLimits(db, ctx.familyId, {
+            onDemandLimit,
+            globalLimit,
+            weeklyLimit: 10,
+          });
           if (
-            await reserveQuota(
+            !familyLimits.aiPaused &&
+            (await reserveQuota(
               db,
               ctx.familyId,
               quotaDate,
-              onDemandLimit,
-              globalLimit,
-            )
+              familyLimits.onDemandLimit,
+              familyLimits.globalLimit,
+            ))
           ) {
             const langNote =
               language === "en"
@@ -1467,7 +1518,7 @@ Write a warm, helpful, directly informed response to the latest message.`,
                 : language === "mixed"
                   ? "Write in warm Bahasa Indonesia / English mix."
                   : "Tulis dalam Bahasa Indonesia yang hangat, personal, dan menyentuh seperti buku harian orang tua.";
-            const { text: raw } = unwrapProviderResult(
+            const { text: raw, usage: providerUsage } = unwrapProviderResult(
               await invokeAi({
                 system: `You create a warm keepsake end-of-day ("Tutup Hari") summary card for parents about their baby's day, combining their voice/text reflections with the day's routine numbers. ${langNote} Never diagnose medical conditions. Return strictly valid JSON.`,
                 userPrompt: JSON.stringify({
@@ -1505,6 +1556,8 @@ Write a warm, helpful, directly informed response to the latest message.`,
                 },
               }),
             );
+            summaryCalledAi = true;
+            summaryAiUsage = providerUsage;
             if (raw) {
               const parsed = JSON.parse(raw) as {
                 headline?: string;
@@ -1521,7 +1574,7 @@ Write a warm, helpful, directly informed response to the latest message.`,
                     ? parsed.highlights.slice(0, 5)
                     : summary.highlights,
                 };
-                usedModel = model;
+                usedModel = providerUsage?.model || model;
               }
             }
           }
@@ -1566,6 +1619,34 @@ Write a warm, helpful, directly informed response to the latest message.`,
               rev,
             },
           });
+        if (summaryCalledAi) {
+          const summaryCost = resolveAiCost({
+            exactCostUsd: summaryAiUsage?.costUsd,
+            promptTokens: summaryAiUsage?.inputTokens ?? 0,
+            completionTokens: summaryAiUsage?.outputTokens ?? 0,
+            thinkingTokens: summaryAiUsage?.thinkingTokens ?? 0,
+          });
+          await recordAiUsageEvent(tx, {
+            familyId: ctx.familyId,
+            childId,
+            userId,
+            feature: "curhat_summary",
+            sourceId: null,
+            model: summaryAiUsage?.model || usedModel,
+            promptTokens: summaryAiUsage?.inputTokens ?? 0,
+            completionTokens: summaryAiUsage?.outputTokens ?? 0,
+            thinkingTokens: summaryAiUsage?.thinkingTokens ?? 0,
+            totalTokens: summaryAiUsage?.totalTokens ?? 0,
+            costUsd: summaryCost.costUsd,
+            costSource:
+              summaryAiUsage?.costSource ??
+              (summaryAiUsage?.costUsd !== null &&
+              summaryAiUsage?.costUsd !== undefined
+                ? "exact"
+                : summaryCost.costSource),
+            createdAt: timestamp,
+          });
+        }
       });
 
       const saved = await db

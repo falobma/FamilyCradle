@@ -5,6 +5,7 @@ import { OptionSelector } from "../../components/OptionSelector";
 import { localDateTimeToUtcMs } from "@familycradle/shared";
 import { enqueueMutation, isRetryableFailure } from "../../lib/offlineCache";
 import { api, JournalApiError, uuidV7 } from "./journalHelpers";
+import { PumpingAmount } from "./PumpingAmount";
 import type { ActiveModal, CheckSubmitMode } from "./scheduleChecklistHelpers";
 
 type ScheduleCheckModalProps = {
@@ -80,19 +81,23 @@ function ScheduleCheckModalInner({
   );
   const [bfSide, setBfSide] = useState<"both" | "left" | "right">("both");
   const [bfMinutes, setBfMinutes] = useState("15");
-  const [pumpCombinedMl, setPumpCombinedMl] = useState("60");
-  const [pumpLeftMl, setPumpLeftMl] = useState("30");
-  const [pumpRightMl, setPumpRightMl] = useState("30");
+  const [pumpCombinedMl, setPumpCombinedMl] = useState(60);
+  const [pumpLeftMl, setPumpLeftMl] = useState(30);
+  const [pumpRightMl, setPumpRightMl] = useState(30);
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState("");
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(timeInput)) {
+    const isPumpingTimer =
+      modal.mode === "check" && submitMode === "pumping-timer";
+    if (!isPumpingTimer && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(timeInput)) {
       setModalError(t("requestError"));
       return;
     }
-    const utcMs = localDateTimeToUtcMs(selectedDate, timeInput, familyTimezone);
+    const utcMs = isPumpingTimer
+      ? Date.now()
+      : localDateTimeToUtcMs(selectedDate, timeInput, familyTimezone);
     const actualIso = new Date(utcMs).toISOString();
     setSubmitting(true);
     setModalError("");
@@ -257,13 +262,51 @@ function ScheduleCheckModalInner({
           });
           return;
         }
+      } else if (submitMode === "pumping-timer") {
+        const id = uuidV7();
+        const details = { sideMode: pumpingSideMode };
+        const body = {
+          id,
+          type: "pumping" as const,
+          startedAt: actualIso,
+          amountMl: 0,
+          details,
+        };
+        try {
+          await api(`/api/families/${familyId}/logs`, "POST", body);
+        } catch (error) {
+          await queueIfRetryable(error, {
+            id,
+            familyId,
+            url: `/api/families/${familyId}/logs`,
+            method: "POST",
+            body,
+            optimistic: {
+              kind: "log",
+              record: {
+                id,
+                type: "pumping",
+                childId: null,
+                startedAt: actualIso,
+                endedAt: null,
+                status: "running",
+                amountMl: 0,
+                details,
+                note: null,
+                createdBy: "local",
+                updatedBy: "local",
+                version: 1,
+                durationSec: null,
+              },
+            },
+          });
+          return;
+        }
       } else if (submitMode === "pumping") {
-        const leftMl = Number(pumpLeftMl || 0);
-        const rightMl = Number(pumpRightMl || 0);
+        const leftMl = pumpLeftMl;
+        const rightMl = pumpRightMl;
         const total =
-          pumpingSideMode === "separate"
-            ? leftMl + rightMl
-            : Number(pumpCombinedMl || 0);
+          pumpingSideMode === "separate" ? leftMl + rightMl : pumpCombinedMl;
         if (!Number.isInteger(total) || total < 0 || total > 2000) {
           setModalError(t("scheduleInvalidAmount"));
           setSubmitting(false);
@@ -278,6 +321,7 @@ function ScheduleCheckModalInner({
           id,
           type: "pumping" as const,
           startedAt: actualIso,
+          endedAt: actualIso,
           amountMl: total,
           details,
           source: "quick" as const,
@@ -359,55 +403,99 @@ function ScheduleCheckModalInner({
         </button>
       </div>
 
-      <label>
-        {t("scheduleActualTime")}
-        <input
-          type="time"
-          value={timeInput}
-          onChange={(event) => setTimeInput(event.target.value)}
-          required
-        />
-      </label>
-      <p className="portal-muted schedule-cascade-hint">
-        {t("scheduleCascadeHint")}
-      </p>
+      {modal.mode === "check" && modal.kind === "feeding" && (
+        <div
+          className="schedule-mode-tabs"
+          role="tablist"
+          aria-label={t("scheduleCheckMode")}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={submitMode === "time-only"}
+            className={`schedule-mode-tab${submitMode === "time-only" ? " is-active" : ""}`}
+            onClick={() => setSubmitMode("time-only")}
+          >
+            {t("scheduleModeTimeOnly")}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={submitMode === "bottle"}
+            className={`schedule-mode-tab${submitMode === "bottle" ? " is-active" : ""}`}
+            onClick={() => setSubmitMode("bottle")}
+          >
+            {t("recordBottle")}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={submitMode === "breastfeed"}
+            className={`schedule-mode-tab${submitMode === "breastfeed" ? " is-active" : ""}`}
+            onClick={() => setSubmitMode("breastfeed")}
+          >
+            {t("recordBreastfeed")}
+          </button>
+        </div>
+      )}
+
+      {modal.mode === "check" && modal.kind === "pumping" && (
+        <div
+          className="schedule-mode-tabs"
+          role="tablist"
+          aria-label={t("scheduleCheckMode")}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={submitMode === "pumping"}
+            className={`schedule-mode-tab${submitMode === "pumping" ? " is-active" : ""}`}
+            onClick={() => setSubmitMode("pumping")}
+          >
+            {t("pumping")}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={submitMode === "pumping-timer"}
+            className={`schedule-mode-tab${submitMode === "pumping-timer" ? " is-active" : ""}`}
+            onClick={() => setSubmitMode("pumping-timer")}
+          >
+            {t("pumpModeTimer")}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={submitMode === "time-only"}
+            className={`schedule-mode-tab${submitMode === "time-only" ? " is-active" : ""}`}
+            onClick={() => setSubmitMode("time-only")}
+          >
+            {t("scheduleCheckedTag")}
+          </button>
+        </div>
+      )}
+
+      {modal.mode === "check" && submitMode === "pumping-timer" ? (
+        <p className="journal-sleep-hint">{t("pumpTimerHint")}</p>
+      ) : (
+        <>
+          <label>
+            {t("scheduleActualTime")}
+            <input
+              type="time"
+              value={timeInput}
+              onChange={(event) => setTimeInput(event.target.value)}
+              required
+            />
+          </label>
+          <p className="portal-muted schedule-cascade-hint">
+            {t("scheduleCascadeHint")}
+          </p>
+        </>
+      )}
 
       {modal.mode === "check" && modal.kind === "feeding" && (
         <>
-          <div
-            className="schedule-mode-tabs"
-            role="tablist"
-            aria-label={t("scheduleCheckMode")}
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={submitMode === "time-only"}
-              className={`schedule-mode-tab${submitMode === "time-only" ? " is-active" : ""}`}
-              onClick={() => setSubmitMode("time-only")}
-            >
-              {t("scheduleModeTimeOnly")}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={submitMode === "bottle"}
-              className={`schedule-mode-tab${submitMode === "bottle" ? " is-active" : ""}`}
-              onClick={() => setSubmitMode("bottle")}
-            >
-              {t("recordBottle")}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={submitMode === "breastfeed"}
-              className={`schedule-mode-tab${submitMode === "breastfeed" ? " is-active" : ""}`}
-              onClick={() => setSubmitMode("breastfeed")}
-            >
-              {t("recordBreastfeed")}
-            </button>
-          </div>
-
           {submitMode === "bottle" && (
             <div className="schedule-log-fields">
               <label>
@@ -494,77 +582,46 @@ function ScheduleCheckModalInner({
         </>
       )}
 
-      {modal.mode === "check" && modal.kind === "pumping" && (
-        <>
-          <div
-            className="schedule-mode-tabs"
-            role="tablist"
-            aria-label={t("scheduleCheckMode")}
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={submitMode === "pumping"}
-              className={`schedule-mode-tab${submitMode === "pumping" ? " is-active" : ""}`}
-              onClick={() => setSubmitMode("pumping")}
-            >
-              {t("pumping")}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={submitMode === "time-only"}
-              className={`schedule-mode-tab${submitMode === "time-only" ? " is-active" : ""}`}
-              onClick={() => setSubmitMode("time-only")}
-            >
-              {t("scheduleModeTimeOnly")}
-            </button>
-          </div>
-
-          {submitMode === "pumping" && (
-            <div className="schedule-log-fields">
-              {pumpingSideMode === "separate" ? (
-                <div className="portal-form-row">
-                  <label>
-                    {t("left")} (ml)
-                    <input
-                      type="number"
-                      min={0}
-                      max={1000}
-                      value={pumpLeftMl}
-                      onChange={(event) => setPumpLeftMl(event.target.value)}
-                      required
-                    />
-                  </label>
-                  <label>
-                    {t("right")} (ml)
-                    <input
-                      type="number"
-                      min={0}
-                      max={1000}
-                      value={pumpRightMl}
-                      onChange={(event) => setPumpRightMl(event.target.value)}
-                      required
-                    />
-                  </label>
-                </div>
-              ) : (
-                <label>
-                  {t("amountMl")}
-                  <input
-                    type="number"
-                    min={0}
-                    max={2000}
-                    value={pumpCombinedMl}
-                    onChange={(event) => setPumpCombinedMl(event.target.value)}
-                    required
+      {modal.mode === "check" &&
+        modal.kind === "pumping" &&
+        submitMode === "pumping" && (
+          <div className="schedule-log-fields">
+            {pumpingSideMode === "separate" ? (
+              <div className="pump-separate-wrap">
+                <div className="pump-separate-grid">
+                  <PumpingAmount
+                    name="leftMl"
+                    label={t("leftMl")}
+                    maximum={1000}
+                    initialValue={pumpLeftMl}
+                    compact
+                    onValueChange={setPumpLeftMl}
                   />
-                </label>
-              )}
-            </div>
-          )}
-        </>
-      )}
+                  <PumpingAmount
+                    name="rightMl"
+                    label={t("rightMl")}
+                    maximum={1000}
+                    initialValue={pumpRightMl}
+                    compact
+                    onValueChange={setPumpRightMl}
+                  />
+                </div>
+                <div className="pump-total-pill">
+                  <span>{t("total")}</span>
+                  <strong>{pumpLeftMl + pumpRightMl} ml</strong>
+                </div>
+              </div>
+            ) : (
+              <PumpingAmount
+                name="amountMl"
+                label={t("amountMl")}
+                maximum={2000}
+                initialValue={pumpCombinedMl}
+                onValueChange={setPumpCombinedMl}
+              />
+            )}
+          </div>
+        )}
 
       {modalError && (
         <p className="portal-message portal-error" role="alert">
@@ -574,7 +631,11 @@ function ScheduleCheckModalInner({
 
       <div className="portal-actions">
         <button className="portal-primary" disabled={submitting} type="submit">
-          {modal.mode === "edit-check" ? t("save") : t("scheduleConfirmCheck")}
+          {modal.mode === "edit-check"
+            ? t("save")
+            : submitMode === "pumping-timer"
+              ? t("pumpStartCta")
+              : t("scheduleConfirmCheck")}
         </button>
         {modal.mode === "edit-check" && (
           <button

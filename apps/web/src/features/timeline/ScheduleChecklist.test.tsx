@@ -239,4 +239,106 @@ describe("ScheduleChecklist", () => {
     expect(screen.getByText("12:25")).toBeInTheDocument();
     expect(screen.getByText("15:25")).toBeInTheDocument();
   });
+
+  it("supports pumping log with quick picks, start timer, and checked-only modes for pumping slots", async () => {
+    const schedules: CareScheduleItem[] = [
+      {
+        id: "sched-pump",
+        childId: null,
+        childName: null,
+        kind: "pumping",
+        enabled: true,
+        dailyCount: 4,
+        intervalMinutes: 180,
+        startTime: "07:00",
+        carryOverOvernight: false,
+        version: 1,
+      },
+    ];
+
+    const posted: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const body =
+        typeof init?.body === "string"
+          ? (JSON.parse(init.body) as Record<string, unknown>)
+          : {};
+      posted.push({ url, body });
+      return jsonResponse({ id: "pump-log-1", status: "completed" }, 201);
+    });
+
+    const onChanged = vi.fn().mockResolvedValue(undefined);
+    const serverNow = Date.parse("2026-06-15T13:44:00.000Z"); // 20:44 Asia/Jakarta
+
+    render(
+      <ScheduleChecklist
+        familyId="fam-1"
+        selectedChild={undefined}
+        selectedDate="2026-06-15"
+        familyTimezone="Asia/Jakarta"
+        serverNow={serverNow}
+        entries={[]}
+        schedules={schedules}
+        checks={[]}
+        quickBottleMl={[60, 90, 120]}
+        pumpingSideMode="combined"
+        busy={false}
+        onChanged={onChanged}
+        onSelectEntry={vi.fn()}
+      />,
+    );
+
+    const user = userEvent.setup();
+
+    // 1) Default Pumping mode with quick-pick chip (120 ml)
+    await user.click(screen.getByText("07:00").closest("button")!);
+    expect(screen.getByRole("tab", { name: "Pumping" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("tab", { name: "Start timer" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Checked" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "120" }));
+    await user.click(screen.getByRole("button", { name: "Mark done" }));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(posted[0]?.url).toBe("/api/families/fam-1/logs");
+    expect(posted[0]?.body).toMatchObject({
+      type: "pumping",
+      startedAt: "2026-06-15T13:44:00.000Z",
+      endedAt: "2026-06-15T13:44:00.000Z",
+      amountMl: 120,
+      source: "quick",
+      details: { sideMode: "combined" },
+    });
+
+    // 2) Start timer mode (starts running timer without endedAt)
+    await user.click(screen.getByText("07:00").closest("button")!);
+    await user.click(screen.getByRole("tab", { name: "Start timer" }));
+    expect(screen.queryByLabelText("Actual time")).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Start pumping timer" }),
+    );
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
+    expect(posted[1]?.url).toBe("/api/families/fam-1/logs");
+    expect(posted[1]?.body).toMatchObject({
+      type: "pumping",
+      amountMl: 0,
+      details: { sideMode: "combined" },
+    });
+    expect(posted[1]?.body).not.toHaveProperty("endedAt");
+
+    // 3) Checked mode (schedule check only, no log entry)
+    await user.click(screen.getByText("07:00").closest("button")!);
+    await user.click(screen.getByRole("tab", { name: "Checked" }));
+    await user.click(screen.getByRole("button", { name: "Mark done" }));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(3));
+    expect(posted[2]?.url).toBe("/api/families/fam-1/schedule-checks");
+    expect(posted[2]?.body).toMatchObject({
+      kind: "pumping",
+      checkedAt: "2026-06-15T13:44:00.000Z",
+    });
+  });
 });

@@ -42,6 +42,7 @@ const EnvironmentSchema = z
     VAPID_SUBJECT: z.string().min(1).optional(),
     GOOGLE_CLIENT_ID: z.string().min(1).optional(),
     GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
+    SUPER_ADMIN_EMAILS: z.string().default("falobma36@gmail.com"),
     LOG_LEVEL: z
       .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
       .default("info"),

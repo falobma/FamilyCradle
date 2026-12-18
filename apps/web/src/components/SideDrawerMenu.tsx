@@ -103,8 +103,8 @@ const ICONS = {
   ),
   dim: (
     <DrawerSvg>
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 3v1.5M12 19.5V21M3 12h1.5M19.5 12H21M5.64 5.64l1.06 1.06M17.3 17.3l1.06 1.06M5.64 18.36l1.06-1.06M17.3 6.7l1.06-1.06" />
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 17.5a5.5 5.5 0 0 0 0-11v11Z" fill="currentColor" stroke="none" />
     </DrawerSvg>
   ),
   tasks: (
@@ -149,6 +149,12 @@ const ICONS = {
       <path d="M18 6 6 18M6 6l12 12" />
     </DrawerSvg>
   ),
+  shield: (
+    <DrawerSvg>
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+      <path d="m9 12 2 2 4-4" />
+    </DrawerSvg>
+  ),
 };
 
 export function SideDrawerMenu({
@@ -166,6 +172,7 @@ export function SideDrawerMenu({
   onToggleDimScreen,
   onChangeLanguage,
   onSignOut,
+  isSuperAdmin = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -181,6 +188,7 @@ export function SideDrawerMenu({
   onToggleDimScreen: () => void;
   onChangeLanguage: (code: "id" | "en" | "mixed") => void;
   onSignOut: () => void;
+  isSuperAdmin?: boolean;
 }) {
   const { i18n, t } = useTranslation();
   const navigate = useNavigate();
@@ -587,6 +595,16 @@ export function SideDrawerMenu({
             <>
               {renderGroup(t("drawerSectionHealth", "Health"), healthItems)}
               {renderGroup(t("drawerSectionDaily", "Daily care"), dailyItems)}
+              {isSuperAdmin &&
+                renderGroup(t("drawerSectionAdmin", "Administration"), [
+                  {
+                    id: "super-admin",
+                    to: "/admin",
+                    label: t("drawerSuperAdmin", "Super Admin Dashboard"),
+                    icon: ICONS.shield,
+                    tone: "rose",
+                  },
+                ])}
               {onboardingHydrated && (
                 <section
                   className="side-drawer-group"

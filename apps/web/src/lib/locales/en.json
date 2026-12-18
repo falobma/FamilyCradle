@@ -60,7 +60,13 @@
   "noteForDoctor": "Note for clinician (optional)",
   "reportNotePrivacy": "This note is included in the PDF only and is not saved in FamilyCradle.",
   "downloadPdf": "Download PDF",
+  "sharePdf": "Share PDF",
   "reportReady": "The PDF summary is ready.",
+  "reportShared": "The PDF summary was shared.",
+  "reportVisitType": "Visit focus",
+  "reportVisit_auto": "Auto",
+  "reportVisit_routine": "Routine checkup",
+  "reportVisit_sick": "Sick visit",
   "termsConsent": "I agree to the terms of service and privacy policy.",
   "adultConsent": "I confirm that I am an adult.",
   "caregiverConsent": "I am a parent or authorized caregiver for this child.",
@@ -492,7 +498,7 @@
   "bmiForAgeTitle": "BMI-for-age (kg/m²)",
   "growthWflNeedBoth": "Record both weight and length on the same date to view weight-for-length.",
   "growthSinceDate": "since {{date}}",
-  "reportSubtitle": "Create a printable PDF summary of feeding, sleep, growth, and vaccines to share at your pediatrician visit.",
+  "reportSubtitle": "Create an insight-driven PDF with clinical highlights, WHO growth curves, rhythm charts, and discussion prompts for your pediatrician visit.",
   "reportRange7": "Last 7 days",
   "reportRange14": "Last 14 days",
   "reportRange30": "Last 30 days",
@@ -1383,5 +1389,8 @@
   "consentGateSubtitle": "Please confirm these terms before opening your FamilyCradle journal.",
   "consentGateContinue": "Agree & continue",
   "deleteAccountGoogleNote": "You sign in with Google, so no password is required. If you signed in more than 24 hours ago, sign out and sign in with Google again before deleting.",
-  "deleteAccountReauthGoogle": "For security, please sign out and sign in with Google again before deleting your account."
+  "deleteAccountReauthGoogle": "For security, please sign out and sign in with Google again before deleting your account.",
+  "superAdminNav": "Admin",
+  "drawerSectionAdmin": "Administration",
+  "drawerSuperAdmin": "Super Admin Dashboard"
 }

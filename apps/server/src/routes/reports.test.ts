@@ -165,6 +165,24 @@ describe("doctor PDF report route", () => {
     expect(
       Buffer.isBuffer(res.body) ? res.body.subarray(0, 4).toString() : "",
     ).toBe("%PDF");
+
+    // Also verify section filtering, visitType, and Indonesian localization work cleanly
+    const subsetRes = await request(app)
+      .post(`/api/children/${childId}/report.pdf`)
+      .set("x-test-user", userId)
+      .send({
+        from: today,
+        to: today,
+        language: "id",
+        visitType: "routine",
+        sections: ["feeding", "growth"],
+      });
+    expect(subsetRes.status).toBe(200);
+    expect(
+      Buffer.isBuffer(subsetRes.body)
+        ? subsetRes.body.subarray(0, 4).toString()
+        : "",
+    ).toBe("%PDF");
   });
 
   it("enforces the 10 PDFs per family per day cap", async () => {

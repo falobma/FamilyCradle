@@ -9,6 +9,8 @@ export type TokenUsage = {
   completion: number;
   thinking?: number;
   total: number;
+  costUsd?: number | null;
+  costSource?: "exact" | "estimated";
 };
 export type ProviderResponse = {
   text: string;

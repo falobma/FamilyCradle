@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Link,
@@ -9,6 +9,7 @@ import {
   useNavigate,
 } from "react-router";
 import { SideDrawerMenu } from "./components/SideDrawerMenu";
+import { SystemAnnouncementBanner } from "./components/SystemAnnouncementBanner";
 import { TopbarChildPill } from "./components/TopbarChildPill";
 import type { TopbarChild } from "./components/TopbarChildPill";
 import { ActivityIcon as PulseActivityIcon } from "./components/ui/icons/activity";
@@ -21,6 +22,12 @@ import { PENDING_INVITE_STORAGE_KEY } from "./features/family/JoinFamilyPanel";
 import { OnboardingProvider } from "./features/onboarding/OnboardingContext";
 import { PrivacyPage, TermsPage } from "./features/legal/LegalPages";
 import { clearOfflineCache, loadSessionSnapshot } from "./lib/offlineCache";
+
+const SuperAdminPage = lazy(() =>
+  import("./features/admin/SuperAdminPage").then((module) => ({
+    default: module.SuperAdminPage,
+  })),
+);
 import {
   prefetchAiInsights,
   prefetchHealth,
@@ -124,6 +131,15 @@ function routeToDailySection(
   return undefined;
 }
 
+function isAuthRoute(pathname: string): boolean {
+  return (
+    pathname === "/" ||
+    pathname === "/account" ||
+    pathname === "/join" ||
+    pathname === "/reset-password"
+  );
+}
+
 function AppContent() {
   const { i18n, t } = useTranslation();
   const location = useLocation();
@@ -140,12 +156,18 @@ function AppContent() {
     const savedTheme = readStorage("familycradle.theme");
     return themes.find(({ value }) => value === savedTheme)?.value ?? "auto";
   });
+  const [signedOutThemeOverride, setSignedOutThemeOverride] = useState<
+    "light" | "dark" | null
+  >(null);
   const [nightStart, setNightStart] = useState("19:00");
   const [nightEnd, setNightEnd] = useState("06:00");
   const [dimScreen, setDimScreen] = useState(
     () => readStorage("familycradle.dimScreen") === "1",
   );
   const [signedIn, setSignedIn] = useState(false);
+  const [authResolved, setAuthResolved] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [superAdminChecked, setSuperAdminChecked] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [familyContext, setFamilyContext] =
     useState<FamilyContextSummary | null>(null);
@@ -202,20 +224,32 @@ function AppContent() {
     if (drawerOpen) setDrawerOpen(false);
   }
 
+  const isSignedOutLoginView =
+    !signedIn && (isAuthRoute(location.pathname) || authResolved);
+  const effectiveTheme: Theme = isSignedOutLoginView
+    ? (signedOutThemeOverride ?? "light")
+    : theme;
+
   useEffect(() => {
     const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
     const applyTheme = () => {
       const next =
-        theme === "auto"
+        effectiveTheme === "auto"
           ? isNightNow(nightStart, nightEnd)
             ? "dark"
             : "light"
-          : theme === "system"
+          : effectiveTheme === "system"
             ? systemTheme.matches
               ? "dark"
               : "light"
-            : theme;
+            : effectiveTheme;
       document.documentElement.dataset.theme = next;
+      const metaColorScheme = document.querySelector<HTMLMetaElement>(
+        'meta[name="color-scheme"]',
+      );
+      if (metaColorScheme) {
+        metaColorScheme.content = next;
+      }
       const metaTheme = document.querySelector<HTMLMetaElement>(
         'meta[name="theme-color"]',
       );
@@ -225,16 +259,16 @@ function AppContent() {
     };
 
     applyTheme();
-    if (theme === "system") {
+    if (effectiveTheme === "system") {
       systemTheme.addEventListener("change", applyTheme);
       return () => systemTheme.removeEventListener("change", applyTheme);
     }
-    if (theme === "auto") {
+    if (effectiveTheme === "auto") {
       const interval = window.setInterval(applyTheme, 60_000);
       return () => window.clearInterval(interval);
     }
     return undefined;
-  }, [theme, nightStart, nightEnd]);
+  }, [effectiveTheme, nightStart, nightEnd]);
 
   const syncProfileFromServer = useCallback(() => {
     void fetch("/api/me", { credentials: "same-origin" })
@@ -242,6 +276,7 @@ function AppContent() {
       .then(
         (
           data: {
+            isSuperAdmin?: boolean;
             profile?: {
               language?: "id" | "en" | "mixed";
               nightMode?: "auto" | "on" | "off";
@@ -250,6 +285,8 @@ function AppContent() {
             } | null;
           } | null,
         ) => {
+          setIsSuperAdmin(Boolean(data?.isSuperAdmin));
+          setSuperAdminChecked(true);
           const profile = data?.profile;
           if (!profile) return;
           if (profile.language) {
@@ -270,7 +307,9 @@ function AppContent() {
           if (profile.nightEnd) setNightEnd(profile.nightEnd);
         },
       )
-      .catch(() => undefined);
+      .catch(() => {
+        setSuperAdminChecked(true);
+      });
   }, [i18n]);
 
   useEffect(() => {
@@ -292,11 +331,15 @@ function AppContent() {
         if (response.status === 401) {
           await clearOfflineCache();
           setSignedIn(false);
+          setIsSuperAdmin(false);
+          setSuperAdminChecked(true);
+          setAuthResolved(true);
           return;
         }
         if (!response.ok) {
           // Server cold-starting or temporarily unavailable (5xx): keep cached session if available.
           if (!hadCachedSession) setSignedIn(false);
+          setAuthResolved(true);
           return;
         }
         const session = (await response.json().catch(() => null)) as {
@@ -304,18 +347,22 @@ function AppContent() {
         } | null;
         const isSignedIn = Boolean(session?.user);
         setSignedIn(isSignedIn);
+        setAuthResolved(true);
         if (isSignedIn) {
           syncProfileFromServer();
           if (location.pathname === "/" || location.pathname === "/account") {
             void navigate("/today", { replace: true });
           }
         } else {
+          setIsSuperAdmin(false);
+          setSuperAdminChecked(true);
           await clearOfflineCache();
         }
       })
       .catch(() => {
         if (!active) return;
         if (!hadCachedSession) setSignedIn(false);
+        setAuthResolved(true);
       });
     return () => {
       active = false;
@@ -338,6 +385,12 @@ function AppContent() {
   }
 
   function changeTheme(nextTheme: Theme) {
+    if (isSignedOutLoginView) {
+      if (nextTheme === "light" || nextTheme === "dark") {
+        setSignedOutThemeOverride(nextTheme);
+      }
+      return;
+    }
     writeStorage("familycradle.theme", nextTheme);
     setTheme(nextTheme);
     if (
@@ -358,7 +411,9 @@ function AppContent() {
   const handleSessionChange = useCallback(
     (isSignedIn: boolean) => {
       setSignedIn(isSignedIn);
+      setSignedOutThemeOverride(null);
       if (isSignedIn) {
+        setSuperAdminChecked(false);
         syncProfileFromServer();
         let hasPendingInvite: boolean;
         try {
@@ -377,14 +432,18 @@ function AppContent() {
         ) {
           void navigate("/today", { replace: true });
         }
-      } else if (
-        location.pathname !== "/account" &&
-        location.pathname !== "/join" &&
-        location.pathname !== "/reset-password" &&
-        location.pathname !== "/privacy" &&
-        location.pathname !== "/terms"
-      ) {
-        void navigate("/", { replace: true });
+      } else {
+        setIsSuperAdmin(false);
+        setSuperAdminChecked(true);
+        if (
+          location.pathname !== "/account" &&
+          location.pathname !== "/join" &&
+          location.pathname !== "/reset-password" &&
+          location.pathname !== "/privacy" &&
+          location.pathname !== "/terms"
+        ) {
+          void navigate("/", { replace: true });
+        }
       }
     },
     [location.pathname, navigate, syncProfileFromServer],
@@ -416,13 +475,33 @@ function AppContent() {
   );
 
   const handleDrawerSignOut = useCallback(() => {
+    if (location.pathname === "/admin") {
+      void fetch("/api/auth/sign-out", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      })
+        .catch(() => undefined)
+        .finally(() => {
+          void clearOfflineCache();
+          handleSessionChange(false);
+        });
+      return;
+    }
     window.dispatchEvent(new Event("familycradle:sign-out"));
-  }, []);
+  }, [handleSessionChange, location.pathname]);
 
   useEffect(() => {
     const onSetTheme = (event: Event) => {
       const next = (event as CustomEvent<{ theme?: Theme }>).detail?.theme;
       if (next && themes.some(({ value }) => value === next)) {
+        if (isSignedOutLoginView) {
+          if (next === "light" || next === "dark") {
+            setSignedOutThemeOverride(next);
+          }
+          return;
+        }
         writeStorage("familycradle.theme", next);
         setTheme(next);
         if (signedIn && (next === "auto" || next === "light" || next === "dark")) {
@@ -450,7 +529,7 @@ function AppContent() {
       window.removeEventListener("familycradle:set-theme", onSetTheme);
       window.removeEventListener("familycradle:toggle-dim", onToggleDim);
     };
-  }, [signedIn]);
+  }, [isSignedOutLoginView, signedIn]);
 
   const portalView = routeToPortalView(location.pathname);
   const healthSection = routeToHealthSection(location.pathname);
@@ -587,6 +666,17 @@ function AppContent() {
                 >
                   {t("insights")}
                 </Link>
+                {isSuperAdmin && (
+                  <Link
+                    className="today-nav-button desktop-nav-item"
+                    to="/admin"
+                    aria-current={
+                      location.pathname === "/admin" ? "page" : undefined
+                    }
+                  >
+                    {t("superAdminNav", "Admin")}
+                  </Link>
+                )}
               </>
             )}
             {signedIn && familyContext && familyContext.children.length > 0 && (
@@ -615,6 +705,8 @@ function AppContent() {
         </div>
       </header>
 
+      <SystemAnnouncementBanner />
+
       <SideDrawerMenu
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
@@ -624,7 +716,7 @@ function AppContent() {
         familyTimezone={familyContext?.timezone}
         role={familyContext?.role ?? null}
         enabledModules={familyContext?.enabledModules}
-        theme={theme}
+        theme={effectiveTheme}
         onChangeTheme={changeTheme}
         dimScreen={dimScreen}
         onToggleDimScreen={() =>
@@ -636,6 +728,7 @@ function AppContent() {
         }
         onChangeLanguage={changeLanguage}
         onSignOut={handleDrawerSignOut}
+        isSuperAdmin={isSuperAdmin}
       />
 
       <main className="main-content">
@@ -685,6 +778,27 @@ function AppContent() {
           <Route path="/settings" element={portalElement} />
           <Route path="/join" element={portalElement} />
           <Route path="/reset-password" element={portalElement} />
+          <Route
+            path="/admin"
+            element={
+              authResolved && !signedIn ? (
+                <Navigate to="/account" replace />
+              ) : (
+                <Suspense
+                  fallback={
+                    <div className="portal-card">
+                      <p className="portal-muted">Loading Super Admin…</p>
+                    </div>
+                  }
+                >
+                  <SuperAdminPage
+                    isSuperAdmin={isSuperAdmin}
+                    authChecked={authResolved && superAdminChecked}
+                  />
+                </Suspense>
+              )
+            }
+          />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route

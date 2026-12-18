@@ -690,13 +690,6 @@ summary:hover .disclosure-chevron {
   border-top: 1px solid var(--color-cocoa-100);
 }
 
-.growth-measurement-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 14px;
-}
-
 .report-form {
   margin: 0 0 18px;
   padding: 16px;

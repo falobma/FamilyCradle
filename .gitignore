@@ -7,3 +7,13 @@ coverage/
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
+# Demo videos and surrounding assets
+demo-video/
+teardowns/
+_demo-capture*
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.avi
+*.wav

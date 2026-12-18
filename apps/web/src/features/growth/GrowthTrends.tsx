@@ -211,22 +211,25 @@ function TrendChart({
         <>
           <div className="growth-hero-row">
             <strong className="growth-hero-value">
-              {number.format(latest.value)} {unit}
+              {number.format(latest.value)} <small>{unit}</small>
             </strong>
             {previous && delta !== null ? (
-              <span className="growth-delta-pill">
-                {signedDelta} {unit} ·{" "}
-                {t("growthSinceDate", { date: date.format(previous.time) })}
+              <span
+                className={`growth-delta-pill ${
+                  delta < 0 ? "is-neg" : delta > 0 ? "is-pos" : ""
+                }`}
+              >
+                {signedDelta} {unit}
               </span>
             ) : (
               <span className="growth-delta-pill muted">
                 {t("growthNeedTwo")}
               </span>
             )}
+            <span className="growth-reading-date">
+              {ageLabel(latest.time)} · {date.format(latest.time)}
+            </span>
           </div>
-          <p className="growth-reading-date">
-            {ageLabel(latest.time)} · {date.format(latest.time)}
-          </p>
           {(latestPercentile !== null ||
             latestAnalysis?.velocityPerDay !== null) && (
             <div className="growth-analytics-strip">
@@ -235,28 +238,30 @@ function TrendChart({
                   <span className="growth-analytics-label">
                     {t("growthPercentileLabel")}
                   </span>
-                  <strong>
-                    P{Math.round(latestPercentile)}
-                    <span className="growth-analytics-sub">
-                      {" "}
-                      (Z {latestZScore >= 0 ? "+" : ""}
-                      {latestZScore.toFixed(2)})
-                    </span>
-                  </strong>
-                  {latestAnalysis?.percentileShift != null && (
-                    <span
-                      className={`growth-analytics-shift ${
-                        latestAnalysis.percentileShift < -10
-                          ? "is-drop"
-                          : latestAnalysis.percentileShift > 5
-                            ? "is-gain"
-                            : ""
-                      }`}
-                    >
-                      {latestAnalysis.percentileShift >= 0 ? "+" : ""}
-                      {Math.round(latestAnalysis.percentileShift)}p
-                    </span>
-                  )}
+                  <div className="growth-analytics-val">
+                    <strong>
+                      P{Math.round(latestPercentile)}
+                      <span className="growth-analytics-sub">
+                        {" "}
+                        (Z {latestZScore >= 0 ? "+" : ""}
+                        {latestZScore.toFixed(1)})
+                      </span>
+                    </strong>
+                    {latestAnalysis?.percentileShift != null && (
+                      <span
+                        className={`growth-analytics-shift ${
+                          latestAnalysis.percentileShift < -10
+                            ? "is-drop"
+                            : latestAnalysis.percentileShift > 5
+                              ? "is-gain"
+                              : ""
+                        }`}
+                      >
+                        {latestAnalysis.percentileShift >= 0 ? "+" : ""}
+                        {Math.round(latestAnalysis.percentileShift)}p
+                      </span>
+                    )}
+                  </div>
                 </div>
               )}
               {latestAnalysis?.velocityPerDay != null &&
@@ -265,26 +270,28 @@ function TrendChart({
                     <span className="growth-analytics-label">
                       {t("growthVelocityLabel")}
                     </span>
-                    <strong>
-                      {formatVelocity(
-                        latestAnalysis.velocityPerDay,
-                        latestAnalysis.velocityPerMonth,
+                    <div className="growth-analytics-val">
+                      <strong>
+                        {formatVelocity(
+                          latestAnalysis.velocityPerDay,
+                          latestAnalysis.velocityPerMonth,
+                        )}
+                      </strong>
+                      {unit === "kg" && (
+                        <span className="growth-analytics-sub">
+                          {latestAnalysis.velocityPerMonth >= 0 ? "+" : ""}
+                          {latestAnalysis.velocityPerMonth.toFixed(2)}{" "}
+                          {t("growthVelocityKgPerMonth")}
+                        </span>
                       )}
-                    </strong>
-                    {unit === "kg" && (
-                      <span className="growth-analytics-sub">
-                        {latestAnalysis.velocityPerMonth >= 0 ? "+" : ""}
-                        {latestAnalysis.velocityPerMonth.toFixed(2)}{" "}
-                        {t("growthVelocityKgPerMonth")}
-                      </span>
-                    )}
+                    </div>
                   </div>
                 )}
             </div>
           )}
         </>
       ) : (
-        <p>{t("growthNoMetric")}</p>
+        <p className="growth-empty-note">{t("growthNoMetric")}</p>
       )}
       {effectiveDomain !== null && (
         <>
@@ -306,7 +313,7 @@ function TrendChart({
             </span>
           </div>
           <div className="growth-trend-chart">
-            <ResponsiveContainer width="100%" height={260}>
+            <ResponsiveContainer width="100%" height={225}>
               <ComposedChart
                 accessibilityLayer
                 aria-label={t("growthChartLabel", { metric: title })}
@@ -988,6 +995,56 @@ export default function GrowthTrends({
     new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(
       new Date(`${value}T12:00:00`),
     );
+  const weightRef = indonesianReference(sex, birthDate, "weight");
+  const lengthRef = indonesianReference(sex, birthDate, "height");
+  const headRef = indonesianReference(sex, birthDate, "head");
+  const bmiRef = indonesianReference(sex, birthDate, "bmi");
+
+  const shortNumber = new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 2,
+  });
+  const oneDecimal = new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 1,
+  });
+
+  function snapshotMeta(
+    points: GrowthPoint[],
+    ref: ReturnType<typeof indonesianReference>,
+    unit: "kg" | "cm",
+    change: { value: string; raw: number; from: string; to: string } | null,
+  ) {
+    const latest = points.at(-1) ?? null;
+    const z = latest ? zScoreAtPoint(latest.value, latest.time, ref) : null;
+    const pct =
+      z !== null && Number.isFinite(z) ? Math.round(percentileFromZ(z)) : null;
+    const status =
+      z !== null && Number.isFinite(z)
+        ? z < -2 || z > 2
+          ? ("watch" as const)
+          : ("normal" as const)
+        : null;
+    const displayValue = latest
+      ? unit === "kg"
+        ? `${shortNumber.format(latest.value)} kg`
+        : `${oneDecimal.format(latest.value)} cm`
+      : "—";
+    const deltaUnit = unit === "kg" ? "g" : "cm";
+    return {
+      latest,
+      displayValue,
+      percentile: pct,
+      status,
+      deltaText: change ? `${change.value} ${deltaUnit}` : null,
+      deltaSign: change
+        ? change.raw < 0
+          ? ("neg" as const)
+          : change.raw > 0
+            ? ("pos" as const)
+            : ("flat" as const)
+        : null,
+    };
+  }
+
   const metricChange = (key: "weightG" | "lengthMm" | "headCircMm") => {
     const byDate = new Map<string, number>();
     [...recentWithBirth]
@@ -1014,6 +1071,7 @@ export default function GrowthTrends({
     }).format(value);
     return {
       value: formatted,
+      raw: difference,
       from: dateLabel(first[0]),
       to: dateLabel(last[0]),
     };
@@ -1021,61 +1079,113 @@ export default function GrowthTrends({
   const weightChange = metricChange("weightG");
   const lengthChange = metricChange("lengthMm");
   const headChange = metricChange("headCircMm");
+
+  const snapshotTiles = [
+    {
+      key: "weight" as const,
+      label: t("growthFilterWeight"),
+      ...snapshotMeta(series.weight, weightRef, "kg", weightChange),
+    },
+    {
+      key: "length" as const,
+      label: t("growthFilterLength"),
+      ...snapshotMeta(series.length, lengthRef, "cm", lengthChange),
+    },
+    {
+      key: "head" as const,
+      label: t("growthFilterHead"),
+      ...snapshotMeta(series.head, headRef, "cm", headChange),
+    },
+  ];
+  const primarySpan = weightChange ?? lengthChange ?? headChange;
+
   return (
     <section className="growth-trends" aria-labelledby="growth-trends-title">
-      <div className="growth-trends-header">
-        <h3 id="growth-trends-title">{t("growthTrends")}</h3>
-        <div
-          className="growth-filter-bar"
-          role="group"
-          aria-label={t("growthTrends")}
-        >
-          {(
-            [
-              ["all", "growthFilterAll"],
-              ["weight", "growthFilterWeight"],
-              ["length", "growthFilterLength"],
-              ["head", "growthFilterHead"],
-              ["wflh", "growthFilterWflh"],
-              ["bmi", "growthFilterBmi"],
-            ] as const
-          ).map(([value, labelKey]) => (
-            <button
-              key={value}
-              type="button"
-              className="portal-inline-button"
-              aria-pressed={metricFilter === value}
-              onClick={() => setMetricFilter(value)}
-            >
-              {t(labelKey)}
-            </button>
-          ))}
+      <div className="growth-snapshot-card" aria-live="polite">
+        <div className="growth-snapshot-top">
+          <h3 id="growth-trends-title">{t("growthTrends")}</h3>
+          {primarySpan ? (
+            <span className="growth-snapshot-range">
+              {primarySpan.from} – {primarySpan.to}
+            </span>
+          ) : (
+            <span className="growth-snapshot-range">90d</span>
+          )}
         </div>
+        <div className="growth-snapshot-grid">
+          {snapshotTiles.map((tile) => {
+            const active = metricFilter === tile.key;
+            return (
+              <button
+                key={tile.key}
+                type="button"
+                className={`growth-snapshot-tile${active ? " is-active" : ""}`}
+                aria-pressed={active}
+                onClick={() =>
+                  setMetricFilter(active ? "all" : tile.key)
+                }
+              >
+                <div className="growth-snapshot-tile-head">
+                  <span className="growth-snapshot-label">{tile.label}</span>
+                  {tile.percentile !== null && (
+                    <span
+                      className={`growth-snapshot-pct ${tile.status ?? "normal"}`}
+                    >
+                      P{tile.percentile}
+                    </span>
+                  )}
+                </div>
+                <strong className="growth-snapshot-val">
+                  {tile.displayValue}
+                </strong>
+                <span
+                  className={`growth-snapshot-delta${
+                    tile.deltaSign ? ` is-${tile.deltaSign}` : " is-muted"
+                  }`}
+                >
+                  {tile.deltaText ?? (tile.latest ? t("birthPoint") : "—")}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <small className="growth-snapshot-note">{t("growthRecentNote")}</small>
       </div>
-      <div className="growth-recent-summary" aria-live="polite">
-        <h4>{t("growthRecentSummaryTitle")}</h4>
-        <p>{t("growthRecentSummaryWindow")}</p>
-        {recentMeasurements.length === 0 ? (
-          <p>{t("growthRecentNoMeasurements")}</p>
-        ) : (
-          <>
-            {!weightChange && !lengthChange && !headChange && (
-              <p>{t("growthRecentNeedMore")}</p>
-            )}
-            {weightChange && <p>{t("growthRecentWeight", weightChange)}</p>}
-            {lengthChange && <p>{t("growthRecentLength", lengthChange)}</p>}
-            {headChange && <p>{t("growthRecentHead", headChange)}</p>}
-          </>
-        )}
-        <small>{t("growthRecentNote")}</small>
+
+      <div
+        className="growth-filter-bar"
+        role="group"
+        aria-label={t("growthTrends")}
+      >
+        {(
+          [
+            ["all", "growthFilterAll"],
+            ["weight", "growthFilterWeight"],
+            ["length", "growthFilterLength"],
+            ["head", "growthFilterHead"],
+            ["wflh", "growthFilterWflh"],
+            ["bmi", "growthFilterBmi"],
+          ] as const
+        ).map(([value, labelKey]) => (
+          <button
+            key={value}
+            type="button"
+            className="portal-inline-button"
+            aria-pressed={metricFilter === value}
+            onClick={() => setMetricFilter(value)}
+          >
+            {t(labelKey)}
+          </button>
+        ))}
       </div>
+
       {(metricFilter === "all" || metricFilter === "weight") && (
         <TrendChart
           title={t("weightKg")}
           unit="kg"
           points={series.weight}
           targets={targetRanges(targets, "weight")}
-          reference={indonesianReference(sex, birthDate, "weight")}
+          reference={weightRef}
           birthDate={birthDate}
           childId={childId}
           onOpenPhoto={onOpenPhoto}
@@ -1087,7 +1197,7 @@ export default function GrowthTrends({
           unit="cm"
           points={series.length}
           targets={targetRanges(targets, "length")}
-          reference={indonesianReference(sex, birthDate, "height")}
+          reference={lengthRef}
           birthDate={birthDate}
           childId={childId}
           onOpenPhoto={onOpenPhoto}
@@ -1099,7 +1209,7 @@ export default function GrowthTrends({
           unit="cm"
           points={series.head}
           targets={[]}
-          reference={indonesianReference(sex, birthDate, "head")}
+          reference={headRef}
           birthDate={birthDate}
           childId={childId}
           onOpenPhoto={onOpenPhoto}
@@ -1114,7 +1224,7 @@ export default function GrowthTrends({
           unit="kg/m²"
           points={series.bmi}
           targets={[]}
-          reference={indonesianReference(sex, birthDate, "bmi")}
+          reference={bmiRef}
           birthDate={birthDate}
           childId={childId}
           onOpenPhoto={onOpenPhoto}

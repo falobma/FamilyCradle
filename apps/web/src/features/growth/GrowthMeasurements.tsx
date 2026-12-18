@@ -24,6 +24,7 @@ import {
 } from "./GrowthMeasurementModal";
 import { GrowthTargetsSection } from "./GrowthTargetsSection";
 import { PediatricianReportSection } from "./PediatricianReportSection";
+import type { ReportVisitType } from "./PediatricianReportSection";
 
 const GrowthTrends = lazy(() => import("./GrowthTrends"));
 
@@ -100,12 +101,38 @@ function ChildGrowthMeasurements({
   const [reportRangeDays, setReportRangeDays] = useState<7 | 14 | 30 | null>(
     30,
   );
+  const [reportVisitType, setReportVisitType] =
+    useState<ReportVisitType>("auto");
   const [reportFrom, setReportFrom] = useState(() => daysAgoDate(30));
   const [reportTo, setReportTo] = useState(() => localDate());
+  const canSharePdf =
+    typeof navigator !== "undefined" &&
+    typeof navigator.share === "function" &&
+    typeof navigator.canShare === "function" &&
+    typeof File !== "undefined" &&
+    (() => {
+      try {
+        return navigator.canShare({
+          files: [
+            new File([], "FamilyCradle-doctor-summary.pdf", {
+              type: "application/pdf",
+            }),
+          ],
+        });
+      } catch {
+        return false;
+      }
+    })();
   function applyReportPreset(days: 7 | 14 | 30) {
     setReportRangeDays(days);
     setReportFrom(daysAgoDate(days));
     setReportTo(localDate());
+  }
+  function handleVisitTypeChange(nextType: ReportVisitType) {
+    setReportVisitType(nextType);
+    if (nextType === "sick" && reportRangeDays === 30) {
+      applyReportPreset(7);
+    }
   }
   const measurementDialogRef = useRef<HTMLDialogElement>(null);
   const measurementDialogTitleId = useId();
@@ -458,7 +485,10 @@ function ChildGrowthMeasurements({
     }
   }
 
-  async function downloadReport(event: FormEvent<HTMLFormElement>) {
+  async function downloadReport(
+    event: FormEvent<HTMLFormElement>,
+    mode: "download" | "share" = "download",
+  ) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const sections = form.getAll("sections").map(String);
@@ -473,6 +503,7 @@ function ChildGrowthMeasurements({
           from: String(form.get("from") ?? ""),
           to: String(form.get("to") ?? ""),
           language: i18n.resolvedLanguage === "id" ? "id" : "en",
+          visitType: reportVisitType,
           note: String(form.get("note") ?? "").trim() || undefined,
           sections,
         }),
@@ -491,10 +522,32 @@ function ChildGrowthMeasurements({
             : t("requestError");
         throw new Error(message);
       }
-      const file = URL.createObjectURL(await response.blob());
+      const blob = await response.blob();
+      const filename = "FamilyCradle-doctor-summary.pdf";
+      if (mode === "share" && canSharePdf) {
+        const pdfFile = new File([blob], filename, { type: "application/pdf" });
+        try {
+          await navigator.share({
+            title: `${t("doctorSummary")} - ${child.name}`,
+            files: [pdfFile],
+          });
+          setReportOpen(false);
+          setNotice(t("reportShared"));
+          return;
+        } catch (shareError) {
+          if (
+            shareError instanceof DOMException &&
+            shareError.name === "AbortError"
+          ) {
+            return;
+          }
+          // Fall through to download on unsupported share error
+        }
+      }
+      const file = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = file;
-      link.download = "FamilyCradle-doctor-summary.pdf";
+      link.download = filename;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(file), 60_000);
       setReportOpen(false);
@@ -525,37 +578,43 @@ function ChildGrowthMeasurements({
   );
 
   return (
-    <div className="health-card">
-      <h3>{t("growthTitle")}</h3>
-      {showTrends && !historyOnly && data && (
-        <div className="growth-measurement-actions">
-          <button
-            className="portal-primary growth-add-measurement"
-            type="button"
-            onClick={() => {
-              setError("");
-              setMeasurementOpen(true);
-            }}
-          >
-            {t("addMeasurement")}
-          </button>
-          <button
-            className="portal-secondary"
-            type="button"
-            onClick={() => setReportOpen((open) => !open)}
-          >
-            {t("doctorSummary")}
-          </button>
-        </div>
-      )}
+    <div className="health-card growth-page-card">
+      <div className="growth-page-toolbar">
+        <h3>{t("growthTitle")}</h3>
+        {showTrends && !historyOnly && data && (
+          <div className="growth-measurement-actions">
+            <button
+              className="portal-primary growth-add-measurement"
+              type="button"
+              onClick={() => {
+                setError("");
+                setMeasurementOpen(true);
+              }}
+            >
+              {t("addMeasurement")}
+            </button>
+            <button
+              className="portal-secondary growth-report-trigger"
+              type="button"
+              aria-expanded={reportOpen}
+              onClick={() => setReportOpen((open) => !open)}
+            >
+              {t("doctorSummary")}
+            </button>
+          </div>
+        )}
+      </div>
       {showTrends && reportOpen && (
         <PediatricianReportSection
           reportBusy={reportBusy}
           reportRangeDays={reportRangeDays}
+          reportVisitType={reportVisitType}
           reportFrom={reportFrom}
           reportTo={reportTo}
           enabledModules={enabledModules}
+          canSharePdf={canSharePdf}
           onApplyPreset={applyReportPreset}
+          onVisitTypeChange={handleVisitTypeChange}
           onFromChange={(value) => {
             setReportFrom(value);
             setReportRangeDays(null);
@@ -596,9 +655,17 @@ function ChildGrowthMeasurements({
         </button>
       )}
       {notice && (
-        <p className="portal-message portal-notice" role="status">
-          {notice}
-        </p>
+        <div className="portal-message portal-notice growth-inline-notice" role="status">
+          <span>{notice}</span>
+          <button
+            type="button"
+            className="growth-notice-dismiss"
+            aria-label={t("cancel")}
+            onClick={() => setNotice("")}
+          >
+            ×
+          </button>
+        </div>
       )}
       {loading && !data && (
         <div className="health-skeleton" role="status" aria-busy="true">
@@ -636,13 +703,16 @@ function ChildGrowthMeasurements({
             </Suspense>
           )}
           {!historyOnly && (
-            <p>
-              {t("birthPoint")}: {data.birthPoint.weightG} g
-              {data.birthPoint.lengthMm !== null &&
-                ` · ${data.birthPoint.lengthMm / 10} cm`}
-              {data.birthPoint.headCircMm !== null &&
-                ` · ${data.birthPoint.headCircMm / 10} cm`}
-            </p>
+            <div className="growth-birth-strip">
+              <span className="growth-birth-label">{t("birthPoint")}</span>
+              <strong>
+                {data.birthPoint.weightG} g
+                {data.birthPoint.lengthMm !== null &&
+                  ` · ${(data.birthPoint.lengthMm / 10).toFixed(1)} cm`}
+                {data.birthPoint.headCircMm !== null &&
+                  ` · ${(data.birthPoint.headCircMm / 10).toFixed(1)} cm`}
+              </strong>
+            </div>
           )}
           {!historyOnly &&
             (showTrends ? (

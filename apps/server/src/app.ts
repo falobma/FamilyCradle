@@ -16,6 +16,7 @@ export interface AppDependencies {
   apiRateLimitMiddleware?: RequestHandler;
   apiRouter?: Router;
   authHandler?: RequestHandler;
+  getAnnouncementBanner?: () => Promise<{ enabled: boolean } | null>;
   googleAuthEnabled?: boolean;
   internalPurgeHandler?: RequestHandler;
   internalReminderHandler?: RequestHandler;
@@ -32,6 +33,7 @@ export function createApp({
   apiRateLimitMiddleware,
   apiRouter,
   authHandler,
+  getAnnouncementBanner,
   googleAuthEnabled = false,
   internalPurgeHandler,
   internalReminderHandler,
@@ -88,6 +90,19 @@ export function createApp({
   app.get("/api/auth-providers", (_request, response) => {
     response.setHeader("Cache-Control", "no-store");
     response.status(200).json({ google: googleAuthEnabled });
+  });
+  app.get("/api/announcement", async (_request, response, next) => {
+    try {
+      response.setHeader("Cache-Control", "no-store");
+      const banner = getAnnouncementBanner
+        ? await getAnnouncementBanner()
+        : null;
+      response.status(200).json({
+        banner: banner && banner.enabled ? banner : null,
+      });
+    } catch (error) {
+      next(error);
+    }
   });
   if (internalPurgeHandler) {
     app.post("/internal/jobs/purge", internalPurgeHandler);

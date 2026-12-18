@@ -10,6 +10,7 @@ import {
   user,
   userProfile,
 } from "../db/schema.js";
+import { isSuperAdminEmail, parseSuperAdminEmails } from "../super-admin.js";
 import { sendError } from "./_shared.js";
 import type { Database } from "./_shared.js";
 
@@ -36,8 +37,12 @@ function isValidTimezone(value: string) {
   }
 }
 
-export function createMeRouter(db: Database) {
+export function createMeRouter(
+  db: Database,
+  options: { superAdminEmails?: ReadonlySet<string> } = {},
+) {
   const router = Router();
+  const superAdminEmails = options.superAdminEmails ?? parseSuperAdminEmails();
 
   router.get("/me", async (_request: Request, response: Response, next) => {
     try {
@@ -71,6 +76,9 @@ export function createMeRouter(db: Database) {
             ),
           db
             .select({
+              email: user.email,
+              emailVerified: user.emailVerified,
+              tosVersion: user.tosVersion,
               termsAccepted: user.termsAccepted,
               privacyAccepted: user.privacyAccepted,
               adultConfirmed: user.adultConfirmed,
@@ -101,6 +109,13 @@ export function createMeRouter(db: Database) {
           )
         : false;
 
+      const isSuperAdmin = Boolean(
+        userRow &&
+          userRow.emailVerified &&
+          userRow.tosVersion !== "deleted" &&
+          isSuperAdminEmail(userRow.email, superAdminEmails),
+      );
+
       response.json({
         user: currentUser,
         profile: profile
@@ -112,6 +127,7 @@ export function createMeRouter(db: Database) {
         memberships,
         consentRequired,
         hasPassword: Boolean(credentialAccount),
+        isSuperAdmin,
       });
     } catch (error) {
       next(error);

@@ -4,13 +4,18 @@ import { isFeedingEnabled, isModuleEnabled } from "@familycradle/shared";
 import type { TrackableModule } from "@familycradle/shared";
 import { DateFieldPicker } from "../../components/DateFieldPicker";
 
+export type ReportVisitType = "auto" | "routine" | "sick";
+
 export function PediatricianReportSection({
   reportBusy,
   reportRangeDays,
+  reportVisitType,
   reportFrom,
   reportTo,
   enabledModules,
+  canSharePdf,
   onApplyPreset,
+  onVisitTypeChange,
   onFromChange,
   onToChange,
   onClose,
@@ -18,14 +23,20 @@ export function PediatricianReportSection({
 }: {
   reportBusy: boolean;
   reportRangeDays: 7 | 14 | 30 | null;
+  reportVisitType: ReportVisitType;
   reportFrom: string;
   reportTo: string;
   enabledModules?: TrackableModule[] | undefined;
+  canSharePdf?: boolean;
   onApplyPreset: (days: 7 | 14 | 30) => void;
+  onVisitTypeChange: (value: ReportVisitType) => void;
   onFromChange: (value: string) => void;
   onToChange: (value: string) => void;
   onClose: () => void;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+  onSubmit: (
+    event: FormEvent<HTMLFormElement>,
+    mode: "download" | "share",
+  ) => Promise<void>;
 }) {
   const { t } = useTranslation();
 
@@ -49,11 +60,34 @@ export function PediatricianReportSection({
   return (
     <form
       className="health-form report-form"
-      onSubmit={(event) => void onSubmit(event)}
+      onSubmit={(event) => {
+        const submitter = (
+          event.nativeEvent as SubmitEvent
+        ).submitter as HTMLButtonElement | null;
+        const mode = submitter?.value === "share" ? "share" : "download";
+        void onSubmit(event, mode);
+      }}
     >
       <div className="report-form-header">
         <h4>{t("doctorSummary")}</h4>
         <p className="portal-muted">{t("reportSubtitle")}</p>
+      </div>
+      <div
+        className="report-presets"
+        role="group"
+        aria-label={t("reportVisitType")}
+      >
+        {(["auto", "routine", "sick"] as const).map((type) => (
+          <button
+            key={type}
+            type="button"
+            className="portal-inline-button"
+            aria-pressed={reportVisitType === type}
+            onClick={() => onVisitTypeChange(type)}
+          >
+            {t(`reportVisit_${type}`)}
+          </button>
+        ))}
       </div>
       <div
         className="report-presets"
@@ -127,9 +161,24 @@ export function PediatricianReportSection({
       </label>
       <small>{t("reportNotePrivacy")}</small>
       <div className="health-actions">
-        <button className="portal-primary" disabled={reportBusy} type="submit">
+        <button
+          className="portal-primary"
+          disabled={reportBusy}
+          type="submit"
+          value="download"
+        >
           {reportBusy ? t("loading") : t("downloadPdf")}
         </button>
+        {canSharePdf && (
+          <button
+            className="portal-secondary"
+            disabled={reportBusy}
+            type="submit"
+            value="share"
+          >
+            {t("sharePdf")}
+          </button>
+        )}
         <button
           className="portal-secondary"
           disabled={reportBusy}

@@ -51,6 +51,8 @@ async function initApi(env: Environment, log: Logger) {
     { createScheduleRouter },
     { createMedicinePlanRouter },
     { createMeRouter },
+    { createAdminRouter, getSystemBanner },
+    { parseSuperAdminEmails },
   ] = await Promise.all([
     import("better-auth/node"),
     import("express"),
@@ -72,6 +74,8 @@ async function initApi(env: Environment, log: Logger) {
     import("./routes/schedules.js"),
     import("./routes/medicines.js"),
     import("./routes/me.js"),
+    import("./routes/admin.js"),
+    import("./super-admin.js"),
   ]);
 
   const database = createDatabase(env);
@@ -118,9 +122,20 @@ async function initApi(env: Environment, log: Logger) {
   apiRouter.use(createSyncRouter(database.db));
   apiRouter.use(createReportRouter(database.db));
   apiRouter.use(createReminderRouter(database.db, env));
+  const superAdminEmails = parseSuperAdminEmails(env.SUPER_ADMIN_EMAILS);
   apiRouter.use(createScheduleRouter(database.db));
   apiRouter.use(createMedicinePlanRouter(database.db));
-  apiRouter.use(createMeRouter(database.db));
+  apiRouter.use(createMeRouter(database.db, { superAdminEmails }));
+  apiRouter.use(
+    createAdminRouter(database.db, {
+      superAdminEmails,
+      aiDefaults: {
+        dailyOnDemandLimit: env.AI_DAILY_ONDEMAND_LIMIT_PER_FAMILY,
+        dailyGlobalLimit: env.AI_DAILY_GLOBAL_LIMIT_PER_FAMILY,
+        weeklyInsightLimit: env.AI_WEEKLY_LIMIT_PER_FAMILY,
+      },
+    }),
+  );
 
   const app = createApp({
     appOrigin: env.APP_URL,
@@ -129,6 +144,7 @@ async function initApi(env: Environment, log: Logger) {
     apiRateLimitMiddleware: apiRateLimitMiddleware(database.db),
     apiRouter,
     authHandler: toNodeHandler(auth),
+    getAnnouncementBanner: () => getSystemBanner(database.db),
     googleAuthEnabled: Boolean(
       env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET,
     ),

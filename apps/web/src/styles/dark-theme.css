@@ -453,6 +453,46 @@
   color: var(--color-cocoa-800);
 }
 
+:root[data-theme="dark"] .growth-delta-pill.is-pos,
+:root[data-theme="dark"] .growth-snapshot-pct.normal {
+  background: #294239;
+  color: #b9dfca;
+}
+
+:root[data-theme="dark"] .growth-delta-pill.is-neg {
+  background: #493039;
+  color: #f0b5b3;
+}
+
+:root[data-theme="dark"] .growth-snapshot-pct.watch {
+  background: #4a4030;
+  color: #f0d496;
+}
+
+:root[data-theme="dark"] .growth-snapshot-card {
+  border-color: var(--border-subtle);
+  background: linear-gradient(135deg, #2b241f, #222e29);
+}
+
+:root[data-theme="dark"] .growth-snapshot-tile,
+:root[data-theme="dark"] .growth-birth-strip {
+  border-color: var(--border-subtle);
+  background: var(--surface-raised);
+}
+
+:root[data-theme="dark"] .growth-snapshot-tile.is-active {
+  border-color: #84a993;
+  box-shadow: 0 0 0 1px #84a993;
+}
+
+:root[data-theme="dark"] .growth-snapshot-delta.is-pos {
+  color: #9fd7b6;
+}
+
+:root[data-theme="dark"] .growth-snapshot-delta.is-neg {
+  color: #f0a7a4;
+}
+
 :root[data-theme="dark"] .feature-icon-milk {
   background: var(--color-peach-100);
 }

@@ -656,6 +656,84 @@ export const aiUsage = sqliteTable(
   ],
 );
 
+export const aiUsageEvent = sqliteTable(
+  "ai_usage_event",
+  {
+    id: text("id").primaryKey(),
+    familyId: text("family_id")
+      .notNull()
+      .references(() => family.id, { onDelete: "cascade" }),
+    childId: text("child_id").references(() => child.id, {
+      onDelete: "set null",
+    }),
+    userId: text("user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    feature: text("feature", {
+      enum: ["insight", "curhat_reply", "curhat_summary"],
+    }).notNull(),
+    sourceId: text("source_id"),
+    model: text("model").notNull(),
+    promptTokens: integer("prompt_tokens").notNull().default(0),
+    completionTokens: integer("completion_tokens").notNull().default(0),
+    thinkingTokens: integer("thinking_tokens").notNull().default(0),
+    totalTokens: integer("total_tokens").notNull().default(0),
+    costUsd: real("cost_usd").notNull().default(0),
+    costSource: text("cost_source", {
+      enum: ["exact", "estimated"],
+    })
+      .notNull()
+      .default("estimated"),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [
+    index("ai_usage_event_family_created_idx").on(
+      table.familyId,
+      table.createdAt,
+    ),
+    index("ai_usage_event_created_idx").on(table.createdAt),
+    uniqueIndex("ai_usage_event_source_unique")
+      .on(table.sourceId)
+      .where(sql`${table.sourceId} IS NOT NULL`),
+  ],
+);
+
+export const familyAiOverride = sqliteTable("family_ai_override", {
+  familyId: text("family_id")
+    .primaryKey()
+    .references(() => family.id, { onDelete: "cascade" }),
+  aiPaused: integer("ai_paused", { mode: "boolean" }).notNull().default(false),
+  dailyOnDemandLimit: integer("daily_on_demand_limit"),
+  dailyGlobalLimit: integer("daily_global_limit"),
+  weeklyInsightLimit: integer("weekly_insight_limit"),
+  note: text("note"),
+  updatedBy: text("updated_by").references(() => user.id, {
+    onDelete: "set null",
+  }),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const systemBanner = sqliteTable("system_banner", {
+  id: text("id").primaryKey(),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(false),
+  tone: text("tone", {
+    enum: ["info", "warning", "maintenance", "release"],
+  })
+    .notNull()
+    .default("info"),
+  title: text("title").notNull().default(""),
+  message: text("message").notNull().default(""),
+  linkLabel: text("link_label"),
+  linkUrl: text("link_url"),
+  dismissible: integer("dismissible", { mode: "boolean" })
+    .notNull()
+    .default(true),
+  updatedBy: text("updated_by").references(() => user.id, {
+    onDelete: "set null",
+  }),
+  updatedAt: text("updated_at").notNull(),
+});
+
 export const childVaccine = sqliteTable(
   "child_vaccine",
   {
@@ -1023,6 +1101,9 @@ export const schema = {
   medicinePlan,
   aiInsight,
   aiUsage,
+  aiUsageEvent,
+  familyAiOverride,
+  systemBanner,
   child,
   childPhoto,
   childMilestone,

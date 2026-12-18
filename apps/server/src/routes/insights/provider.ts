@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { resolveAiCost } from "../../ai-cost.js";
 import { aiUsage } from "../../db/schema.js";
 import type { Database as Db } from "../_shared.js";
 import { systemInstruction } from "./prompts.js";
@@ -22,6 +23,7 @@ export async function callOpenRouter(
         model,
         temperature: 0.3,
         max_tokens: 3000,
+        usage: { include: true },
         messages: [
           { role: "system", content: systemInstruction },
           { role: "user", content: prompt },
@@ -103,6 +105,7 @@ export async function callOpenRouter(
       prompt_tokens?: number;
       completion_tokens?: number;
       total_tokens?: number;
+      cost?: number;
       reasoning_tokens?: number;
       completion_tokens_details?: {
         reasoning_tokens?: number;
@@ -113,19 +116,41 @@ export async function callOpenRouter(
     typeof result.model === "string" && result.model.trim().length > 0
       ? result.model.trim()
       : model;
+  const promptTokens = result.usage?.prompt_tokens ?? 0;
+  const completionTokens = result.usage?.completion_tokens ?? 0;
+  const thinkingTokens =
+    result.usage?.completion_tokens_details?.reasoning_tokens ??
+    result.usage?.reasoning_tokens ??
+    0;
+  const totalTokens = result.usage?.total_tokens ?? 0;
+  const hasExactCost =
+    typeof result.usage?.cost === "number" &&
+    Number.isFinite(result.usage.cost) &&
+    result.usage.cost >= 0;
+  const exactCost = hasExactCost
+    ? resolveAiCost({
+        exactCostUsd: result.usage?.cost,
+        promptTokens,
+        completionTokens,
+        thinkingTokens,
+      })
+    : null;
   return {
     text: result.choices?.[0]?.message?.content ?? "",
     finishReason: result.choices?.[0]?.finish_reason,
     model: resolvedModel,
     usage: result.usage
       ? {
-          prompt: result.usage.prompt_tokens ?? 0,
-          completion: result.usage.completion_tokens ?? 0,
-          thinking:
-            result.usage.completion_tokens_details?.reasoning_tokens ??
-            result.usage.reasoning_tokens ??
-            0,
-          total: result.usage.total_tokens ?? 0,
+          prompt: promptTokens,
+          completion: completionTokens,
+          thinking: thinkingTokens,
+          total: totalTokens,
+          ...(exactCost
+            ? {
+                costUsd: exactCost.costUsd,
+                costSource: exactCost.costSource,
+              }
+            : {}),
         }
       : null,
   };

@@ -7,6 +7,7 @@
 @import "./app/App.css";
 
 :root {
+  color-scheme: light;
   font-family: var(--font-sans);
   color: var(--color-cocoa-900);
   --primary: #8c6343;
