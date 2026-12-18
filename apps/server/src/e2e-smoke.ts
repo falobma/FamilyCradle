@@ -172,7 +172,10 @@ async function main() {
     for (const spaRoute of ["/", "/today", "/health", "/privacy", "/terms"]) {
       const spa = await fetch(`${origin}${spaRoute}`);
       assert.equal(spa.status, 200, `Expected 200 for SPA route ${spaRoute}`);
-      assert.equal(spa.headers.get("cache-control"), "no-cache");
+      assert.equal(
+        spa.headers.get("cache-control"),
+        "no-cache, no-store, must-revalidate",
+      );
       const html = await spa.text();
       assert.ok(
         html.includes('<div id="root">'),
@@ -183,7 +186,10 @@ async function main() {
     for (const asset of ["/manifest.webmanifest", "/sw.js"]) {
       const res = await fetch(`${origin}${asset}`);
       assert.equal(res.status, 200, `Expected 200 for ${asset}`);
-      assert.equal(res.headers.get("cache-control"), "no-cache");
+      assert.equal(
+        res.headers.get("cache-control"),
+        "no-cache, no-store, must-revalidate",
+      );
     }
 
     const jar = new Map<string, string>();

@@ -674,10 +674,10 @@ export function DateFieldPicker({
           className="fc-date-hidden-input"
           name={name}
           value={currentValue}
+          onChange={() => {}}
           required={required}
           tabIndex={-1}
           aria-hidden="true"
-          readOnly
           onInvalid={(event) => {
             event.preventDefault();
             openPicker();

@@ -19,7 +19,6 @@ import type {
 } from "./doctor-summary-analytics.js";
 
 const PAGE_W = 595.28;
-const PAGE_H = 841.89;
 const MARGIN_X = 42;
 const CONTENT_W = PAGE_W - MARGIN_X * 2;
 const TOP_FIRST = 38;
@@ -72,6 +71,7 @@ export function safePdfText(input: string): string {
     .replaceAll("✗", "X")
     .replaceAll("≈", "~")
     .replaceAll("\u00A0", " ")
+    // eslint-disable-next-line no-control-regex
     .replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF\u2013\u2014\u2018\u2019\u201C\u201D\u2022\u2026]/g, "");
 }
 

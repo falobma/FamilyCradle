@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import {
   computeMedicinePlanDay,
+  localDateTimeToUtcMs,
   normalizeMedicineKey,
 } from "@familycradle/shared";
 import type {
@@ -13,6 +15,7 @@ import type {
 } from "@familycradle/shared";
 import {
   api,
+  familyDateInTz,
   localDateTimeInput,
   uuidV7,
 } from "./journalHelpers";
@@ -21,6 +24,19 @@ import { formatCountdownShort } from "../growth/illnessHelpers";
 import { MedicinePlanModal } from "./MedicinePlanModal";
 
 const HOUR_MS = 60 * 60 * 1000;
+
+function formatMedUnitLabel(
+  unit: string,
+  dose: number,
+  t: TFunction,
+): string {
+  if (unit === "tetes" && dose === 1) {
+    return t("medUnit_tetes_one", {
+      defaultValue: t("medUnit_tetes", { defaultValue: unit }),
+    });
+  }
+  return t(`medUnit_${unit}`, { defaultValue: unit });
+}
 
 type AdHocMedicineItem = {
   id: string;
@@ -265,7 +281,22 @@ export function MedicineChecklistCard({
     >
       <div className="med-checklist-header">
         <div className="med-checklist-title-group">
-          <h3>💊 {t("medChecklistTitle")}</h3>
+          <span className="med-checklist-icon" aria-hidden="true">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z" />
+              <path d="m8.5 8.5 7 7" />
+            </svg>
+          </span>
+          <h3>{t("medChecklistTitle")}</h3>
           {totalFixedSlots > 0 && (
             <span className="med-checklist-progress">
               {doneFixedSlots}/{totalFixedSlots} {t("medChecklistDoneToday")}
@@ -279,14 +310,14 @@ export function MedicineChecklistCard({
         </div>
         <div className="med-checklist-header-actions">
           {showIllnessLink && (
-            <Link to="/health/illness" className="portal-inline-button">
-              🩺 {t("medChecklistOpenIllness")}
+            <Link to="/health/illness" className="med-checklist-link-btn">
+              {t("medChecklistOpenIllness")}
             </Link>
           )}
           {canManagePlans && (
             <button
               type="button"
-              className="portal-inline-button med-checklist-add-btn"
+              className="med-checklist-add-btn"
               onClick={() => {
                 setEditingPlan(null);
                 setPlanModalOpen(true);
@@ -318,9 +349,7 @@ export function MedicineChecklistCard({
         <div className="med-checklist-list">
           {planStates.map((state) => {
             const { plan } = state;
-            const unitLabel = t(`medUnit_${plan.unit}`, {
-              defaultValue: plan.unit,
-            });
+            const unitLabel = formatMedUnitLabel(plan.unit, plan.dose, t);
             return (
               <div
                 key={plan.id}
@@ -359,14 +388,14 @@ export function MedicineChecklistCard({
                     </div>
                     {plan.instructions && (
                       <small className="med-plan-instructions">
-                        ℹ️ {plan.instructions}
+                        {plan.instructions}
                       </small>
                     )}
                   </div>
                   {canManagePlans && (
                     <button
                       type="button"
-                      className="portal-inline-button med-plan-edit-btn"
+                      className="med-plan-edit-btn"
                       onClick={() => {
                         setEditingPlan(plan);
                         setPlanModalOpen(true);
@@ -537,9 +566,7 @@ export function MedicineChecklistCard({
 
           {/* Ad-hoc interval medicines logged with nextDoseInHours (works across midnight) */}
           {adHocItems.map((item) => {
-            const unitLabel = t(`medUnit_${item.unit}`, {
-              defaultValue: item.unit,
-            });
+            const unitLabel = formatMedUnitLabel(item.unit, item.dose, t);
             return (
               <div
                 key={item.id}
@@ -623,7 +650,7 @@ export function MedicineChecklistCard({
       {/* Fast 1-Tap Check-Off Confirmation Sheet */}
       <dialog
         aria-labelledby="med-checkoff-title"
-        className="journal-detail-dialog journal-form-dialog"
+        className="journal-detail-dialog journal-form-dialog med-plan-dialog"
         onCancel={(event) => {
           event.preventDefault();
           setCheckOffTarget(null);
@@ -635,9 +662,11 @@ export function MedicineChecklistCard({
       >
         {checkOffTarget && (
           <MedicineCheckOffForm
-            key={`${checkOffTarget.name}-${checkOffTarget.slotTime ?? "int"}`}
+            key={`${checkOffTarget.name}-${checkOffTarget.slotTime ?? "int"}-${selectedDate}`}
             familyId={familyId}
             childId={selectedChild.id}
+            selectedDate={selectedDate}
+            familyTimezone={familyTimezone}
             target={checkOffTarget}
             language={language}
             formatClock={formatClock}
@@ -674,6 +703,8 @@ export function MedicineChecklistCard({
 function MedicineCheckOffForm({
   familyId,
   childId,
+  selectedDate,
+  familyTimezone,
   target,
   language,
   formatClock,
@@ -682,6 +713,8 @@ function MedicineCheckOffForm({
 }: {
   familyId: string;
   childId: string;
+  selectedDate: string;
+  familyTimezone: string;
   target: CheckOffTarget;
   language: "id" | "en";
   formatClock: (iso: string) => string;
@@ -690,7 +723,20 @@ function MedicineCheckOffForm({
 }) {
   const { t } = useTranslation();
   const [dose, setDose] = useState(String(target.dose));
-  const [givenAt, setGivenAt] = useState(() => localDateTimeInput());
+  const [givenAt, setGivenAt] = useState(() => {
+    const todayInTz = familyDateInTz(familyTimezone);
+    if (selectedDate < todayInTz && target.slotTime) {
+      const slotMs = localDateTimeToUtcMs(
+        selectedDate,
+        target.slotTime,
+        familyTimezone,
+      );
+      if (Number.isFinite(slotMs)) {
+        return localDateTimeInput(new Date(slotMs));
+      }
+    }
+    return localDateTimeInput();
+  });
   const [tempC, setTempC] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
@@ -721,7 +767,6 @@ function MedicineCheckOffForm({
         childId,
         type: "medicine",
         startedAt: startedIso,
-        endedAt: startedIso,
         source: "quick",
         note: note.trim() || undefined,
         details: {
@@ -750,16 +795,20 @@ function MedicineCheckOffForm({
   }
 
   return (
-    <form className="journal-detail med-checkoff-form" onSubmit={handleSubmit}>
-      <div className="journal-detail-header">
+    <form
+      className="portal-form med-plan-form med-checkoff-form"
+      onSubmit={handleSubmit}
+    >
+      <div className="med-plan-header">
         <div>
-          <p className="portal-kicker">
-            💊 {target.slotTime ? `${t("medPlanSlotTime")} ${target.slotTime}` : t("illnessGiveDose")}
+          <p className="portal-kicker med-plan-kicker">
+            {target.slotTime
+              ? `${t("medPlanSlotTime")} ${target.slotTime}`
+              : t("illnessGiveDose")}
           </p>
           <h2 id="med-checkoff-title">{target.name}</h2>
-          <p className="portal-muted">
-            {target.dose}{" "}
-            {t(`medUnit_${target.unit}`, { defaultValue: target.unit })}
+          <p className="med-checkoff-subtitle">
+            {target.dose} {formatMedUnitLabel(target.unit, target.dose, t)}
             {target.concentration ? ` · ${target.concentration}` : ""}
             {target.mealTiming && target.mealTiming !== "anytime"
               ? ` · ${t(`medMeal_${target.mealTiming}`)}`
@@ -767,99 +816,98 @@ function MedicineCheckOffForm({
           </p>
         </div>
         <button
-          className="journal-detail-close is-labeled"
+          aria-label={t("close")}
+          className="journal-detail-close"
           onClick={onClose}
           type="button"
         >
-          <span className="journal-detail-close-icon" aria-hidden="true">
-            ×
-          </span>
-          <span>{t("close")}</span>
+          ×
         </button>
       </div>
 
-      {target.instructions && (
-        <p className="med-checkoff-instructions">ℹ️ {target.instructions}</p>
-      )}
+      <div className="med-plan-body">
+        {target.instructions && (
+          <p className="med-checkoff-instructions">{target.instructions}</p>
+        )}
 
-      {target.at24hCap && (
-        <p className="portal-message portal-error" role="alert">
-          ⚠️{" "}
-          {t("medCheckOffCapWarning", {
-            count: target.dosesLast24h ?? 0,
-            max: target.maxDosesPer24h ?? 0,
-          })}
-        </p>
-      )}
+        {target.at24hCap && (
+          <p className="portal-message portal-error" role="alert">
+            {t("medCheckOffCapWarning", {
+              count: target.dosesLast24h ?? 0,
+              max: target.maxDosesPer24h ?? 0,
+            })}
+          </p>
+        )}
 
-      {target.earlyRemainingMs != null && target.earlyRemainingMs > 0 && (
-        <p className="med-checkoff-early-warning" role="alert">
-          ⚠️{" "}
-          {t("medCheckOffEarlyWarning", {
-            remaining: formatCountdownShort(target.earlyRemainingMs, language),
-            caregiver: target.lastGivenBy ?? t("familyLevel"),
-            time: target.lastGivenAt ? formatClock(target.lastGivenAt) : "—",
-          })}
-        </p>
-      )}
+        {target.earlyRemainingMs != null && target.earlyRemainingMs > 0 && (
+          <p className="med-checkoff-early-warning" role="alert">
+            {t("medCheckOffEarlyWarning", {
+              remaining: formatCountdownShort(target.earlyRemainingMs, language),
+              caregiver: target.lastGivenBy ?? t("familyLevel"),
+              time: target.lastGivenAt ? formatClock(target.lastGivenAt) : "—",
+            })}
+          </p>
+        )}
 
-      {error && (
-        <p className="portal-message portal-error" role="alert">
-          {error}
-        </p>
-      )}
+        {error && (
+          <p className="portal-message portal-error" role="alert">
+            {error}
+          </p>
+        )}
 
-      <div className="portal-form-row">
+        <div className="portal-form-row">
+          <label>
+            {t("dose")} ({formatMedUnitLabel(target.unit, Number(dose) || target.dose, t)})
+            <input
+              name="checkOffDose"
+              type="number"
+              inputMode="decimal"
+              min="0.01"
+              step="any"
+              value={dose}
+              onChange={(event) => setDose(event.target.value)}
+              required
+            />
+          </label>
+          <label>
+            {t("temperatureC")} ({t("optional")})
+            <input
+              name="checkOffTempC"
+              type="number"
+              inputMode="decimal"
+              min="34"
+              max="43"
+              step="0.1"
+              placeholder="37.8"
+              value={tempC}
+              onChange={(event) => setTempC(event.target.value)}
+            />
+          </label>
+        </div>
+
         <label>
-          {t("dose")} ({t(`medUnit_${target.unit}`, { defaultValue: target.unit })})
+          {t("recordedAt")}
           <input
-            type="number"
-            inputMode="decimal"
-            min="0.01"
-            step="any"
-            value={dose}
-            onChange={(event) => setDose(event.target.value)}
+            name="checkOffGivenAt"
+            type="datetime-local"
+            value={givenAt}
+            onChange={(event) => setGivenAt(event.target.value)}
             required
           />
         </label>
+
         <label>
-          {t("temperatureC")} ({t("optional")})
+          {t("note")} ({t("optional")})
           <input
-            type="number"
-            inputMode="decimal"
-            min="34"
-            max="43"
-            step="0.1"
-            placeholder="37.8"
-            value={tempC}
-            onChange={(event) => setTempC(event.target.value)}
+            name="checkOffNote"
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            maxLength={200}
           />
         </label>
       </div>
 
-      <label>
-        {t("recordedAt")}
-        <input
-          type="datetime-local"
-          value={givenAt}
-          onChange={(event) => setGivenAt(event.target.value)}
-          required
-        />
-      </label>
-
-      <label>
-        {t("note")} ({t("optional")})
-        <input
-          value={note}
-          onChange={(event) => setNote(event.target.value)}
-          maxLength={200}
-        />
-      </label>
-
-      <div className="med-plan-footer-actions">
-        <button className="portal-primary" disabled={saving} type="submit">
-          {saving ? t("loading") : `✓ ${t("medCheckOffConfirmBtn")}`}
-        </button>
+      <div className="med-plan-footer">
         <button
           className="portal-secondary"
           disabled={saving}
@@ -867,6 +915,9 @@ function MedicineCheckOffForm({
           type="button"
         >
           {t("cancel")}
+        </button>
+        <button className="portal-primary" disabled={saving} type="submit">
+          {saving ? t("loading") : `✓ ${t("medCheckOffConfirmBtn")}`}
         </button>
       </div>
     </form>

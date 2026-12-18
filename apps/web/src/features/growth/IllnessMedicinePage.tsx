@@ -34,7 +34,6 @@ import {
 } from "../timeline/journalFormatting";
 import {
   api,
-  types as activityTypes,
   uuidV7,
 } from "../timeline/journalHelpers";
 import type { Child, Entry, HistoryItem } from "../timeline/journalHelpers";
@@ -73,6 +72,19 @@ const QUICK_SYMPTOMS = [
 ] as const;
 
 const TEMP_SITES = ["armpit", "forehead", "ear", "rectal", "oral"] as const;
+
+function formatMedUnitLabel(
+  unit: string,
+  dose: number,
+  t: TFunction,
+): string {
+  if (unit === "tetes" && dose === 1) {
+    return t("medUnit_tetes_one", {
+      defaultValue: t("medUnit_tetes", { defaultValue: unit }),
+    });
+  }
+  return t(`medUnit_${unit}`, { defaultValue: unit });
+}
 
 type LogFilter = "all" | "symptom" | "medicine";
 
@@ -238,6 +250,7 @@ export function IllnessMedicinePage({
   const [quickTemp, setQuickTemp] = useState("");
   const [quickSite, setQuickSite] = useState(() => readPreferredSite(child.id));
   const [quickSymptoms, setQuickSymptoms] = useState<string[]>([]);
+  const [quickSymptomsOpen, setQuickSymptomsOpen] = useState(false);
   const [quickSaving, setQuickSaving] = useState(false);
 
   // Dialog states
@@ -373,11 +386,17 @@ export function IllnessMedicinePage({
     }
   }, [selectedEntry]);
 
-  const labels = useMemo(
-    () =>
-      Object.fromEntries(
-        activityTypes.map((type) => [type, t(`activity_${type}`)]),
-      ),
+  const labels = useMemo<Record<string, string>>(
+    () => ({
+      bottle: t("recordBottle"),
+      breastfeed: t("recordBreastfeed"),
+      diaper: t("recordDiaper"),
+      sleep: t("sleep"),
+      mpasi: t("recordMpasi"),
+      pumping: t("pumping"),
+      medicine: t("recordMedicine"),
+      symptom: t("recordSymptom"),
+    }),
     [t],
   );
 
@@ -536,10 +555,19 @@ export function IllnessMedicinePage({
     language,
   ]);
 
+  const activeChildPlans = useMemo(
+    () =>
+      medicinePlans.filter(
+        (plan) => plan.childId === child.id && plan.status === "active",
+      ),
+    [medicinePlans, child.id],
+  );
+
   const isAllClear =
     !feverSummary.feverEpisodeActive &&
     feverSummary.status !== "elevated" &&
     scheduledMedicines.length === 0 &&
+    activeChildPlans.length === 0 &&
     illnessLogEntries.filter((e) => nowMs - Date.parse(e.startedAt) <= 7 * DAY_MS)
       .length === 0;
 
@@ -622,7 +650,6 @@ export function IllnessMedicinePage({
         childId: child.id,
         type: "symptom",
         startedAt: nowIso,
-        endedAt: nowIso,
         source: "quick",
         details: {
           temperatureC: Math.round(parsedTemp * 10) / 10,
@@ -633,6 +660,7 @@ export function IllnessMedicinePage({
       writePreferredSite(child.id, quickSite);
       setQuickTemp("");
       setQuickSymptoms([]);
+      setQuickSymptomsOpen(false);
       setNotice(t("illnessQuickTempSaved", { temp: parsedTemp.toFixed(1) }));
       await loadLogs();
       await onLogsMutated?.();
@@ -740,7 +768,25 @@ export function IllnessMedicinePage({
       {/* Post-vaccine context banner */}
       {recentVaccines.length > 0 && (
         <div className="illness-vaccine-banner" role="note">
-          <span aria-hidden="true">💉</span>
+          <span className="illness-banner-icon" aria-hidden="true">
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="m18 2 4 4" />
+              <path d="m17 7 3-3" />
+              <path d="M19 9 8.7 19.3c-1 1-2.5 1-3.4 0l-.6-.6c-1-1-1-2.5 0-3.4L15 5" />
+              <path d="m9 11 4 4" />
+              <path d="m5 19-3 3" />
+              <path d="m14 4 6 6" />
+            </svg>
+          </span>
           <div>
             <strong>
               {t("illnessPostVaccineTitle", {
@@ -757,213 +803,144 @@ export function IllnessMedicinePage({
         </div>
       )}
 
-      {/* Hero: Right-now status + Next dose countdown */}
-      <div className="illness-hero-grid">
-        <article
-          className={`health-card illness-hero-card ${
-            feverSummary.status ? `is-temp-${feverSummary.status}` : "is-clear"
-          }`}
-        >
-          <div className="illness-card-header">
-            <span className="illness-kicker">
-              🌡️ {t("illnessLatestTempTitle")}
-            </span>
-            {feverSummary.status && (
-              <span
-                className={`illness-status-pill is-${feverSummary.status}`}
-              >
-                {feverSummary.status === "fever"
-                  ? t("illnessStatusFever")
-                  : feverSummary.status === "elevated"
-                    ? t("illnessStatusElevated")
-                    : t("illnessStatusNormal")}
+      {/* Unified Overview: Current Status + Primary Actions + 24h Vitals */}
+      <article
+        className={`health-card illness-overview-card ${
+          feverSummary.status ? `is-temp-${feverSummary.status}` : "is-clear"
+        }`}
+      >
+        <div className="illness-overview-top">
+          <div className="illness-overview-status">
+            <div className="illness-kicker-row">
+              <span className="illness-kicker">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" />
+                </svg>
+                <span>{t("illnessLatestTempTitle")}</span>
               </span>
-            )}
-          </div>
-
-          {feverSummary.latestReading ? (
-            <>
-              <div className="illness-temp-headline">
-                <strong className="illness-temp-value">
-                  {feverSummary.latestReading.temperatureC.toFixed(1)}°C
-                </strong>
-                <div className="illness-temp-submeta">
-                  {feverSummary.latestReading.measurementSite && (
-                    <span className="illness-site-chip">
-                      {t(
-                        `tempSite_${feverSummary.latestReading.measurementSite}`,
-                        {
-                          defaultValue:
-                            feverSummary.latestReading.measurementSite,
-                        },
-                      )}
-                    </span>
-                  )}
-                  <span className="illness-time-ago">
-                    {formatRelativeAgo(feverSummary.latestReading.startedAt)} ·{" "}
-                    {formatTime(feverSummary.latestReading.startedAt)}
-                  </span>
-                </div>
-              </div>
-
-              {feverSummary.deltaC !== null && feverSummary.deltaHours !== null && (
-                <p className="illness-trend-line">
-                  {feverSummary.deltaC > 0
-                    ? `↑ +${feverSummary.deltaC.toFixed(1)}°C`
-                    : feverSummary.deltaC < 0
-                      ? `↓ ${feverSummary.deltaC.toFixed(1)}°C`
-                      : "→ 0.0°C"}{" "}
-                  {t("illnessDeltaSince", {
-                    hours: feverSummary.deltaHours,
-                  })}
-                </p>
-              )}
-
-              <div className="illness-spell-pills">
-                {feverSummary.feverEpisodeActive &&
-                  feverSummary.feverDayCount !== null && (
-                    <span className="illness-spell-pill is-fever">
-                      {t("illnessFeverDayPeak", {
-                        day: feverSummary.feverDayCount,
-                        peak: feverSummary.peakTempC?.toFixed(1) ?? "—",
-                      })}
-                    </span>
-                  )}
-                {!feverSummary.feverEpisodeActive &&
-                  feverSummary.feverFreeHours !== null && (
-                    <span className="illness-spell-pill is-recovering">
-                      {t("illnessFeverFreeHours", {
-                        hours: feverSummary.feverFreeHours,
-                      })}
-                      {feverSummary.lastMedicineHours !== null
-                        ? ` · ${t("illnessLastMedHours", {
-                            hours: feverSummary.lastMedicineHours,
-                          })}`
-                        : ""}
-                    </span>
-                  )}
-              </div>
-
-              {feverSummary.latestReading.measurementSite === "armpit" && (
-                <small className="illness-site-hint">
-                  {t("illnessArmpitSiteNote")}
-                </small>
-              )}
-            </>
-          ) : (
-            <div className="illness-clear-state">
-              <strong>
-                {isAllClear
-                  ? t("illnessAllClearTitle")
-                  : t("illnessNoTemp7dTitle")}
-              </strong>
-              <p>{t("illnessAllClearBody")}</p>
-            </div>
-          )}
-
-          {feverSummary.activeSymptoms.length > 0 && (
-            <div className="illness-symptom-chips">
-              {feverSummary.activeSymptoms.map((sym) => (
-                <span key={sym} className="illness-symptom-chip">
-                  {t(`symptom_${sym}`, { defaultValue: sym })}
+              {feverSummary.status && (
+                <span
+                  className={`illness-status-pill is-${feverSummary.status}`}
+                >
+                  {feverSummary.status === "fever"
+                    ? t("illnessStatusFever")
+                    : feverSummary.status === "elevated"
+                      ? t("illnessStatusElevated")
+                      : t("illnessStatusNormal")}
                 </span>
-              ))}
+              )}
             </div>
-          )}
-        </article>
 
-        {/* Next Dose Countdown Card */}
-        <article className="health-card illness-hero-card illness-countdown-card">
-          <div className="illness-card-header">
-            <span className="illness-kicker">
-              💊 {t("illnessNextDoseTitle")}
-            </span>
-            {scheduledMedicines.length > 0 && (
-              <span className="illness-count-pill">
-                {scheduledMedicines.length}
-              </span>
+            {feverSummary.latestReading ? (
+              <>
+                <div className="illness-temp-headline">
+                  <strong className="illness-temp-value">
+                    {feverSummary.latestReading.temperatureC.toFixed(1)}°C
+                  </strong>
+                  <div className="illness-temp-submeta">
+                    {feverSummary.latestReading.measurementSite && (
+                      <span className="illness-site-chip">
+                        {t(
+                          `tempSite_${feverSummary.latestReading.measurementSite}`,
+                          {
+                            defaultValue:
+                              feverSummary.latestReading.measurementSite,
+                          },
+                        )}
+                      </span>
+                    )}
+                    <span className="illness-time-ago">
+                      {formatRelativeAgo(feverSummary.latestReading.startedAt)}{" "}
+                      · {formatTime(feverSummary.latestReading.startedAt)}
+                    </span>
+                  </div>
+                </div>
+
+                {feverSummary.deltaC !== null &&
+                  feverSummary.deltaHours !== null && (
+                    <p className="illness-trend-line">
+                      {feverSummary.deltaC > 0
+                        ? `↑ +${feverSummary.deltaC.toFixed(1)}°C`
+                        : feverSummary.deltaC < 0
+                          ? `↓ ${feverSummary.deltaC.toFixed(1)}°C`
+                          : "→ 0.0°C"}{" "}
+                      {t("illnessDeltaSince", {
+                        hours: feverSummary.deltaHours,
+                      })}
+                    </p>
+                  )}
+
+                {(feverSummary.feverEpisodeActive ||
+                  feverSummary.feverFreeHours !== null) && (
+                  <div className="illness-spell-pills">
+                    {feverSummary.feverEpisodeActive &&
+                      feverSummary.feverDayCount !== null && (
+                        <span className="illness-spell-pill is-fever">
+                          {t("illnessFeverDayPeak", {
+                            day: feverSummary.feverDayCount,
+                            peak: feverSummary.peakTempC?.toFixed(1) ?? "—",
+                          })}
+                        </span>
+                      )}
+                    {!feverSummary.feverEpisodeActive &&
+                      feverSummary.feverFreeHours !== null && (
+                        <span className="illness-spell-pill is-recovering">
+                          {t("illnessFeverFreeHours", {
+                            hours: feverSummary.feverFreeHours,
+                          })}
+                          {feverSummary.lastMedicineHours !== null
+                            ? ` · ${t("illnessLastMedHours", {
+                                hours: feverSummary.lastMedicineHours,
+                              })}`
+                            : ""}
+                        </span>
+                      )}
+                  </div>
+                )}
+
+                {feverSummary.latestReading.measurementSite === "armpit" && (
+                  <small className="illness-site-hint">
+                    {t("illnessArmpitSiteNote")}
+                  </small>
+                )}
+              </>
+            ) : (
+              <div className="illness-clear-state">
+                <strong>
+                  {isAllClear
+                    ? t("illnessAllClearTitle")
+                    : t("illnessNoTemp7dTitle")}
+                </strong>
+                <p>
+                  {activeChildPlans.length > 0 && isAllClear === false
+                    ? t("illnessNoFeverWithPlansBody")
+                    : t("illnessAllClearBody")}
+                </p>
+              </div>
+            )}
+
+            {feverSummary.activeSymptoms.length > 0 && (
+              <div className="illness-symptom-chips">
+                {feverSummary.activeSymptoms.map((sym) => (
+                  <span key={sym} className="illness-symptom-chip">
+                    {t(`symptom_${sym}`, { defaultValue: sym })}
+                  </span>
+                ))}
+              </div>
             )}
           </div>
 
-          {scheduledMedicines.length > 0 ? (
-            <ul className="illness-countdown-list">
-              {scheduledMedicines.map((group) => {
-                const countdownText = formatCountdownShort(
-                  group.remainingMs ?? 0,
-                  language,
-                );
-                return (
-                  <li
-                    key={group.normalizedName}
-                    className={`illness-countdown-item${
-                      group.isOverdue
-                        ? " is-overdue"
-                        : group.isDueSoon
-                          ? " is-soon"
-                          : ""
-                    }`}
-                  >
-                    <div className="illness-countdown-info">
-                      <div className="illness-countdown-top">
-                        <strong>{group.displayName}</strong>
-                        <span
-                          className={`illness-countdown-badge${
-                            group.isOverdue
-                              ? " is-overdue"
-                              : group.isDueSoon
-                                ? " is-soon"
-                                : ""
-                          }`}
-                        >
-                          {group.isOverdue
-                            ? t("illnessOverdueBy", { time: countdownText })
-                            : t("illnessDueIn", { time: countdownText })}
-                        </span>
-                      </div>
-                      <small className="illness-countdown-meta">
-                        {group.latestDose.dose}{" "}
-                        {t(`medUnit_${group.latestDose.unit}`, {
-                          defaultValue: group.latestDose.unit,
-                        })}{" "}
-                        ·{" "}
-                        {t("illnessLastGivenMeta", {
-                          name:
-                            group.latestDose.createdByDisplayName ??
-                            t("familyLevel"),
-                          time: formatTime(group.latestDose.startedAt),
-                        })}
-                      </small>
-                    </div>
-                    <div className="illness-countdown-actions">
-                      <button
-                        type="button"
-                        className="portal-primary illness-give-btn"
-                        disabled={busy}
-                        onClick={() => startRepeatMedicine(group)}
-                      >
-                        {t("illnessGiveDose")}
-                      </button>
-                      <button
-                        type="button"
-                        className="portal-inline-button illness-stop-btn"
-                        onClick={() => dismissSchedule(group.latestDose.id)}
-                        title={t("illnessStopSchedule")}
-                      >
-                        {t("illnessStopSchedule")}
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <div className="illness-clear-state">
-              <strong>{t("illnessNoScheduledMedTitle")}</strong>
-              <p>{t("illnessNoScheduledMedBody")}</p>
-            </div>
-          )}
-
-          <div className="illness-quick-action-row">
+          <div className="illness-overview-actions">
             <button
               type="button"
               className="portal-primary"
@@ -979,8 +956,87 @@ export function IllnessMedicinePage({
               + {t("illnessLogMedicine")}
             </button>
           </div>
-        </article>
-      </div>
+        </div>
+
+        {/* Integrated 24h Vitals & Latest Weight Strip */}
+        {(diaperTracked || feedingTracked || summary.milkTarget.weightG > 0) && (
+          <div
+            className={`illness-vitals-strip${
+              hydration.lowWetDiaperWarning ? " is-caution" : ""
+            }`}
+          >
+            {diaperTracked && (
+              <div className="illness-vital-cell">
+                <div className="illness-vital-top">
+                  <span className="illness-metric-label">
+                    {t("illnessWetDiapers24h")}
+                  </span>
+                  {hydration.lowWetDiaperWarning && (
+                    <span className="illness-caution-pill">
+                      {t("illnessLowWetDiapersBadge")}
+                    </span>
+                  )}
+                </div>
+                <strong>
+                  {hydration.wetDiapers24h}
+                  {hydration.poopDiapers24h > 0 && (
+                    <small>
+                      {" "}
+                      · {hydration.poopDiapers24h} {t("poop")}
+                    </small>
+                  )}
+                </strong>
+                <small>
+                  {hydration.baselineDailyWetDiapers !== null
+                    ? t("illnessWetDiaperBaseline", {
+                        avg: hydration.baselineDailyWetDiapers,
+                      })
+                    : t("illnessNoDiaperBaseline")}
+                </small>
+              </div>
+            )}
+            {feedingTracked && (
+              <div className="illness-vital-cell">
+                <span className="illness-metric-label">
+                  {t("illnessMilkIntake24h")}
+                </span>
+                <strong>
+                  {hydration.intakeMl24h > 0
+                    ? `${hydration.intakeMl24h} ml`
+                    : `${hydration.feedCount24h}×`}
+                </strong>
+                <small>
+                  {hydration.intakePercentOfTarget !== null &&
+                  hydration.milkTargetMl !== null
+                    ? t("illnessIntakeTargetPct", {
+                        pct: hydration.intakePercentOfTarget,
+                        target: hydration.milkTargetMl,
+                      })
+                    : t("illnessFeedsLogged24h", {
+                        count: hydration.feedCount24h,
+                      })}
+                </small>
+              </div>
+            )}
+            {summary.milkTarget.weightG > 0 && (
+              <div
+                className={`illness-vital-cell${
+                  summary.milkTarget.weightIsStale ? " is-stale" : ""
+                }`}
+              >
+                <span className="illness-metric-label">{t("weight")}</span>
+                <strong>{(summary.milkTarget.weightG / 1000).toFixed(2)} kg</strong>
+                <small>
+                  {summary.milkTarget.weightMeasuredAt ?? "—"}
+                  {summary.milkTarget.weightIsStale
+                    ? ` · ${t("illnessWeightStaleShort")}`
+                    : ""}
+                </small>
+              </div>
+            )}
+          </div>
+        )}
+      </article>
 
       {/* Synced Medicine Plans & Daily Checklist */}
       <MedicineChecklistCard
@@ -1008,16 +1064,141 @@ export function IllnessMedicinePage({
         }}
       />
 
-      {/* Inline 2 AM Quick Temperature Bar */}
-      <form className="health-card illness-quick-temp" onSubmit={submitQuickTemp}>
+      {/* Ad-hoc Interval Countdown Card — only rendered when active countdowns exist */}
+      {scheduledMedicines.length > 0 && (
+        <article className="health-card illness-countdown-card">
+          <div className="illness-card-header">
+            <span className="illness-kicker">
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <polyline points="12 7 12 12 15.5 14" />
+              </svg>
+              <span>{t("illnessNextDoseTitle")}</span>
+            </span>
+            <span className="illness-count-pill">
+              {scheduledMedicines.length}
+            </span>
+          </div>
+
+          <ul className="illness-countdown-list">
+            {scheduledMedicines.map((group) => {
+              const countdownText = formatCountdownShort(
+                group.remainingMs ?? 0,
+                language,
+              );
+              return (
+                <li
+                  key={group.normalizedName}
+                  className={`illness-countdown-item${
+                    group.isOverdue
+                      ? " is-overdue"
+                      : group.isDueSoon
+                        ? " is-soon"
+                        : ""
+                  }`}
+                >
+                  <div className="illness-countdown-info">
+                    <div className="illness-countdown-top">
+                      <strong>{group.displayName}</strong>
+                      <span
+                        className={`illness-countdown-badge${
+                          group.isOverdue
+                            ? " is-overdue"
+                            : group.isDueSoon
+                              ? " is-soon"
+                              : ""
+                        }`}
+                      >
+                        {group.isOverdue
+                          ? t("illnessOverdueBy", { time: countdownText })
+                          : t("illnessDueIn", { time: countdownText })}
+                      </span>
+                    </div>
+                    <small className="illness-countdown-meta">
+                      {group.latestDose.dose}{" "}
+                      {formatMedUnitLabel(
+                        group.latestDose.unit,
+                        group.latestDose.dose,
+                        t,
+                      )}{" "}
+                      ·{" "}
+                      {t("illnessLastGivenMeta", {
+                        name:
+                          group.latestDose.createdByDisplayName ??
+                          t("familyLevel"),
+                        time: formatTime(group.latestDose.startedAt),
+                      })}
+                    </small>
+                  </div>
+                  <div className="illness-countdown-actions">
+                    <button
+                      type="button"
+                      className="portal-primary illness-give-btn"
+                      disabled={busy}
+                      onClick={() => startRepeatMedicine(group)}
+                    >
+                      {t("illnessGiveDose")}
+                    </button>
+                    <button
+                      type="button"
+                      className="illness-ghost-btn illness-stop-btn"
+                      onClick={() => dismissSchedule(group.latestDose.id)}
+                      title={t("illnessStopSchedule")}
+                    >
+                      {t("illnessStopSchedule")}
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </article>
+      )}
+
+      {/* Compact 1-Row Quick Temperature Check */}
+      <form
+        className="health-card illness-quick-temp"
+        onSubmit={submitQuickTemp}
+      >
         <div className="illness-quick-temp-head">
-          <h3>⚡ {t("illnessQuickTempTitle")}</h3>
-          <small>{t("illnessQuickTempSubtitle")}</small>
+          <div className="illness-section-title-group">
+            <span className="illness-section-icon is-warm" aria-hidden="true">
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+              </svg>
+            </span>
+            <div>
+              <h3>{t("illnessQuickTempTitle")}</h3>
+              <small>{t("illnessQuickTempSubtitle")}</small>
+            </div>
+          </div>
         </div>
+
         <div className="illness-quick-temp-controls">
-          <label className="illness-quick-temp-input">
+          <label className="illness-quick-temp-input" htmlFor="illness-quick-temp">
             <span>{t("temperatureC")}</span>
             <input
+              id="illness-quick-temp"
+              name="quickTemp"
               type="number"
               inputMode="decimal"
               min="34"
@@ -1051,105 +1232,73 @@ export function IllnessMedicinePage({
             {quickSaving ? t("loading") : t("save")}
           </button>
         </div>
-        <div className="illness-quick-symptom-row">
-          {QUICK_SYMPTOMS.map((sym) => {
-            const active = quickSymptoms.includes(sym);
-            return (
-              <button
-                key={sym}
-                type="button"
-                aria-pressed={active}
-                className={`portal-inline-button symptom-chip${active ? " is-active" : ""}`}
-                onClick={() =>
-                  setQuickSymptoms((prev) =>
-                    prev.includes(sym)
-                      ? prev.filter((item) => item !== sym)
-                      : [...prev, sym],
-                  )
-                }
-              >
-                {t(`symptom_${sym}`)}
-              </button>
-            );
-          })}
+
+        <div className="illness-quick-symptoms-wrap">
+          <button
+            type="button"
+            className={`illness-chip-toggle-btn${
+              quickSymptomsOpen || quickSymptoms.length > 0 ? " is-active" : ""
+            }`}
+            aria-expanded={quickSymptomsOpen}
+            onClick={() => setQuickSymptomsOpen((prev) => !prev)}
+          >
+            {quickSymptoms.length > 0
+              ? t("illnessSymptomsSelected", { count: quickSymptoms.length })
+              : `+ ${t("illnessAddSymptoms")}`}
+          </button>
+
+          {(quickSymptomsOpen || quickSymptoms.length > 0) && (
+            <div className="illness-quick-symptom-row">
+              {QUICK_SYMPTOMS.map((sym) => {
+                const active = quickSymptoms.includes(sym);
+                return (
+                  <button
+                    key={sym}
+                    type="button"
+                    aria-pressed={active}
+                    className={`illness-pill-chip${active ? " is-active" : ""}`}
+                    onClick={() =>
+                      setQuickSymptoms((prev) =>
+                        prev.includes(sym)
+                          ? prev.filter((item) => item !== sym)
+                          : [...prev, sym],
+                      )
+                    }
+                  >
+                    {t(`symptom_${sym}`)}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </form>
-
-      {/* 24h Hydration & Wet Diapers Safety Strip */}
-      {(diaperTracked || feedingTracked) && (
-        <article
-          className={`health-card illness-hydration-strip${
-            hydration.lowWetDiaperWarning ? " is-caution" : ""
-          }`}
-        >
-          <div className="illness-card-header">
-            <h3>💧 {t("illnessHydrationTitle")}</h3>
-            {hydration.lowWetDiaperWarning && (
-              <span className="illness-caution-pill">
-                {t("illnessLowWetDiapersBadge")}
-              </span>
-            )}
-          </div>
-          <div className="illness-hydration-metrics">
-            {diaperTracked && (
-              <div className="illness-metric-box">
-                <span className="illness-metric-label">
-                  {t("illnessWetDiapers24h")}
-                </span>
-                <strong>
-                  {hydration.wetDiapers24h}
-                  {hydration.poopDiapers24h > 0 && (
-                    <small>
-                      {" "}
-                      · {hydration.poopDiapers24h} {t("poop")}
-                    </small>
-                  )}
-                </strong>
-                <small>
-                  {hydration.baselineDailyWetDiapers !== null
-                    ? t("illnessWetDiaperBaseline", {
-                        avg: hydration.baselineDailyWetDiapers,
-                      })
-                    : t("illnessNoDiaperBaseline")}
-                </small>
-              </div>
-            )}
-            {feedingTracked && (
-              <div className="illness-metric-box">
-                <span className="illness-metric-label">
-                  {t("illnessMilkIntake24h")}
-                </span>
-                <strong>
-                  {hydration.intakeMl24h > 0
-                    ? `${hydration.intakeMl24h} ml`
-                    : `${hydration.feedCount24h}×`}
-                </strong>
-                <small>
-                  {hydration.intakePercentOfTarget !== null &&
-                  hydration.milkTargetMl !== null
-                    ? t("illnessIntakeTargetPct", {
-                        pct: hydration.intakePercentOfTarget,
-                        target: hydration.milkTargetMl,
-                      })
-                    : t("illnessFeedsLogged24h", {
-                        count: hydration.feedCount24h,
-                      })}
-                </small>
-              </div>
-            )}
-          </div>
-        </article>
-      )}
 
       {/* Fever Curve + Medicine Overlay Chart */}
       <article className="health-card illness-chart-card">
         <div className="illness-chart-header">
-          <div>
-            <h3>📈 {t("illnessChartTitle")}</h3>
-            <small>{t("illnessChartSubtitle")}</small>
+          <div className="illness-section-title-group">
+            <span className="illness-section-icon is-coral" aria-hidden="true">
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+              </svg>
+            </span>
+            <div>
+              <h3>{t("illnessChartTitle")}</h3>
+              <small>{t("illnessChartSubtitle")}</small>
+            </div>
           </div>
           <div
-            className="illness-range-toggle"
+            className="illness-segmented"
             role="group"
             aria-label={t("illnessChartTitle")}
           >
@@ -1158,7 +1307,9 @@ export function IllnessMedicinePage({
                 key={option}
                 type="button"
                 aria-pressed={range === option}
-                className={`portal-inline-button${range === option ? " is-active" : ""}`}
+                className={`illness-segment-btn${
+                  range === option ? " is-active" : ""
+                }`}
                 onClick={() => setRange(option)}
               >
                 {option}
@@ -1267,41 +1418,36 @@ export function IllnessMedicinePage({
         )}
       </article>
 
-      {/* Active Medicines & 24h Safety Summary */}
-      <article className="health-card illness-meds-card">
-        <div className="illness-card-header">
-          <div>
-            <h3>🛡️ {t("illnessActiveMedsTitle")}</h3>
-            <small>{t("illnessActiveMedsSubtitle")}</small>
-          </div>
-          {summary.milkTarget.weightG > 0 && (
-            <div
-              className={`illness-weight-chip${
-                summary.milkTarget.weightIsStale ? " is-stale" : ""
-              }`}
-            >
-              <span>
-                ⚖️ {(summary.milkTarget.weightG / 1000).toFixed(2)} kg
+      {/* Active Medicines & 24h Safety Summary — only rendered when medicines were logged in 7d */}
+      {activeMedicines.length > 0 && (
+        <article className="health-card illness-meds-card">
+          <div className="illness-card-header">
+            <div className="illness-section-title-group">
+              <span className="illness-section-icon is-teal" aria-hidden="true">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
+                </svg>
               </span>
-              {summary.milkTarget.weightMeasuredAt && (
-                <small>{summary.milkTarget.weightMeasuredAt}</small>
-              )}
-              {summary.milkTarget.weightIsStale && (
-                <small className="illness-stale-tag">
-                  · {t("illnessWeightStaleShort")}
-                </small>
-              )}
+              <div>
+                <h3>{t("illnessActiveMedsTitle")}</h3>
+                <small>{t("illnessActiveMedsSubtitle")}</small>
+              </div>
             </div>
-          )}
-        </div>
+          </div>
 
-        {activeMedicines.length > 0 ? (
           <div className="illness-meds-grid">
             {activeMedicines.map((group) => {
               const d = group.latestDose;
-              const unitLabel = t(`medUnit_${d.unit}`, {
-                defaultValue: d.unit,
-              });
+              const unitLabel = formatMedUnitLabel(d.unit, d.dose, t);
               const routeLabel = d.route
                 ? t(`medRoute_${d.route}`, { defaultValue: d.route })
                 : null;
@@ -1332,7 +1478,7 @@ export function IllnessMedicinePage({
                   </small>
                   {group.high24hCaution && (
                     <small className="illness-caution-note">
-                      ⚠️ {t("illnessHigh24hCautionNote")}
+                      {t("illnessHigh24hCautionNote")}
                     </small>
                   )}
                   <div className="illness-med-tile-actions">
@@ -1359,96 +1505,36 @@ export function IllnessMedicinePage({
               );
             })}
           </div>
-        ) : (
-          <p className="portal-muted">{t("illnessNoMeds7d")}</p>
-        )}
-      </article>
-
-      {/* Doctor Summary + Age-Aware Safety Notice */}
-      <div className="illness-doctor-grid">
-        <article className="health-card illness-doctor-card">
-          <h3>📋 {t("illnessDoctorCardTitle")}</h3>
-          <p className="portal-muted">{t("illnessDoctorCardSubtitle")}</p>
-          <div className="illness-doctor-actions">
-            <button
-              type="button"
-              className="portal-primary"
-              onClick={() =>
-                void handleCopyOrShare(hasWebShare ? "share" : "copy")
-              }
-            >
-              {copiedState === "copied"
-                ? `✓ ${t("illnessSummaryCopied")}`
-                : copiedState === "shared"
-                  ? `✓ ${t("illnessSummaryShared")}`
-                  : hasWebShare
-                    ? `📤 ${t("illnessShareForDoctor")}`
-                    : `📋 ${t("illnessCopyForDoctor")}`}
-            </button>
-            {hasWebShare && (
-              <button
-                type="button"
-                className="portal-secondary"
-                onClick={() => void handleCopyOrShare("copy")}
-              >
-                {copiedState === "copied"
-                  ? `✓ ${t("illnessSummaryCopied")}`
-                  : t("illnessCopyText")}
-              </button>
-            )}
-            <Link to="/health/report" className="portal-secondary">
-              📄 {t("illnessOpenPdfReport")}
-            </Link>
-          </div>
-          <button
-            type="button"
-            className="portal-inline-button illness-preview-toggle"
-            aria-expanded={summaryPreviewOpen}
-            onClick={() => setSummaryPreviewOpen((prev) => !prev)}
-          >
-            {summaryPreviewOpen
-              ? t("illnessHidePreview")
-              : t("illnessPreviewSummary")}
-          </button>
-          {summaryPreviewOpen && (
-            <pre className="illness-summary-preview">{doctorSummaryText}</pre>
-          )}
         </article>
-
-        <article className="health-card illness-safety-card">
-          <details open={hasUrgentSafetyNotice}>
-            <summary className="illness-safety-summary">
-              <span>
-                {hasUrgentSafetyNotice ? "🚨" : "ℹ️"}{" "}
-                {t("illnessSafetyCardTitle")}
-              </span>
-              <small>{t("illnessSafetyNonDiagnostic")}</small>
-            </summary>
-            <ul className="illness-safety-list">
-              {safetyNotices.map((item) => (
-                <li
-                  key={item.id}
-                  className={`illness-safety-item is-${item.level}`}
-                >
-                  <strong>
-                    {item.params ? t(item.titleKey, item.params) : t(item.titleKey)}
-                  </strong>
-                  <p>
-                    {item.params ? t(item.bodyKey, item.params) : t(item.bodyKey)}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </details>
-        </article>
-      </div>
+      )}
 
       {/* Filterable Chronological Illness & Medicine Log */}
       <article className="health-card illness-log-card">
         <div className="illness-card-header">
-          <h3>🗂️ {t("illnessLogTitle")}</h3>
+          <div className="illness-section-title-group">
+            <span className="illness-section-icon" aria-hidden="true">
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <line x1="8" y1="6" x2="21" y2="6" />
+                <line x1="8" y1="12" x2="21" y2="12" />
+                <line x1="8" y1="18" x2="21" y2="18" />
+                <line x1="3" y1="6" x2="3.01" y2="6" />
+                <line x1="3" y1="12" x2="3.01" y2="12" />
+                <line x1="3" y1="18" x2="3.01" y2="18" />
+              </svg>
+            </span>
+            <h3>{t("illnessLogTitle")}</h3>
+          </div>
           <div
-            className="illness-log-filters"
+            className="illness-segmented"
             role="group"
             aria-label={t("illnessLogTitle")}
           >
@@ -1457,7 +1543,7 @@ export function IllnessMedicinePage({
                 key={filter}
                 type="button"
                 aria-pressed={logFilter === filter}
-                className={`portal-inline-button${
+                className={`illness-segment-btn${
                   logFilter === filter ? " is-active" : ""
                 }`}
                 onClick={() => setLogFilter(filter)}
@@ -1506,9 +1592,168 @@ export function IllnessMedicinePage({
             ))}
           </ul>
         ) : (
-          <p className="portal-muted">{t("illnessLogEmpty")}</p>
+          <p className="illness-empty-inline">{t("illnessLogEmpty")}</p>
         )}
       </article>
+
+      {/* Doctor Summary + Age-Aware Safety Notice */}
+      <div className="illness-doctor-grid">
+        <article className="health-card illness-doctor-card">
+          <div className="illness-section-title-group">
+            <span className="illness-section-icon is-teal" aria-hidden="true">
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
+              </svg>
+            </span>
+            <div>
+              <h3>{t("illnessDoctorCardTitle")}</h3>
+              <small>{t("illnessDoctorCardSubtitle")}</small>
+            </div>
+          </div>
+
+          <div className="illness-doctor-actions">
+            <button
+              type="button"
+              className="portal-primary"
+              onClick={() =>
+                void handleCopyOrShare(hasWebShare ? "share" : "copy")
+              }
+            >
+              {copiedState === "copied"
+                ? `✓ ${t("illnessSummaryCopied")}`
+                : copiedState === "shared"
+                  ? `✓ ${t("illnessSummaryShared")}`
+                  : hasWebShare
+                    ? t("illnessShareForDoctor")
+                    : t("illnessCopyForDoctor")}
+            </button>
+            {hasWebShare && (
+              <button
+                type="button"
+                className="portal-secondary"
+                onClick={() => void handleCopyOrShare("copy")}
+              >
+                {copiedState === "copied"
+                  ? `✓ ${t("illnessSummaryCopied")}`
+                  : t("illnessCopyText")}
+              </button>
+            )}
+            <Link to="/health/report" className="portal-secondary">
+              {t("illnessOpenPdfReport")}
+            </Link>
+          </div>
+          <button
+            type="button"
+            className="illness-ghost-btn illness-preview-toggle"
+            aria-expanded={summaryPreviewOpen}
+            onClick={() => setSummaryPreviewOpen((prev) => !prev)}
+          >
+            <span>
+              {summaryPreviewOpen
+                ? t("illnessHidePreview")
+                : t("illnessPreviewSummary")}
+            </span>
+            <svg
+              className={`illness-chevron-icon${summaryPreviewOpen ? " is-open" : ""}`}
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </button>
+          {summaryPreviewOpen && (
+            <pre className="illness-summary-preview">{doctorSummaryText}</pre>
+          )}
+        </article>
+
+        <article
+          className={`health-card illness-safety-card${
+            hasUrgentSafetyNotice ? " has-urgent" : ""
+          }`}
+        >
+          <details className="illness-safety-details" open={hasUrgentSafetyNotice}>
+            <summary className="illness-safety-summary">
+              <span className="illness-safety-summary-left">
+                <span
+                  className={`illness-section-icon${
+                    hasUrgentSafetyNotice ? " is-urgent" : ""
+                  }`}
+                  aria-hidden="true"
+                >
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="10" />
+                    <line x1="12" y1="16" x2="12" y2="12" />
+                    <line x1="12" y1="8" x2="12.01" y2="8" />
+                  </svg>
+                </span>
+                <span className="illness-safety-heading">
+                  <span>{t("illnessSafetyCardTitle")}</span>
+                  <small>{t("illnessSafetyNonDiagnostic")}</small>
+                </span>
+              </span>
+              <svg
+                className="illness-safety-chevron"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </summary>
+            <ul className="illness-safety-list">
+              {safetyNotices.map((item) => (
+                <li
+                  key={item.id}
+                  className={`illness-safety-item is-${item.level}`}
+                >
+                  <strong>
+                    {item.params
+                      ? t(item.titleKey, item.params)
+                      : t(item.titleKey)}
+                  </strong>
+                  <p>
+                    {item.params
+                      ? t(item.bodyKey, item.params)
+                      : t(item.bodyKey)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </article>
+      </div>
 
       {/* Existing Entry Form Dialog (with prefill support) */}
       <JournalEntryFormDialog

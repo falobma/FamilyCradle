@@ -308,7 +308,7 @@ export function SetupWizard({
                 <input
                   type="number"
                   name="birthWeightG"
-                  min={300}
+                  min={400}
                   max={7000}
                   step={10}
                   value={birthWeightG}
@@ -324,8 +324,8 @@ export function SetupWizard({
                 <input
                   type="number"
                   name="birthLengthCm"
-                  min={25}
-                  max={70}
+                  min={30}
+                  max={65}
                   step="0.1"
                   placeholder="49.5"
                 />

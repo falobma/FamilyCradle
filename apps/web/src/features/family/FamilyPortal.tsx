@@ -972,10 +972,7 @@ export function FamilyPortal({
       danger: true,
       onConfirm: () =>
         runAction(async () => {
-          await apiRequest(
-            `/api/families/${familyDetails.id}/members/me`,
-            "DELETE",
-          );
+          await apiRequest(`/api/families/${familyDetails.id}/leave`, "POST", {});
           await loadFamilies();
         }),
     });

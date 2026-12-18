@@ -53,7 +53,7 @@ export function MedicinePlanModal(props: Props) {
   return (
     <dialog
       aria-labelledby="medicine-plan-modal-title"
-      className="journal-detail-dialog journal-form-dialog"
+      className="journal-detail-dialog journal-form-dialog med-plan-dialog"
       onCancel={(event) => {
         event.preventDefault();
         onClose();
@@ -267,303 +267,426 @@ function MedicinePlanFormInner({
     }
   }
 
+  const matchesFixedPreset = (presetTimes: string[]) =>
+    presetTimes.length === timesOfDay.length;
+
   return (
-    <form className="journal-detail med-plan-form" onSubmit={handleSubmit}>
-      <div className="journal-detail-header">
+    <form className="portal-form med-plan-form" onSubmit={handleSubmit}>
+      <div className="med-plan-header">
         <div>
-          <p className="portal-kicker">💊 {t("medPlanKicker")}</p>
+          <p className="portal-kicker med-plan-kicker">
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z" />
+              <path d="m8.5 8.5 7 7" />
+            </svg>
+            <span>{t("medPlanKicker")}</span>
+          </p>
           <h2 id="medicine-plan-modal-title">
             {editingPlan ? t("medPlanEditTitle") : t("medPlanAddTitle")}
           </h2>
         </div>
         <button
-          className="journal-detail-close is-labeled"
+          aria-label={t("close")}
+          className="journal-detail-close"
           onClick={onClose}
           type="button"
         >
-          <span className="journal-detail-close-icon" aria-hidden="true">
-            ×
-          </span>
-          <span>{t("close")}</span>
+          ×
         </button>
       </div>
 
-      {error && (
-        <p className="portal-message portal-error" role="alert">
-          {error}
-        </p>
-      )}
+      <div className="med-plan-body">
+        {error && (
+          <p className="portal-message portal-error" role="alert">
+            {error}
+          </p>
+        )}
 
-      <label>
-        {t("medicineName")}
-        <input
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder={t("medPlanNamePlaceholder")}
-          maxLength={60}
-          required
-        />
-      </label>
+        {/* Section 1: Medicine & Dose */}
+        <section className="med-plan-section">
+          <h3 className="med-plan-section-title">
+            {t("medPlanSectionMedicine")}
+          </h3>
+          <label>
+            {t("medicineName")}
+            <input
+              name="medPlanName"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder={t("medPlanNamePlaceholder")}
+              maxLength={60}
+              required
+            />
+          </label>
 
-      <div className="portal-form-row">
-        <label>
-          {t("dose")}
-          <input
-            type="number"
-            inputMode="decimal"
-            min="0.01"
-            step="any"
-            value={dose}
-            onChange={(event) => setDose(event.target.value)}
-            placeholder="2.5"
-            required
-          />
-        </label>
-        <label>
-          {t("unit")}
-          <OptionSelector
-            name="medPlanUnit"
-            title={t("unit")}
-            value={unit}
-            onChange={(next) =>
-              setUnit(next as (typeof MEDICINE_UNITS)[number])
-            }
-          >
-            {MEDICINE_UNITS.map((item) => (
-              <option key={item} value={item}>
-                {t(`medUnit_${item}`)}
-              </option>
-            ))}
-          </OptionSelector>
-        </label>
-      </div>
-
-      <div className="portal-form-row">
-        <label>
-          {t("route")}
-          <OptionSelector
-            name="medPlanRoute"
-            title={t("route")}
-            value={route}
-            onChange={(next) => setRoute(next)}
-          >
-            <option value="">—</option>
-            {MEDICINE_ROUTES.map((item) => (
-              <option key={item} value={item}>
-                {t(`medRoute_${item}`)}
-              </option>
-            ))}
-          </OptionSelector>
-        </label>
-        <label>
-          {t("medPlanConcentration")}
-          <input
-            value={concentration}
-            onChange={(event) => setConcentration(event.target.value)}
-            placeholder="120mg/5ml"
-            maxLength={60}
-          />
-        </label>
-      </div>
-
-      <div className="med-plan-chip-group">
-        <span className="today-section-label">{t("medPlanMealTiming")}</span>
-        <div className="journal-time-chips">
-          {MEDICINE_MEAL_TIMINGS.map((timing) => (
-            <button
-              key={timing}
-              type="button"
-              aria-pressed={mealTiming === timing}
-              className={`portal-inline-button symptom-chip${
-                mealTiming === timing ? " is-active" : ""
-              }`}
-              onClick={() => setMealTiming(timing)}
-            >
-              {t(`medMeal_${timing}`)}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="med-plan-chip-group">
-        <span className="today-section-label">{t("medPlanScheduleMode")}</span>
-        <div className="med-plan-mode-toggle" role="group">
-          <button
-            type="button"
-            aria-pressed={scheduleMode === "fixed_times"}
-            className={`portal-inline-button${
-              scheduleMode === "fixed_times" ? " is-active" : ""
-            }`}
-            onClick={() => setScheduleMode("fixed_times")}
-          >
-            🕒 {t("medModeFixedTimes")}
-          </button>
-          <button
-            type="button"
-            aria-pressed={scheduleMode === "interval"}
-            className={`portal-inline-button${
-              scheduleMode === "interval" ? " is-active" : ""
-            }`}
-            onClick={() => setScheduleMode("interval")}
-          >
-            ⏱️ {t("medModeInterval")}
-          </button>
-        </div>
-      </div>
-
-      {scheduleMode === "fixed_times" ? (
-        <div className="med-plan-times-section">
-          <div className="med-plan-presets">
-            {FIXED_TIME_PRESETS.map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                className="portal-inline-button"
-                onClick={() => setTimesOfDay(preset.times)}
-              >
-                {preset.label}/{t("medPlanPerDay")}
-              </button>
-            ))}
-          </div>
-          <div className="med-plan-time-inputs">
-            {timesOfDay.map((slot, index) => (
-              <div key={`${index}-${slot}`} className="med-plan-time-row">
-                <input
-                  type="time"
-                  value={slot}
-                  aria-label={`${t("medPlanSlotTime")} ${index + 1}`}
-                  onChange={(event) => updateSlotTime(index, event.target.value)}
-                  required
-                />
-                {timesOfDay.length > 1 && (
-                  <button
-                    type="button"
-                    className="portal-inline-button"
-                    onClick={() => removeSlotTime(index)}
-                    aria-label={t("delete")}
-                  >
-                    ×
-                  </button>
-                )}
-              </div>
-            ))}
-            {timesOfDay.length < 8 && (
-              <button
-                type="button"
-                className="portal-inline-button"
-                onClick={addSlotTime}
-              >
-                + {t("medPlanAddTime")}
-              </button>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="med-plan-interval-section">
-          <div className="med-plan-presets">
-            {INTERVAL_PRESETS.map((hours) => (
-              <button
-                key={hours}
-                type="button"
-                aria-pressed={intervalHours === String(hours)}
-                className={`portal-inline-button${
-                  intervalHours === String(hours) ? " is-active" : ""
-                }`}
-                onClick={() => setIntervalHours(String(hours))}
-              >
-                {t("illnessEveryHours", { hours })}
-              </button>
-            ))}
-          </div>
           <div className="portal-form-row">
             <label>
-              {t("medPlanIntervalHours")}
+              {t("dose")}
               <input
+                name="medPlanDose"
                 type="number"
-                min="1"
-                max="48"
-                value={intervalHours}
-                onChange={(event) => setIntervalHours(event.target.value)}
+                inputMode="decimal"
+                min="0.01"
+                step="any"
+                value={dose}
+                onChange={(event) => setDose(event.target.value)}
+                placeholder="2.5"
                 required
               />
             </label>
             <label>
-              {t("medPlanMax24h")}
+              {t("unit")}
+              <OptionSelector
+                name="medPlanUnit"
+                title={t("unit")}
+                value={unit}
+                onChange={(next) =>
+                  setUnit(next as (typeof MEDICINE_UNITS)[number])
+                }
+              >
+                {MEDICINE_UNITS.map((item) => (
+                  <option key={item} value={item}>
+                    {t(`medUnit_${item}`)}
+                  </option>
+                ))}
+              </OptionSelector>
+            </label>
+          </div>
+
+          <div className="portal-form-row">
+            <label>
+              {t("route")}
+              <OptionSelector
+                name="medPlanRoute"
+                title={t("route")}
+                value={route}
+                onChange={(next) => setRoute(next)}
+              >
+                <option value="">—</option>
+                {MEDICINE_ROUTES.map((item) => (
+                  <option key={item} value={item}>
+                    {t(`medRoute_${item}`)}
+                  </option>
+                ))}
+              </OptionSelector>
+            </label>
+            <label>
+              {t("medPlanConcentration")}
               <input
-                type="number"
-                min="1"
-                max="12"
-                value={maxDosesPer24h}
-                onChange={(event) => setMaxDosesPer24h(event.target.value)}
-                placeholder="5"
+                name="medPlanConcentration"
+                value={concentration}
+                onChange={(event) => setConcentration(event.target.value)}
+                placeholder="120mg/5ml"
+                maxLength={60}
               />
             </label>
           </div>
-        </div>
-      )}
 
-      <div className="portal-form-row">
-        <label>
-          {t("medPlanStartDate")}
-          <input
-            type="date"
-            value={startDate}
-            onChange={(event) => setStartDate(event.target.value)}
-            required
-          />
-        </label>
-        <label>
-          {t("medPlanDurationDays")}
-          <input
-            type="number"
-            min="1"
-            max="365"
-            value={durationDays}
-            onChange={(event) => setDurationDays(event.target.value)}
-            placeholder={t("medPlanOngoingPlaceholder")}
-          />
-        </label>
-      </div>
-      <div className="med-plan-presets">
-        {DURATION_PRESETS.map((days) => (
-          <button
-            key={days}
-            type="button"
-            aria-pressed={durationDays === String(days)}
-            className={`portal-inline-button${
-              durationDays === String(days) ? " is-active" : ""
-            }`}
-            onClick={() => setDurationDays(String(days))}
+          <div className="med-plan-field-group">
+            <span className="med-plan-sublabel">{t("medPlanMealTiming")}</span>
+            <div className="med-plan-pill-row" role="group" aria-label={t("medPlanMealTiming")}>
+              {MEDICINE_MEAL_TIMINGS.map((timing) => (
+                <button
+                  key={timing}
+                  type="button"
+                  aria-pressed={mealTiming === timing}
+                  className={`med-plan-pill-btn${
+                    mealTiming === timing ? " is-active" : ""
+                  }`}
+                  onClick={() => setMealTiming(timing)}
+                >
+                  {t(`medMeal_${timing}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Section 2: Schedule */}
+        <section className="med-plan-section is-inset">
+          <h3 className="med-plan-section-title">
+            {t("medPlanSectionSchedule")}
+          </h3>
+
+          <div
+            className="med-plan-segmented"
+            role="group"
+            aria-label={t("medPlanScheduleMode")}
           >
-            {days} {t("medPlanDaysUnit")}
-          </button>
-        ))}
-        <button
-          type="button"
-          aria-pressed={durationDays === ""}
-          className={`portal-inline-button${
-            durationDays === "" ? " is-active" : ""
-          }`}
-          onClick={() => setDurationDays("")}
-        >
-          {t("medPlanOngoing")}
-        </button>
+            <button
+              type="button"
+              aria-pressed={scheduleMode === "fixed_times"}
+              className={`med-plan-segment-btn${
+                scheduleMode === "fixed_times" ? " is-active" : ""
+              }`}
+              onClick={() => setScheduleMode("fixed_times")}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <polyline points="12 7 12 12 15.5 14" />
+              </svg>
+              <span>{t("medModeFixedTimes")}</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={scheduleMode === "interval"}
+              className={`med-plan-segment-btn${
+                scheduleMode === "interval" ? " is-active" : ""
+              }`}
+              onClick={() => setScheduleMode("interval")}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <line x1="10" x2="14" y1="2" y2="2" />
+                <line x1="12" x2="15" y1="14" y2="11" />
+                <circle cx="12" cy="14" r="8" />
+              </svg>
+              <span>{t("medModeInterval")}</span>
+            </button>
+          </div>
+
+          {scheduleMode === "fixed_times" ? (
+            <div className="med-plan-times-section">
+              <div className="med-plan-pill-row">
+                {FIXED_TIME_PRESETS.map((preset) => {
+                  const active = matchesFixedPreset(preset.times);
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      aria-pressed={active}
+                      className={`med-plan-pill-btn is-compact${
+                        active ? " is-active" : ""
+                      }`}
+                      onClick={() => setTimesOfDay(preset.times)}
+                    >
+                      {preset.label}/{t("medPlanPerDay")}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="med-plan-time-grid">
+                {timesOfDay.map((slot, index) => (
+                  <div key={index} className="med-plan-time-chip">
+                    <input
+                      type="time"
+                      value={slot}
+                      aria-label={`${t("medPlanSlotTime")} ${index + 1}`}
+                      onChange={(event) =>
+                        updateSlotTime(index, event.target.value)
+                      }
+                      required
+                    />
+                    {timesOfDay.length > 1 && (
+                      <button
+                        type="button"
+                        className="med-plan-time-remove"
+                        onClick={() => removeSlotTime(index)}
+                        aria-label={t("delete")}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {timesOfDay.length < 8 && (
+                  <button
+                    type="button"
+                    className="med-plan-add-time-btn"
+                    onClick={addSlotTime}
+                  >
+                    + {t("medPlanAddTime")}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="med-plan-interval-section">
+              <div className="med-plan-pill-row">
+                {INTERVAL_PRESETS.map((hours) => (
+                  <button
+                    key={hours}
+                    type="button"
+                    aria-pressed={intervalHours === String(hours)}
+                    className={`med-plan-pill-btn is-compact${
+                      intervalHours === String(hours) ? " is-active" : ""
+                    }`}
+                    onClick={() => setIntervalHours(String(hours))}
+                  >
+                    {t("illnessEveryHours", { hours })}
+                  </button>
+                ))}
+              </div>
+              <div className="portal-form-row">
+                <label>
+                  {t("medPlanIntervalHours")}
+                  <input
+                    name="medPlanIntervalHours"
+                    type="number"
+                    min="1"
+                    max="48"
+                    value={intervalHours}
+                    onChange={(event) => setIntervalHours(event.target.value)}
+                    required
+                  />
+                </label>
+                <label>
+                  {t("medPlanMax24h")}
+                  <input
+                    name="medPlanMax24h"
+                    type="number"
+                    min="1"
+                    max="12"
+                    value={maxDosesPer24h}
+                    onChange={(event) => setMaxDosesPer24h(event.target.value)}
+                    placeholder="5"
+                  />
+                </label>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* Section 3: Course & Notes */}
+        <section className="med-plan-section">
+          <h3 className="med-plan-section-title">
+            {t("medPlanSectionCourse")}
+          </h3>
+          <div className="portal-form-row">
+            <label>
+              {t("medPlanStartDate")}
+              <input
+                name="medPlanStartDate"
+                type="date"
+                value={startDate}
+                onChange={(event) => setStartDate(event.target.value)}
+                required
+              />
+            </label>
+            <label>
+              {t("medPlanDurationDays")}
+              <input
+                name="medPlanDurationDays"
+                type="number"
+                min="1"
+                max="365"
+                value={durationDays}
+                onChange={(event) => setDurationDays(event.target.value)}
+                placeholder={t("medPlanOngoingPlaceholder")}
+              />
+            </label>
+          </div>
+          <div className="med-plan-pill-row">
+            {DURATION_PRESETS.map((days) => (
+              <button
+                key={days}
+                type="button"
+                aria-pressed={durationDays === String(days)}
+                className={`med-plan-pill-btn is-compact${
+                  durationDays === String(days) ? " is-active" : ""
+                }`}
+                onClick={() => setDurationDays(String(days))}
+              >
+                {days} {t("medPlanDaysUnit")}
+              </button>
+            ))}
+            <button
+              type="button"
+              aria-pressed={durationDays === ""}
+              className={`med-plan-pill-btn is-compact${
+                durationDays === "" ? " is-active" : ""
+              }`}
+              onClick={() => setDurationDays("")}
+            >
+              {t("medPlanOngoing")}
+            </button>
+          </div>
+
+          <label>
+            {t("medPlanInstructions")}
+            <input
+              name="medPlanInstructions"
+              value={instructions}
+              onChange={(event) => setInstructions(event.target.value)}
+              placeholder={t("medPlanInstructionsPlaceholder")}
+              maxLength={200}
+            />
+          </label>
+        </section>
+
+        {editingPlan && (
+          <div className="med-plan-manage-bar">
+            {editingPlan.status === "active" ? (
+              <>
+                <button
+                  type="button"
+                  className="med-plan-manage-btn"
+                  disabled={saving}
+                  onClick={() => void handleStatusChange("completed")}
+                >
+                  ✓ {t("medPlanMarkCompleted")}
+                </button>
+                <button
+                  type="button"
+                  className="med-plan-manage-btn"
+                  disabled={saving}
+                  onClick={() => void handleStatusChange("paused")}
+                >
+                  ⏸ {t("medPlanPause")}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="med-plan-manage-btn"
+                disabled={saving}
+                onClick={() => void handleStatusChange("active")}
+              >
+                ▶ {t("medPlanResume")}
+              </button>
+            )}
+            <button
+              type="button"
+              className="med-plan-manage-btn is-danger"
+              disabled={saving}
+              onClick={() => void handleDelete()}
+            >
+              {t("delete")}
+            </button>
+          </div>
+        )}
       </div>
 
-      <label>
-        {t("medPlanInstructions")}
-        <input
-          value={instructions}
-          onChange={(event) => setInstructions(event.target.value)}
-          placeholder={t("medPlanInstructionsPlaceholder")}
-          maxLength={200}
-        />
-      </label>
-
-      <div className="med-plan-footer-actions">
-        <button className="portal-primary" disabled={saving} type="submit">
-          {saving ? t("loading") : t("save")}
-        </button>
+      <div className="med-plan-footer">
         <button
           className="portal-secondary"
           disabled={saving}
@@ -572,49 +695,10 @@ function MedicinePlanFormInner({
         >
           {t("cancel")}
         </button>
+        <button className="portal-primary" disabled={saving} type="submit">
+          {saving ? t("loading") : t("save")}
+        </button>
       </div>
-
-      {editingPlan && (
-        <div className="med-plan-manage-bar">
-          {editingPlan.status === "active" ? (
-            <>
-              <button
-                type="button"
-                className="portal-inline-button"
-                disabled={saving}
-                onClick={() => void handleStatusChange("completed")}
-              >
-                ✓ {t("medPlanMarkCompleted")}
-              </button>
-              <button
-                type="button"
-                className="portal-inline-button"
-                disabled={saving}
-                onClick={() => void handleStatusChange("paused")}
-              >
-                ⏸ {t("medPlanPause")}
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="portal-inline-button"
-              disabled={saving}
-              onClick={() => void handleStatusChange("active")}
-            >
-              ▶ {t("medPlanResume")}
-            </button>
-          )}
-          <button
-            type="button"
-            className="portal-inline-button med-plan-delete-btn"
-            disabled={saving}
-            onClick={() => void handleDelete()}
-          >
-            {t("delete")}
-          </button>
-        </div>
-      )}
     </form>
   );
 }

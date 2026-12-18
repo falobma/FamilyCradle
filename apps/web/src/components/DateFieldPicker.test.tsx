@@ -81,4 +81,28 @@ describe("DateFieldPicker", () => {
     await user.click(screen.getByRole("button", { name: /Clear/i }));
     expect(onChange).toHaveBeenCalledWith("");
   });
+
+  it("blocks form submission and opens picker when required date is empty", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+
+    render(
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit(Object.fromEntries(new FormData(event.currentTarget)));
+        }}
+      >
+        <label>
+          Due date
+          <DateFieldPicker name="dueDate" required />
+        </label>
+        <button type="submit">Save</button>
+      </form>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
 });

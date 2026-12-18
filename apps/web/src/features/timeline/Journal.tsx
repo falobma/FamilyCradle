@@ -785,14 +785,46 @@ export function Journal({
   async function duplicate(entry: Entry) {
     setBusy(true);
     try {
-      const details = { ...entry.details };
+      const details: Record<string, unknown> = { ...entry.details };
+      delete details.pauses;
+      delete details.segments;
+      delete details.autoStopped;
       if (entry.type === "mpasi") details.newFoodIds = [];
+      if (entry.type === "medicine") delete details.slotTime;
+
+      const isTimed =
+        entry.type === "sleep" ||
+        entry.type === "breastfeed" ||
+        entry.type === "pumping";
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const origDurationMs = entry.endedAt
+        ? Math.max(0, Date.parse(entry.endedAt) - Date.parse(entry.startedAt))
+        : entry.durationSec != null
+          ? Math.max(0, entry.durationSec * 1000)
+          : 0;
+      const startedAt =
+        isTimed && origDurationMs > 0
+          ? new Date(nowMs - origDurationMs).toISOString()
+          : nowIso;
+      const amountField =
+        entry.type === "pumping"
+          ? { amountMl: entry.amountMl ?? 0 }
+          : entry.type === "bottle"
+            ? { amountMl: entry.amountMl ?? 90 }
+            : entry.type === "mpasi" && entry.amountMl !== null
+              ? { amountMl: entry.amountMl }
+              : {};
+
       await api(`/api/families/${familyId}/logs`, "POST", {
         id: uuidV7(),
-        ...(entry.childId ? { childId: entry.childId } : {}),
+        ...(entry.type !== "pumping" && entry.childId
+          ? { childId: entry.childId }
+          : {}),
         type: entry.type,
-        startedAt: new Date().toISOString(),
-        ...(entry.amountMl !== null ? { amountMl: entry.amountMl } : {}),
+        startedAt,
+        ...(isTimed ? { endedAt: nowIso } : {}),
+        ...amountField,
         details,
         note: entry.note,
       });

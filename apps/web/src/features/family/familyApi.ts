@@ -145,10 +145,18 @@ export async function apiRequest<T>(
     const code =
       typeof payload === "object" &&
       payload !== null &&
-      "code" in payload &&
-      typeof payload.code === "string"
-        ? payload.code
-        : undefined;
+      "error" in payload &&
+      typeof payload.error === "object" &&
+      payload.error !== null &&
+      "code" in payload.error &&
+      typeof payload.error.code === "string"
+        ? payload.error.code
+        : typeof payload === "object" &&
+            payload !== null &&
+            "code" in payload &&
+            typeof payload.code === "string"
+          ? payload.code
+          : undefined;
     throw new ApiRequestError(message, response.status, code);
   }
   return payload as T;

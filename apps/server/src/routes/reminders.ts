@@ -24,6 +24,7 @@ const kinds = [
 ] as const;
 const SubscriptionSchema = z.strictObject({
   endpoint: z.string().url().max(2048),
+  expirationTime: z.number().nullable().optional(),
   keys: z.strictObject({
     p256dh: z.string().min(20).max(200),
     auth: z.string().min(10).max(100),

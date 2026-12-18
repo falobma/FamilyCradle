@@ -196,10 +196,10 @@ function JournalEntryFormInner({
         : "manual",
   );
   const [leftMinutes, setLeftMinutes] = useState(() =>
-    String(Number(editingEntry?.details.leftSec ?? 0) / 60),
+    String(Math.round(Number(editingEntry?.details.leftSec ?? 0) / 60)),
   );
   const [rightMinutes, setRightMinutes] = useState(() =>
-    String(Number(editingEntry?.details.rightSec ?? 0) / 60),
+    String(Math.round(Number(editingEntry?.details.rightSec ?? 0) / 60)),
   );
   const [lastSide, setLastSide] = useState(() =>
     editingEntry?.details.lastSide === "left" ||
@@ -419,7 +419,7 @@ function JournalEntryFormInner({
         ...(data("portionEaten") ? { portionEaten: data("portionEaten") } : {}),
         ...(data("spoons") ? { spoons: Number(data("spoons")) } : {}),
         ...(data("reaction") && data("reaction") !== "none"
-          ? { reaction: { kind: data("reaction"), foodIds: [] } }
+          ? { reaction: { kind: data("reaction") } }
           : {}),
       };
     if (kind === "pumping") {
@@ -452,9 +452,14 @@ function JournalEntryFormInner({
         }
       }
     }
-    if (kind === "medicine")
+    if (kind === "medicine") {
+      const medName = data("medicine").trim();
+      if (!medName) {
+        setFormMessage(t("medPlanValidationError"));
+        return;
+      }
       details = {
-        name: data("medicine"),
+        name: medName,
         dose: Number(data("dose")),
         unit: data("unit"),
         ...(data("route") ? { route: data("route") } : {}),
@@ -467,6 +472,7 @@ function JournalEntryFormInner({
           : {}),
         ...(selectedSymptoms.length > 0 ? { symptoms: selectedSymptoms } : {}),
       };
+    }
     if (kind === "symptom") {
       const rawTemp = data("temperatureC");
       const parsedTemp = rawTemp ? Number(rawTemp) : undefined;
@@ -562,6 +568,21 @@ function JournalEntryFormInner({
               .map((name) => name.trim())
               .filter(Boolean)
           : [];
+      if (kind === "mpasi") {
+        if (selectedFoodIds.length === 0 && foodNames.length === 0) {
+          setFormMessage(t("mpasiFoodRequired", "Select or enter at least one food."));
+          return;
+        }
+        if (
+          foodNames.length > 15 ||
+          foodNames.some((name) => name.length > 60)
+        ) {
+          setFormMessage(
+            t("mpasiFoodInvalid", "Use up to 15 food names (max 60 characters each)."),
+          );
+          return;
+        }
+      }
       const payload = {
         id: baseId,
         ...(kind === "pumping"
@@ -1615,6 +1636,7 @@ function JournalEntryFormInner({
             <input
               name="medicine"
               maxLength={60}
+              placeholder={t("medPlanNamePlaceholder")}
               required
               defaultValue={String(seedDetails?.name ?? "")}
             />
@@ -1625,8 +1647,10 @@ function JournalEntryFormInner({
               <input
                 name="dose"
                 type="number"
+                inputMode="decimal"
                 min="0.01"
                 step="any"
+                placeholder="2.5"
                 required
                 defaultValue={
                   seedDetails?.dose != null ? String(seedDetails.dose) : ""
@@ -1703,6 +1727,7 @@ function JournalEntryFormInner({
               <input
                 name="reason"
                 maxLength={100}
+                placeholder={t("medReasonPlaceholder")}
                 defaultValue={String(seedDetails?.reason ?? "")}
               />
             </label>
@@ -1750,6 +1775,7 @@ function JournalEntryFormInner({
               type="number"
               min="1"
               max="48"
+              placeholder={t("medNextDosePlaceholder")}
               defaultValue={
                 seedDetails?.nextDoseInHours != null
                   ? String(seedDetails.nextDoseInHours)
@@ -1889,7 +1915,11 @@ function JournalEntryFormInner({
         ) : (
           <button
             className={
-              kind === "breastfeed" || kind === "pumping" || kind === "diaper"
+              kind === "breastfeed" ||
+              kind === "pumping" ||
+              kind === "diaper" ||
+              kind === "medicine" ||
+              kind === "symptom"
                 ? "portal-secondary journal-dbf-note"
                 : "portal-inline-button"
             }

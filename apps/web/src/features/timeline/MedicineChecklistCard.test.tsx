@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CreateLogEntrySchema } from "@familycradle/shared";
 import type { MedicinePlanRecord } from "@familycradle/shared";
 import i18n from "../../lib/i18n";
 import { MedicineChecklistCard } from "./MedicineChecklistCard";
@@ -133,6 +134,8 @@ describe("MedicineChecklistCard", () => {
     await waitFor(() => {
       const postCall = calls.find((c) => c.method === "POST");
       expect(postCall).toBeDefined();
+      const parsed = CreateLogEntrySchema.safeParse(postCall?.body);
+      expect(parsed.success).toBe(true);
       expect(postCall?.body).toMatchObject({
         childId: childFixture.id,
         type: "medicine",

@@ -1,7 +1,10 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { MAX_CURHAT_DURATION_SEC } from "@familycradle/shared";
+import {
+  MAX_CURHAT_AUDIO_BYTES,
+  MAX_CURHAT_DURATION_SEC,
+} from "@familycradle/shared";
 import { ChildAvatar } from "../../components/ChildAvatar";
 import type { Child } from "../family/familyApi";
 import { api, familyDateInTz } from "../timeline/journalHelpers";
@@ -416,6 +419,24 @@ export function CurhatPage({
         stream.getTracks().forEach((track) => track.stop());
         streamRef.current = null;
         const blob = new Blob(chunksRef.current, { type: mimeType });
+        if (blob.size === 0) {
+          setError(
+            t(
+              "curhatAudioEmptyError",
+              "Rekaman terlalu singkat. Coba rekam lagi.",
+            ),
+          );
+          return;
+        }
+        if (blob.size > MAX_CURHAT_AUDIO_BYTES) {
+          setError(
+            t(
+              "curhatAudioTooLargeError",
+              "Rekaman terlalu besar (maks 450 KB). Coba rekam lebih singkat.",
+            ),
+          );
+          return;
+        }
         const durationSec = Math.max(
           1,
           Math.min(
@@ -426,9 +447,20 @@ export function CurhatPage({
         const previewUrl = URL.createObjectURL(blob);
         void blobToBase64(blob)
           .then((base64) => {
+            if (!base64.trim()) {
+              URL.revokeObjectURL(previewUrl);
+              setError(
+                t(
+                  "curhatAudioEmptyError",
+                  "Rekaman terlalu singkat. Coba rekam lagi.",
+                ),
+              );
+              return;
+            }
             setPendingAudio({ base64, mimeType, durationSec, previewUrl });
           })
           .catch(() => {
+            URL.revokeObjectURL(previewUrl);
             setError(t("curhatAudioReadError", "Gagal memproses rekaman."));
           });
       };
@@ -504,7 +536,11 @@ export function CurhatPage({
       return;
     }
     const text = draftText.trim();
-    if (!text && !pendingAudio) return;
+    const validAudio =
+      pendingAudio && pendingAudio.base64.trim().length > 0
+        ? pendingAudio
+        : null;
+    if (!text && !validAudio) return;
 
     setSending(true);
     setError("");
@@ -515,13 +551,13 @@ export function CurhatPage({
         assistantEntry: CurhatEntryItem | null;
       }>(`/api/children/${childId}/curhat`, "POST", {
         entryDate: selectedDate,
-        inputMode: pendingAudio ? "voice" : "text",
+        inputMode: validAudio ? "voice" : "text",
         content: text,
-        ...(pendingAudio
+        ...(validAudio
           ? {
-              audioBase64: pendingAudio.base64,
-              mimeType: pendingAudio.mimeType,
-              durationSec: pendingAudio.durationSec,
+              audioBase64: validAudio.base64,
+              mimeType: validAudio.mimeType,
+              durationSec: validAudio.durationSec,
             }
           : {}),
         language: selectedLanguage,

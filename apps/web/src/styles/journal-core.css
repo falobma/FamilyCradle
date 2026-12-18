@@ -503,8 +503,12 @@
 .journal-form-dialog .journal-sheet {
   max-height: 90vh;
   overflow-y: auto;
+  padding: 1.35rem 1.35rem 1.65rem;
   border: 0;
   box-shadow: none;
+}
+.journal-form-dialog .journal-sheet .portal-actions {
+  padding-top: 0.35rem;
 }
 .journal-form-header {
   display: flex;

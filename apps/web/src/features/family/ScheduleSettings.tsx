@@ -161,11 +161,11 @@ export function ScheduleSettings({
               c.charCodeAt(0),
             ),
           }));
-        await apiRequest(
-          "/api/push/subscriptions",
-          "POST",
-          subscription.toJSON() as unknown as Record<string, unknown>,
-        );
+        const subJson = subscription.toJSON();
+        await apiRequest("/api/push/subscriptions", "POST", {
+          endpoint: subJson.endpoint,
+          keys: subJson.keys,
+        });
         setPushEnabled(true);
       }
     } catch (error) {

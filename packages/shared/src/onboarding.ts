@@ -152,7 +152,7 @@ export function snoozeChecklistState(
   return {
     ...state,
     checklistSnoozedUntil: until.toISOString(),
-    checklistSnoozeCount: state.checklistSnoozeCount + 1,
+    checklistSnoozeCount: Math.min(100, state.checklistSnoozeCount + 1),
   };
 }
 

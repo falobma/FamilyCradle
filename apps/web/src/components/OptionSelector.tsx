@@ -327,7 +327,8 @@ export function OptionSelector({
       setFocusedIndex(nextIdx);
       listRef.current
         ?.querySelectorAll<HTMLButtonElement>('button[role="option"]')
-        [nextIdx]?.focus();
+        .item(nextIdx)
+        ?.focus();
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
       const pos = enabledIndices.indexOf(focusedIndex);
@@ -338,21 +339,24 @@ export function OptionSelector({
       setFocusedIndex(prevIdx);
       listRef.current
         ?.querySelectorAll<HTMLButtonElement>('button[role="option"]')
-        [prevIdx]?.focus();
+        .item(prevIdx)
+        ?.focus();
     } else if (event.key === "Home") {
       event.preventDefault();
       const firstIdx = enabledIndices[0]!;
       setFocusedIndex(firstIdx);
       listRef.current
         ?.querySelectorAll<HTMLButtonElement>('button[role="option"]')
-        [firstIdx]?.focus();
+        .item(firstIdx)
+        ?.focus();
     } else if (event.key === "End") {
       event.preventDefault();
       const lastIdx = enabledIndices[enabledIndices.length - 1]!;
       setFocusedIndex(lastIdx);
       listRef.current
         ?.querySelectorAll<HTMLButtonElement>('button[role="option"]')
-        [lastIdx]?.focus();
+        .item(lastIdx)
+        ?.focus();
     } else if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();

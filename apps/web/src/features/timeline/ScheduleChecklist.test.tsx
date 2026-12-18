@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import { ScheduleChecklist } from "./ScheduleChecklist";
+import { CreateLogEntrySchema } from "@familycradle/shared";
 import type {
   CareScheduleCheckItem,
   CareScheduleItem,
@@ -339,6 +340,76 @@ describe("ScheduleChecklist", () => {
     expect(posted[2]?.body).toMatchObject({
       kind: "pumping",
       checkedAt: "2026-06-15T13:44:00.000Z",
+    });
+  });
+
+  it("splits odd-minute both-sides breastfeed check-off into whole minutes matching CreateLogEntrySchema", async () => {
+    const childId = "019ac800-0000-7000-8000-000000000010";
+    const schedules: CareScheduleItem[] = [
+      {
+        id: "sched-bf",
+        childId,
+        childName: "Kala",
+        kind: "feeding",
+        enabled: true,
+        dailyCount: 4,
+        intervalMinutes: 180,
+        startTime: "07:00",
+        carryOverOvernight: false,
+        version: 1,
+      },
+    ];
+
+    const posted: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const body =
+        typeof init?.body === "string"
+          ? (JSON.parse(init.body) as Record<string, unknown>)
+          : {};
+      posted.push({ url, body });
+      return jsonResponse({ id: "bf-log-1", status: "completed" }, 201);
+    });
+
+    const onChanged = vi.fn().mockResolvedValue(undefined);
+    const serverNow = Date.parse("2026-06-15T01:00:00.000Z");
+
+    render(
+      <ScheduleChecklist
+        familyId="fam-1"
+        selectedChild={{
+          id: childId,
+          name: "Kala",
+          dateOfBirth: "2026-01-01",
+          sex: "female",
+        }}
+        selectedDate="2026-06-15"
+        familyTimezone="Asia/Jakarta"
+        serverNow={serverNow}
+        entries={[]}
+        schedules={schedules}
+        checks={[]}
+        quickBottleMl={[60, 90, 120]}
+        pumpingSideMode="combined"
+        busy={false}
+        onChanged={onChanged}
+        onSelectEntry={vi.fn()}
+      />,
+    );
+
+    const user = userEvent.setup();
+    await user.click(screen.getByText("07:00").closest("button")!);
+    await user.click(screen.getByRole("tab", { name: "Breastfeed" }));
+    // Default is "both" sides and 15 minutes
+    await user.click(screen.getByRole("button", { name: "Mark done" }));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(posted[0]?.url).toBe("/api/families/fam-1/logs");
+    const parsed = CreateLogEntrySchema.safeParse(posted[0]?.body);
+    expect(parsed.success).toBe(true);
+    expect(posted[0]?.body).toMatchObject({
+      type: "breastfeed",
+      details: { leftSec: 480, rightSec: 420 },
     });
   });
 });

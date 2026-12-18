@@ -210,6 +210,7 @@ describe("reminder and push subscription routes", () => {
       .set("x-test-user", userId)
       .send({
         endpoint: "https://wns2-sg2p.notify.windows.com/w/?token=123",
+        expirationTime: null,
         keys: { p256dh: "A".repeat(30), auth: "B".repeat(16) },
       });
     expect(edgeSub.status).toBe(201);

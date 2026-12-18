@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import { FamilyPortal } from "./FamilyPortal";
+import { ApiRequestError, apiRequest } from "./familyApi";
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -665,5 +666,46 @@ describe("FamilyPortal", () => {
     expect(
       await screen.findByRole("button", { name: "Sign up with Google" }),
     ).toBeInTheDocument();
+  });
+
+  it("extracts nested error.code from FamilyCradle API errors in apiRequest", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      jsonResponse(
+        {
+          error: {
+            code: "ACTIVE_TIMERS",
+            message: "Stop running timers before disabling this module.",
+          },
+        },
+        409,
+      ),
+    );
+
+    await expect(
+      apiRequest("/api/families/fam-1", "PATCH", { enabledModules: ["bottle"] }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "ACTIVE_TIMERS",
+      message: "Stop running timers before disabling this module.",
+    });
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      jsonResponse(
+        {
+          error: {
+            code: "ACTIVE_TIMERS",
+            message: "Active timers",
+          },
+        },
+        409,
+      ),
+    );
+    try {
+      await apiRequest("/api/families/fam-1", "PATCH", {});
+      expect.unreachable();
+    } catch (caught) {
+      expect(caught).toBeInstanceOf(ApiRequestError);
+      expect((caught as ApiRequestError).code).toBe("ACTIVE_TIMERS");
+    }
   });
 });

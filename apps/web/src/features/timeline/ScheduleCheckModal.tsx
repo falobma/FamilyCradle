@@ -209,14 +209,20 @@ function ScheduleCheckModalInner({
         }
         const sec = minutes * 60;
         const endedAt = new Date(utcMs + sec * 1000).toISOString();
-        const leftSec =
-          bfSide === "both" ? Math.ceil(sec / 2) : bfSide === "left" ? sec : 0;
-        const rightSec =
+        const leftMin =
           bfSide === "both"
-            ? Math.floor(sec / 2)
-            : bfSide === "right"
-              ? sec
+            ? Math.ceil(minutes / 2)
+            : bfSide === "left"
+              ? minutes
               : 0;
+        const rightMin =
+          bfSide === "both"
+            ? Math.floor(minutes / 2)
+            : bfSide === "right"
+              ? minutes
+              : 0;
+        const leftSec = leftMin * 60;
+        const rightSec = rightMin * 60;
         const id = uuidV7();
         const details = {
           ...(bfSide !== "both" ? { lastSide: bfSide } : {}),
