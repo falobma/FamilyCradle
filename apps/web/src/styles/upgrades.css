@@ -1890,9 +1890,16 @@
 
 .curhat-recent-dates {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.curhat-recent-head {
+  display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .curhat-recent-label {
@@ -1901,14 +1908,42 @@
   color: var(--color-cocoa-600);
 }
 
+.curhat-retention-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-cocoa-100, #f4ebe0);
+  color: var(--color-cocoa-600, #8c6343);
+}
+
+.curhat-recent-rail {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x proximity;
+}
+
+.curhat-recent-rail::-webkit-scrollbar {
+  display: none;
+}
+
 .curhat-date-chip {
-  padding: 4px 10px;
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+  padding: 5px 11px;
   border-radius: 999px;
   border: 1px solid var(--border-subtle, rgb(110 76 52 / 18%));
   background: var(--surface-card, #fff);
   color: var(--color-cocoa-800);
   font-size: 12px;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -2085,8 +2120,146 @@
 .curhat-bubble-text {
   margin: 0;
   font-size: 14.5px;
-  line-height: 1.45;
+  line-height: 1.48;
   white-space: pre-wrap;
+}
+
+.curhat-md-para {
+  margin: 0;
+}
+
+.curhat-md-para + .curhat-md-para,
+.curhat-md-para + .curhat-md-list,
+.curhat-md-list + .curhat-md-para {
+  margin-top: 8px;
+}
+
+.curhat-md-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.curhat-bubble-text strong {
+  font-weight: 800;
+}
+
+.curhat-bubble-text code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(140, 99, 67, 0.1);
+}
+
+.curhat-usage-details {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(140, 99, 67, 0.16);
+  font-size: 11px;
+  color: var(--color-cocoa-600, #8c6343);
+  font-variant-numeric: tabular-nums;
+}
+
+.curhat-usage-summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(140, 99, 67, 0.06);
+}
+
+.curhat-usage-summary::-webkit-details-marker {
+  display: none;
+}
+
+.curhat-usage-summary-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.curhat-usage-chevron {
+  display: inline-block;
+  transition: transform 0.16s ease;
+}
+
+.curhat-usage-details[open] .curhat-usage-chevron {
+  transform: rotate(180deg);
+}
+
+.curhat-usage-panel {
+  margin-top: 7px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(140, 99, 67, 0.05);
+  border: 1px solid rgba(140, 99, 67, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.curhat-usage-model {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-weight: 700;
+}
+
+.curhat-usage-model code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(140, 99, 67, 0.1);
+  color: var(--color-cocoa-900, #33241a);
+}
+
+.curhat-usage-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-weight: 600;
+}
+
+.curhat-usage-grid strong {
+  font-weight: 800;
+  color: var(--color-cocoa-800, #4f3626);
+}
+
+.curhat-usage-cost {
+  color: var(--color-cocoa-800, #4f3626);
+  font-weight: 800;
+}
+
+:root[data-theme="dark"] .curhat-usage-details {
+  border-top-color: rgba(232, 217, 200, 0.14);
+  color: var(--color-cocoa-400, #8f7a68);
+}
+
+:root[data-theme="dark"] .curhat-usage-summary,
+:root[data-theme="dark"] .curhat-usage-panel {
+  background: rgba(232, 217, 200, 0.06);
+  border-color: rgba(232, 217, 200, 0.12);
+}
+
+:root[data-theme="dark"] .curhat-usage-model code,
+:root[data-theme="dark"] .curhat-usage-grid strong,
+:root[data-theme="dark"] .curhat-usage-cost {
+  color: var(--color-cocoa-700, #ccb9a5);
+}
+
+:root[data-theme="dark"] .curhat-retention-pill {
+  background: var(--surface-raised, #332922);
+  color: var(--color-cocoa-500, #c29a74);
 }
 
 .curhat-audio-play-btn {

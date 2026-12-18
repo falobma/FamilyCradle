@@ -69,4 +69,23 @@ describe("server environment", () => {
       }).TRUSTED_PROXIES,
     ).toBe("192.0.2.0/24");
   });
+
+  it("requires Google OAuth client ID and secret together", () => {
+    expect(() =>
+      readEnvironment({
+        ...validEnvironment,
+        GOOGLE_CLIENT_ID: "test-client-id.apps.googleusercontent.com",
+      }),
+    ).toThrow("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET");
+
+    const configured = readEnvironment({
+      ...validEnvironment,
+      GOOGLE_CLIENT_ID: "test-client-id.apps.googleusercontent.com",
+      GOOGLE_CLIENT_SECRET: "test-client-secret",
+    });
+    expect(configured.GOOGLE_CLIENT_ID).toBe(
+      "test-client-id.apps.googleusercontent.com",
+    );
+    expect(configured.GOOGLE_CLIENT_SECRET).toBe("test-client-secret");
+  });
 });

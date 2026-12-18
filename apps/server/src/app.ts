@@ -16,6 +16,7 @@ export interface AppDependencies {
   apiRateLimitMiddleware?: RequestHandler;
   apiRouter?: Router;
   authHandler?: RequestHandler;
+  googleAuthEnabled?: boolean;
   internalPurgeHandler?: RequestHandler;
   internalReminderHandler?: RequestHandler;
   isProduction?: boolean;
@@ -31,6 +32,7 @@ export function createApp({
   apiRateLimitMiddleware,
   apiRouter,
   authHandler,
+  googleAuthEnabled = false,
   internalPurgeHandler,
   internalReminderHandler,
   isProduction = false,
@@ -83,6 +85,10 @@ export function createApp({
   if (authHandler) {
     app.all("/api/auth/*", authHandler);
   }
+  app.get("/api/auth-providers", (_request, response) => {
+    response.setHeader("Cache-Control", "no-store");
+    response.status(200).json({ google: googleAuthEnabled });
+  });
   if (internalPurgeHandler) {
     app.post("/internal/jobs/purge", internalPurgeHandler);
   }

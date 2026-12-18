@@ -2,12 +2,13 @@ import {
   CurhatCreateEntrySchema,
   CurhatSummarizeSchema,
   isLogTypeEnabled,
+  isModuleEnabled,
   MAX_CURHAT_AUDIO_BYTES,
   parseEnabledModules,
   UuidSchema,
 } from "@familycradle/shared";
 import type { TrackableModule } from "@familycradle/shared";
-import { and, asc, desc, eq, gte, isNull, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lt, lte, ne } from "drizzle-orm";
 import { Router } from "express";
 import {
   child,
@@ -16,7 +17,10 @@ import {
   curhatEntry,
   family,
   familyMember,
+  growthMeasurement,
   logEntry,
+  medicinePlan,
+  mpasiFood,
   user,
   userProfile,
 } from "../db/schema.js";
@@ -34,19 +38,87 @@ import { dateParts, localMidnight } from "./insights/metrics.js";
 import { reserveQuota } from "./insights/provider.js";
 import { DAILY_GLOBAL_LIMIT, DAILY_ON_DEMAND_LIMIT } from "./insights/types.js";
 
+export type CurhatAiUsage = {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  thinkingTokens: number;
+  totalTokens: number;
+  costUsd: number | null;
+  estimatedCostIdr: number | null;
+};
+
+const DEFAULT_USD_TO_IDR = 16_500;
+const CURHAT_RETENTION_DAYS = 7;
+// Conservative fallback rates (USD per 1M tokens) only when OpenRouter omits `usage.cost`
+const FALLBACK_INPUT_USD_PER_M = 0.25;
+const FALLBACK_OUTPUT_USD_PER_M = 1.25;
+
+type CurhatProviderResult =
+  | string
+  | {
+      text: string;
+      usage?: CurhatAiUsage | null;
+    };
+
 type CurhatReplyProvider = (args: {
   system: string;
   userPrompt: string;
   audioBase64?: string;
   audioFormat?: string;
   jsonSchema?: Record<string, unknown>;
-}) => Promise<string>;
+}) => Promise<CurhatProviderResult>;
+
+function unwrapProviderResult(result: CurhatProviderResult): {
+  text: string;
+  usage: CurhatAiUsage | null;
+} {
+  if (typeof result === "string") {
+    return { text: result, usage: null };
+  }
+  return { text: result.text, usage: result.usage ?? null };
+}
+
+function parseStoredAiUsage(raw: string | null | undefined): CurhatAiUsage | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<CurhatAiUsage>;
+    if (
+      typeof parsed.inputTokens === "number" &&
+      typeof parsed.outputTokens === "number"
+    ) {
+      return {
+        model: typeof parsed.model === "string" ? parsed.model : "",
+        inputTokens: parsed.inputTokens,
+        outputTokens: parsed.outputTokens,
+        thinkingTokens:
+          typeof parsed.thinkingTokens === "number" ? parsed.thinkingTokens : 0,
+        totalTokens:
+          typeof parsed.totalTokens === "number"
+            ? parsed.totalTokens
+            : parsed.inputTokens +
+              parsed.outputTokens +
+              (typeof parsed.thinkingTokens === "number"
+                ? parsed.thinkingTokens
+                : 0),
+        costUsd: typeof parsed.costUsd === "number" ? parsed.costUsd : null,
+        estimatedCostIdr:
+          typeof parsed.estimatedCostIdr === "number"
+            ? parsed.estimatedCostIdr
+            : null,
+      };
+    }
+  } catch {
+    // ignore malformed usage json
+  }
+  return null;
+}
 
 async function callOpenRouterCurhat(
   apiKey: string,
   model: string,
   args: Parameters<CurhatReplyProvider>[0],
-): Promise<string> {
+): Promise<{ text: string; usage: CurhatAiUsage | null }> {
   const userContent: unknown = args.audioBase64
     ? [
         { type: "text", text: args.userPrompt },
@@ -73,6 +145,7 @@ async function callOpenRouterCurhat(
         model,
         temperature: 0.5,
         max_tokens: 1200,
+        usage: { include: true },
         messages: [
           { role: "system", content: args.system },
           { role: "user", content: userContent },
@@ -97,9 +170,65 @@ async function callOpenRouterCurhat(
     throw new Error(`AI provider error (${response.status})`);
   }
   const json = (await response.json()) as {
+    model?: string;
     choices?: Array<{ message?: { content?: string } }>;
+    usage?: {
+      prompt_tokens?: number;
+      completion_tokens?: number;
+      total_tokens?: number;
+      cost?: number;
+      reasoning_tokens?: number;
+      completion_tokens_details?: {
+        reasoning_tokens?: number;
+      };
+    };
   };
-  return json.choices?.[0]?.message?.content?.trim() ?? "";
+  const text = json.choices?.[0]?.message?.content?.trim() ?? "";
+  let usage: CurhatAiUsage | null = null;
+  if (json.usage) {
+    const inputTokens = Math.max(0, Math.round(json.usage.prompt_tokens ?? 0));
+    const rawCompletion = Math.max(
+      0,
+      Math.round(json.usage.completion_tokens ?? 0),
+    );
+    const thinkingTokens = Math.max(
+      0,
+      Math.round(
+        json.usage.completion_tokens_details?.reasoning_tokens ??
+          json.usage.reasoning_tokens ??
+          0,
+      ),
+    );
+    const outputTokens =
+      rawCompletion >= thinkingTokens
+        ? rawCompletion - thinkingTokens
+        : rawCompletion;
+    const totalTokens = Math.max(
+      inputTokens + outputTokens + thinkingTokens,
+      Math.round(json.usage.total_tokens ?? 0),
+    );
+    const exactCostUsd =
+      typeof json.usage.cost === "number" && Number.isFinite(json.usage.cost)
+        ? json.usage.cost
+        : null;
+    const costUsd =
+      exactCostUsd !== null
+        ? exactCostUsd
+        : (inputTokens * FALLBACK_INPUT_USD_PER_M +
+            (outputTokens + thinkingTokens) * FALLBACK_OUTPUT_USD_PER_M) /
+          1_000_000;
+    const estimatedCostIdr = Number((costUsd * DEFAULT_USD_TO_IDR).toFixed(2));
+    usage = {
+      model: json.model ?? model,
+      inputTokens,
+      outputTokens,
+      thinkingTokens,
+      totalTokens,
+      costUsd: Number(costUsd.toFixed(6)),
+      estimatedCostIdr,
+    };
+  }
+  return { text, usage };
 }
 
 const ALLOWED_AUDIO_MIMES = new Set([
@@ -165,10 +294,59 @@ function audioFormatFromMime(mime?: string): string {
   return "webm";
 }
 
-function nextDateString(dateStr: string): string {
+function shiftDateString(dateStr: string, deltaDays: number): string {
   const d = new Date(`${dateStr}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 1);
+  d.setUTCDate(d.getUTCDate() + deltaDays);
   return d.toISOString().slice(0, 10);
+}
+
+function nextDateString(dateStr: string): string {
+  return shiftDateString(dateStr, 1);
+}
+
+function formatInfantAge(dobIso: string, refDateIso: string): string {
+  const dobMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dobIso);
+  const refMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(refDateIso);
+  if (!dobMatch || !refMatch) return `born ${dobIso}`;
+  const bY = Number(dobMatch[1]);
+  const bM = Number(dobMatch[2]);
+  const bD = Number(dobMatch[3]);
+  const rY = Number(refMatch[1]);
+  const rM = Number(refMatch[2]);
+  const rD = Number(refMatch[3]);
+  const birthMs = Date.UTC(bY, bM - 1, bD);
+  const refMs = Date.UTC(rY, rM - 1, rD);
+  const totalDays = Math.max(0, Math.floor((refMs - birthMs) / 86_400_000));
+  if (totalDays < 14) {
+    return `${totalDays} day${totalDays === 1 ? "" : "s"} old (born ${dobIso})`;
+  }
+  if (totalDays < 60) {
+    const weeks = Math.floor(totalDays / 7);
+    const remDays = totalDays % 7;
+    return `${weeks} week${weeks === 1 ? "" : "s"}${remDays > 0 ? `, ${remDays} day${remDays === 1 ? "" : "s"}` : ""} (${totalDays} days old, born ${dobIso})`;
+  }
+  let months = (rY - bY) * 12 + (rM - bM);
+  let days = rD - bD;
+  if (days < 0) {
+    months -= 1;
+    const prevMonthLastDay = new Date(Date.UTC(rY, rM - 1, 0)).getUTCDate();
+    days += prevMonthLastDay;
+  }
+  if (months < 0) months = 0;
+  return `${months} month${months === 1 ? "" : "s"}${days > 0 ? `, ${days} day${days === 1 ? "" : "s"}` : ""} (${totalDays} days old, born ${dobIso})`;
+}
+
+function formatLocalTime(date: Date, timezone: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: timezone,
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(11, 16);
+  }
 }
 
 function buildFallbackSummary(
@@ -273,7 +451,18 @@ export function createCurhatRouter(
         enabledModules: family.enabledModules,
         childId: child.id,
         childName: child.name,
+        nickname: child.nickname,
+        sex: child.sex,
         dateOfBirth: child.dateOfBirth,
+        gestationalAgeWeeks: child.gestationalAgeWeeks,
+        gestationalAgeDays: child.gestationalAgeDays,
+        birthWeightG: child.birthWeightG,
+        birthLengthMm: child.birthLengthMm,
+        birthHeadCircMm: child.birthHeadCircMm,
+        feedingMode: child.feedingMode,
+        milkTargetMode: child.milkTargetMode,
+        milkTargetManualMl: child.milkTargetManualMl,
+        allergiesNote: child.allergiesNote,
       })
       .from(child)
       .innerJoin(family, eq(family.id, child.familyId))
@@ -307,6 +496,7 @@ export function createCurhatRouter(
     const rows = await db
       .select({
         type: logEntry.type,
+        status: logEntry.status,
         amountMl: logEntry.amountMl,
         durationSec: logEntry.durationSec,
         details: logEntry.details,
@@ -322,13 +512,28 @@ export function createCurhatRouter(
         ),
       );
     let bottleMl = 0;
+    let bottleCount = 0;
+    const bottleByType: Record<string, number> = {
+      asip: 0,
+      formula: 0,
+      mixed: 0,
+    };
     let breastfeeds = 0;
+    let breastfeedMin = 0;
+    let pumpingCount = 0;
+    let pumpingMl = 0;
+    let mpasiCount = 0;
+    let sleepCount = 0;
     let sleepMin = 0;
+    let activeSleepRunning = false;
     let wetCount = 0;
     let pupCount = 0;
     let rashCount = 0;
     const poopColors: Record<string, number> = {};
     const poopTextures: Record<string, number> = {};
+    const symptomsToday: string[] = [];
+    const medicinesToday: string[] = [];
+
     for (const row of rows) {
       if (enabledModules && !isLogTypeEnabled(enabledModules, row.type)) {
         continue;
@@ -340,13 +545,30 @@ export function createCurhatRouter(
         details = {};
       }
       if (row.type === "bottle") {
+        bottleCount += 1;
         const leftover =
           typeof details.leftoverMl === "number" ? details.leftoverMl : 0;
-        bottleMl += Math.max(0, (row.amountMl ?? 0) - leftover);
+        const consumed = Math.max(0, (row.amountMl ?? 0) - leftover);
+        bottleMl += consumed;
+        const milkType =
+          typeof details.milkType === "string" ? details.milkType : "mixed";
+        if (milkType in bottleByType) {
+          bottleByType[milkType] = (bottleByType[milkType] ?? 0) + consumed;
+        }
       } else if (row.type === "breastfeed") {
         breastfeeds += 1;
+        breastfeedMin += Math.round((row.durationSec ?? 0) / 60);
+      } else if (row.type === "pumping") {
+        pumpingCount += 1;
+        pumpingMl += row.amountMl ?? 0;
+      } else if (row.type === "mpasi") {
+        mpasiCount += 1;
       } else if (row.type === "sleep") {
+        sleepCount += 1;
         sleepMin += Math.round((row.durationSec ?? 0) / 60);
+        if (row.status === "running" || row.status === "paused") {
+          activeSleepRunning = true;
+        }
       } else if (row.type === "diaper") {
         const k = details.kind;
         if (k === "wet" || k === "mixed") wetCount += 1;
@@ -359,18 +581,205 @@ export function createCurhatRouter(
             (poopTextures[details.consistency] ?? 0) + 1;
         }
         if (details.rash === true) rashCount += 1;
+      } else if (row.type === "symptom") {
+        const tempC =
+          typeof details.temperatureC === "number"
+            ? `${details.temperatureC}°C`
+            : "";
+        const symList = Array.isArray(details.symptoms)
+          ? details.symptoms.filter((s): s is string => typeof s === "string")
+          : [];
+        const label = [tempC, ...symList].filter(Boolean).join(", ");
+        if (label) symptomsToday.push(label);
+      } else if (row.type === "medicine") {
+        const medName =
+          typeof details.name === "string" && details.name.trim()
+            ? details.name.trim()
+            : "medicine";
+        const dose =
+          typeof details.dose === "string" || typeof details.dose === "number"
+            ? ` ${details.dose}${typeof details.unit === "string" ? details.unit : ""}`
+            : "";
+        medicinesToday.push(`${medName}${dose}`);
       }
     }
     return {
       bottleMl,
+      bottleCount,
+      bottleByType,
       breastfeeds,
+      breastfeedMin,
+      pumpingCount,
+      pumpingMl,
+      mpasiCount,
+      sleepCount,
       sleepMin,
+      activeSleepRunning,
       wetCount,
       pupCount,
       poopColors,
       poopTextures,
       rashCount,
+      symptomsToday,
+      medicinesToday,
     };
+  }
+
+  async function getInfantAiSupplement(
+    ctx: NonNullable<Awaited<ReturnType<typeof getChildContext>>>,
+    entryDate: string,
+    enabledModules: readonly TrackableModule[],
+  ) {
+    const sevenDaysAgoIso = localMidnight(
+      shiftDateString(entryDate, -7),
+      ctx.timezone,
+    );
+    const todayStartIso = localMidnight(entryDate, ctx.timezone);
+
+    const [latestGrowth, recentRows, activeMeds, reactionFoods] =
+      await Promise.all([
+        db
+          .select({
+            measuredAt: growthMeasurement.measuredAt,
+            weightG: growthMeasurement.weightG,
+            lengthMm: growthMeasurement.lengthMm,
+            headCircMm: growthMeasurement.headCircMm,
+          })
+          .from(growthMeasurement)
+          .where(
+            and(
+              eq(growthMeasurement.familyId, ctx.familyId),
+              eq(growthMeasurement.childId, ctx.childId),
+              isNull(growthMeasurement.deletedAt),
+            ),
+          )
+          .orderBy(desc(growthMeasurement.measuredAt))
+          .limit(1)
+          .get(),
+        db
+          .select({
+            type: logEntry.type,
+            startedAt: logEntry.startedAt,
+            amountMl: logEntry.amountMl,
+            durationSec: logEntry.durationSec,
+            details: logEntry.details,
+          })
+          .from(logEntry)
+          .where(
+            and(
+              eq(logEntry.familyId, ctx.familyId),
+              eq(logEntry.childId, ctx.childId),
+              gte(logEntry.startedAt, sevenDaysAgoIso),
+              lt(logEntry.startedAt, todayStartIso),
+              isNull(logEntry.deletedAt),
+            ),
+          ),
+        db
+          .select({
+            name: medicinePlan.name,
+            dose: medicinePlan.dose,
+            unit: medicinePlan.unit,
+          })
+          .from(medicinePlan)
+          .where(
+            and(
+              eq(medicinePlan.familyId, ctx.familyId),
+              eq(medicinePlan.childId, ctx.childId),
+              eq(medicinePlan.status, "active"),
+              isNull(medicinePlan.deletedAt),
+            ),
+          )
+          .limit(6),
+        db
+          .select({
+            name: mpasiFood.name,
+            reactionStatus: mpasiFood.reactionStatus,
+          })
+          .from(mpasiFood)
+          .where(
+            and(
+              eq(mpasiFood.familyId, ctx.familyId),
+              eq(mpasiFood.childId, ctx.childId),
+              ne(mpasiFood.reactionStatus, "none"),
+              isNull(mpasiFood.deletedAt),
+            ),
+          )
+          .limit(10),
+      ]);
+
+    const activeDays = new Set<string>();
+    let totalBottleMl = 0;
+    let totalBreastfeeds = 0;
+    let totalSleepMin = 0;
+    let totalMpasi = 0;
+
+    for (const row of recentRows) {
+      if (!isLogTypeEnabled(enabledModules, row.type)) continue;
+      activeDays.add(dateParts(new Date(row.startedAt), ctx.timezone));
+      if (row.type === "bottle") {
+        let leftover = 0;
+        try {
+          const parsed = JSON.parse(row.details) as Record<string, unknown>;
+          if (typeof parsed.leftoverMl === "number") leftover = parsed.leftoverMl;
+        } catch {
+          // ignore
+        }
+        totalBottleMl += Math.max(0, (row.amountMl ?? 0) - leftover);
+      } else if (row.type === "breastfeed") {
+        totalBreastfeeds += 1;
+      } else if (row.type === "sleep") {
+        totalSleepMin += Math.round((row.durationSec ?? 0) / 60);
+      } else if (row.type === "mpasi") {
+        totalMpasi += 1;
+      }
+    }
+
+    const daysCount = activeDays.size;
+    return {
+      latestGrowth: latestGrowth ?? null,
+      baseline7d:
+        daysCount > 0
+          ? {
+              loggedDays: daysCount,
+              avgBottleMlPerDay: Math.round(totalBottleMl / daysCount),
+              avgBreastfeedsPerDay: Number(
+                (totalBreastfeeds / daysCount).toFixed(1),
+              ),
+              avgSleepMinPerDay: Math.round(totalSleepMin / daysCount),
+              avgMpasiPerDay: Number((totalMpasi / daysCount).toFixed(1)),
+            }
+          : null,
+      activeMedicinePlans: activeMeds.map((m) => `${m.name} (${m.dose} ${m.unit})`),
+      flaggedFoods: reactionFoods.map((f) => `${f.name} (${f.reactionStatus})`),
+    };
+  }
+
+  async function pruneOldCurhat(
+    familyId: string,
+    childId: string,
+    todayStr: string,
+  ) {
+    const cutoffDate = shiftDateString(todayStr, -(CURHAT_RETENTION_DAYS - 1));
+    await Promise.all([
+      db
+        .delete(curhatEntry)
+        .where(
+          and(
+            eq(curhatEntry.familyId, familyId),
+            eq(curhatEntry.childId, childId),
+            lt(curhatEntry.entryDate, cutoffDate),
+          ),
+        ),
+      db
+        .delete(curhatDailySummary)
+        .where(
+          and(
+            eq(curhatDailySummary.familyId, familyId),
+            eq(curhatDailySummary.childId, childId),
+            lt(curhatDailySummary.summaryDate, cutoffDate),
+          ),
+        ),
+    ]);
   }
 
   // List curhat entries & daily summary for a specific date
@@ -392,13 +801,18 @@ export function createCurhatRouter(
         sendError(response, 404, "NOT_FOUND", "Child not found.");
         return;
       }
+      const todayStr = dateParts(now(), ctx.timezone);
+      const retentionCutoffDate = shiftDateString(
+        todayStr,
+        -(CURHAT_RETENTION_DAYS - 1),
+      );
       const queryDate =
         typeof request.query.date === "string" &&
         /^\d{4}-\d{2}-\d{2}$/.test(request.query.date)
           ? request.query.date
-          : dateParts(now(), ctx.timezone);
+          : todayStr;
 
-      const [rows, summaryRow, recentDatesRows] = await Promise.all([
+      const [rows, summaryRow, recentDatesRows, anyEntryRow] = await Promise.all([
         db
           .select({
             entry: curhatEntry,
@@ -435,15 +849,28 @@ export function createCurhatRouter(
             and(
               eq(curhatDailySummary.familyId, ctx.familyId),
               eq(curhatDailySummary.childId, childId),
+              gte(curhatDailySummary.summaryDate, retentionCutoffDate),
             ),
           )
           .orderBy(desc(curhatDailySummary.summaryDate))
-          .limit(14),
+          .limit(CURHAT_RETENTION_DAYS),
+        db
+          .select({ id: curhatEntry.id })
+          .from(curhatEntry)
+          .where(
+            and(
+              eq(curhatEntry.familyId, ctx.familyId),
+              isNull(curhatEntry.deletedAt),
+            ),
+          )
+          .limit(1)
+          .get(),
       ]);
 
       response.json({
         date: queryDate,
         aiEnabled: Boolean(invokeAi && ctx.aiConsent),
+        hasAnyEntry: Boolean(anyEntryRow),
         entries: rows.map(({ entry, authorName, fallbackName }) => ({
           id: entry.id,
           entryDate: entry.entryDate,
@@ -454,6 +881,7 @@ export function createCurhatRouter(
           durationSec: entry.durationSec,
           createdAt: entry.createdAt,
           createdByName: authorName ?? fallbackName ?? "",
+          aiUsage: parseStoredAiUsage(entry.aiUsageJson),
         })),
         dailySummary: summaryRow
           ? {
@@ -630,16 +1058,18 @@ export function createCurhatRouter(
               globalLimit,
             )
           ) {
-            const transcript = await invokeAi({
-              system:
-                "Transcribe this parent's voice note faithfully in its spoken language (Bahasa Indonesia or English). Return only the plain transcript text without quotes or commentary.",
-              userPrompt: "Please transcribe this voice note accurately.",
-              audioBase64: body.audioBase64,
-              audioFormat: audioFormatFromMime(
-                normalizedAudioMime ?? undefined,
-              ),
-            });
-            if (transcript) contentText = transcript;
+            const transcriptResult = unwrapProviderResult(
+              await invokeAi({
+                system:
+                  "Transcribe this parent's voice note faithfully in its spoken language (Bahasa Indonesia or English). Return only the plain transcript text without quotes or commentary.",
+                userPrompt: "Please transcribe this voice note accurately.",
+                audioBase64: body.audioBase64,
+                audioFormat: audioFormatFromMime(
+                  normalizedAudioMime ?? undefined,
+                ),
+              }),
+            );
+            if (transcriptResult.text) contentText = transcriptResult.text;
           }
         } catch {
           // Keep audio saved even if server transcription fails
@@ -688,6 +1118,7 @@ export function createCurhatRouter(
         hasAudio: false;
         durationSec: null;
         createdAt: string;
+        aiUsage: CurhatAiUsage | null;
       } | null = null;
 
       if (invokeAi && ctx.aiConsent) {
@@ -701,7 +1132,8 @@ export function createCurhatRouter(
               globalLimit,
             )
           ) {
-            const [priorEntries, dayStats] = await Promise.all([
+            const enabledMods = parseEnabledModules(ctx.enabledModules);
+            const [priorEntries, dayStats, supplement] = await Promise.all([
               db
                 .select({
                   role: curhatEntry.role,
@@ -722,8 +1154,9 @@ export function createCurhatRouter(
                 childId,
                 entryDate,
                 ctx.timezone,
-                parseEnabledModules(ctx.enabledModules),
+                enabledMods,
               ),
+              getInfantAiSupplement(ctx, entryDate, enabledMods),
             ]);
 
             const langInstruction =
@@ -738,6 +1171,61 @@ export function createCurhatRouter(
                   `${e.role === "user" ? "Parent" : "Companion"}: ${e.content}`,
               )
               .join("\n");
+
+            const ageText = formatInfantAge(ctx.dateOfBirth, entryDate);
+            const gestationText =
+              ctx.gestationalAgeWeeks !== null
+                ? `, born at ${ctx.gestationalAgeWeeks}w${ctx.gestationalAgeDays ?? 0}d gestation`
+                : "";
+            const latestWeightG =
+              supplement.latestGrowth?.weightG ?? ctx.birthWeightG;
+            const weightSource = supplement.latestGrowth?.weightG
+              ? `latest measured on ${supplement.latestGrowth.measuredAt.slice(0, 10)}`
+              : "birth weight (no newer growth check logged yet)";
+            const latestLengthMm =
+              supplement.latestGrowth?.lengthMm ?? ctx.birthLengthMm;
+            const latestHeadMm =
+              supplement.latestGrowth?.headCircMm ?? ctx.birthHeadCircMm;
+
+            const profileLines = [
+              `Name: ${ctx.childName}${ctx.nickname ? ` (nickname: ${ctx.nickname})` : ""}`,
+              `Age: ${ageText}${gestationText}`,
+              `Sex: ${ctx.sex}`,
+              `Feeding mode: ${ctx.feedingMode}`,
+              ctx.milkTargetMode === "manual" && ctx.milkTargetManualMl
+                ? `Family configured daily milk target: ${ctx.milkTargetManualMl} ml/day`
+                : "Daily milk target: auto (not manually overridden)",
+              `Weight: ${(latestWeightG / 1000).toFixed(2)} kg (${latestWeightG} g, ${weightSource})`,
+              latestLengthMm
+                ? `Length/height: ${(latestLengthMm / 10).toFixed(1)} cm`
+                : null,
+              latestHeadMm
+                ? `Head circumference: ${(latestHeadMm / 10).toFixed(1)} cm`
+                : null,
+              ctx.allergiesNote ? `Allergies note: ${ctx.allergiesNote}` : null,
+              supplement.flaggedFoods.length > 0
+                ? `Flagged MPASI foods: ${supplement.flaggedFoods.join(", ")}`
+                : null,
+              supplement.activeMedicinePlans.length > 0
+                ? `Active medicine plans: ${supplement.activeMedicinePlans.join(", ")}`
+                : null,
+              `Enabled tracking modules: ${enabledMods.join(", ")}`,
+            ].filter((line): line is string => Boolean(line));
+
+            const bottleBreakdown = [
+              dayStats.bottleByType.asip
+                ? `${dayStats.bottleByType.asip}ml ASIP/breastmilk`
+                : "",
+              dayStats.bottleByType.formula
+                ? `${dayStats.bottleByType.formula}ml formula`
+                : "",
+              dayStats.bottleByType.mixed
+                ? `${dayStats.bottleByType.mixed}ml mixed`
+                : "",
+            ]
+              .filter(Boolean)
+              .join(", ");
+
             const poopDetails = [
               Object.keys(dayStats.poopColors).length > 0
                 ? `poop colors: ${Object.entries(dayStats.poopColors)
@@ -749,13 +1237,81 @@ export function createCurhatRouter(
                     .map(([tx, n]) => `${tx}=${n}`)
                     .join(", ")}`
                 : "",
+              dayStats.rashCount > 0 ? `rash noted (${dayStats.rashCount})` : "",
             ]
               .filter(Boolean)
               .join("; ");
-            const replyText = await invokeAi({
-              system: `You are FamilyCradle's warm, empathetic parenting companion listening to a parent share ("curhat") about their baby's day. ${langInstruction} Keep replies concise (2-4 short sentences), validate their feelings, celebrate small wins, and never diagnose medical conditions or judge feeding/parenting choices.`,
-              userPrompt: `Baby name: ${ctx.childName}\nToday's logged routine snapshot (${entryDate}): ${dayStats.breastfeeds} nursing, ${dayStats.bottleMl}ml bottle, ${dayStats.sleepMin} min sleep, ${dayStats.wetCount} wet, ${dayStats.pupCount} poop${poopDetails ? ` (${poopDetails})` : ""}.\n\nConversation today:\n${convo}\n\nWrite a warm, supportive response to the latest message.`,
-            });
+
+            const todayParts: string[] = [];
+            if (isModuleEnabled(enabledMods, "breastfeed")) {
+              todayParts.push(
+                `nursing: ${dayStats.breastfeeds}x${dayStats.breastfeedMin > 0 ? ` (${dayStats.breastfeedMin} min)` : ""}`,
+              );
+            }
+            if (isModuleEnabled(enabledMods, "bottle")) {
+              todayParts.push(
+                `bottle: ${dayStats.bottleCount}x, ${dayStats.bottleMl}ml${bottleBreakdown ? ` [${bottleBreakdown}]` : ""}`,
+              );
+            }
+            if (isModuleEnabled(enabledMods, "pumping") && dayStats.pumpingCount > 0) {
+              todayParts.push(
+                `pumping: ${dayStats.pumpingCount}x (${dayStats.pumpingMl}ml)`,
+              );
+            }
+            if (isModuleEnabled(enabledMods, "mpasi")) {
+              todayParts.push(`MPASI meals: ${dayStats.mpasiCount}x`);
+            }
+            if (isModuleEnabled(enabledMods, "sleep")) {
+              todayParts.push(
+                `sleep: ${dayStats.sleepCount}x (${dayStats.sleepMin} min${dayStats.activeSleepRunning ? ", currently sleeping" : ""})`,
+              );
+            }
+            if (isModuleEnabled(enabledMods, "diaper")) {
+              todayParts.push(
+                `diapers: ${dayStats.wetCount} wet, ${dayStats.pupCount} poop${poopDetails ? ` (${poopDetails})` : ""}`,
+              );
+            }
+            if (dayStats.symptomsToday.length > 0) {
+              todayParts.push(
+                `symptoms logged: ${dayStats.symptomsToday.join("; ")}`,
+              );
+            }
+            if (dayStats.medicinesToday.length > 0) {
+              todayParts.push(
+                `medicines logged: ${dayStats.medicinesToday.join(", ")}`,
+              );
+            }
+
+            const baselineLine = supplement.baseline7d
+              ? `Prior 7-day baseline (${supplement.baseline7d.loggedDays} logged day${supplement.baseline7d.loggedDays === 1 ? "" : "s"}): avg ${supplement.baseline7d.avgBottleMlPerDay}ml bottle/day, ${supplement.baseline7d.avgBreastfeedsPerDay} nursing/day, ${supplement.baseline7d.avgSleepMinPerDay} min sleep/day${isModuleEnabled(enabledMods, "mpasi") ? `, ${supplement.baseline7d.avgMpasiPerDay} MPASI/day` : ""}.`
+              : "Prior 7-day baseline: no earlier days logged yet.";
+
+            const localTimeStr = formatLocalTime(now(), ctx.timezone);
+
+            const { text: replyText, usage: replyUsage } = unwrapProviderResult(
+              await invokeAi({
+                system: `You are FamilyCradle's warm, knowledgeable, empathetic parenting companion listening to a parent share ("curhat") or ask practical questions about their baby. ${langInstruction}
+Rules:
+- ALWAYS use the provided Infant Profile (age, weight, feeding mode, targets, growth, allergies, active medicines), Today's Snapshot, and 7-Day Baseline directly. NEVER ask the parent for the baby's age, weight, or feeding mode when it is already provided.
+- When the parent asks an informational question (e.g., typical daily milk volume for their baby's age/weight, wake windows, feeding rhythm, MPASI readiness), give a clear, practical, age- and weight-specific general guideline (e.g., for infants under 6 months, ~150 ml/kg/day or typical age range, factoring in breastmilk vs formula vs mixed) while reminding them that individual babies vary and to confirm with their pediatrician for medical advice.
+- Keep replies concise (2-5 short sentences), warm, and non-judgmental. Never diagnose medical conditions.
+- Remember that 0 logged entries today (like 0 wet diapers or 0 naps, especially early in the day) usually means the parent hasn't logged them yet—do NOT alarm the parent or bring up urgent warnings about unlogged counts unless the parent explicitly reports a symptom or expresses concern.`,
+                userPrompt: `Current local time: ${entryDate} ${localTimeStr} (${ctx.timezone})
+
+Infant Profile:
+${profileLines.map((l) => `- ${l}`).join("\n")}
+
+Today's logged routine snapshot (${entryDate}):
+${todayParts.length > 0 ? todayParts.join(" | ") : "No activities logged yet today."}
+
+${baselineLine}
+
+Conversation today:
+${convo}
+
+Write a warm, helpful, directly informed response to the latest message.`,
+              }),
+            );
             if (replyText) {
               const assistantId = createUuidV7();
               const replyTime = new Date(Date.now() + 10).toISOString();
@@ -772,6 +1328,7 @@ export function createCurhatRouter(
                   content: replyText.slice(0, 2000),
                   hasAudio: false,
                   durationSec: null,
+                  aiUsageJson: replyUsage ? JSON.stringify(replyUsage) : null,
                   createdAt: replyTime,
                   rev,
                 });
@@ -785,6 +1342,7 @@ export function createCurhatRouter(
                 hasAudio: false,
                 durationSec: null,
                 createdAt: replyTime,
+                aiUsage: replyUsage,
               };
             }
           }
@@ -792,6 +1350,10 @@ export function createCurhatRouter(
           // User's curhat is already safely saved; skip AI reply silently on transient provider error
         }
       }
+
+      void pruneOldCurhat(ctx.familyId, childId, quotaDate).catch(
+        () => undefined,
+      );
 
       response.status(201).json({
         userEntry: {
@@ -905,39 +1467,44 @@ export function createCurhatRouter(
                 : language === "mixed"
                   ? "Write in warm Bahasa Indonesia / English mix."
                   : "Tulis dalam Bahasa Indonesia yang hangat, personal, dan menyentuh seperti buku harian orang tua.";
-            const raw = await invokeAi({
-              system: `You create a warm keepsake end-of-day ("Tutup Hari") summary card for parents about their baby's day, combining their voice/text reflections with the day's routine numbers. ${langNote} Never diagnose medical conditions. Return strictly valid JSON.`,
-              userPrompt: JSON.stringify({
-                childName: ctx.childName,
-                date: summaryDate,
-                routineSnapshot: dayStats,
-                parentReflections: userMessages,
-              }),
-              jsonSchema: {
-                type: "object",
-                additionalProperties: false,
-                properties: {
-                  headline: { type: "string", minLength: 1, maxLength: 100 },
-                  mood: {
-                    type: "string",
-                    enum: [
-                      "ceria",
-                      "hangat",
-                      "tenang",
-                      "rewel",
-                      "lelah_tapi_bersyukur",
-                    ],
+            const { text: raw } = unwrapProviderResult(
+              await invokeAi({
+                system: `You create a warm keepsake end-of-day ("Tutup Hari") summary card for parents about their baby's day, combining their voice/text reflections with the day's routine numbers. ${langNote} Never diagnose medical conditions. Return strictly valid JSON.`,
+                userPrompt: JSON.stringify({
+                  childName: ctx.childName,
+                  infantAge: formatInfantAge(ctx.dateOfBirth, summaryDate),
+                  sex: ctx.sex,
+                  feedingMode: ctx.feedingMode,
+                  date: summaryDate,
+                  routineSnapshot: dayStats,
+                  parentReflections: userMessages,
+                }),
+                jsonSchema: {
+                  type: "object",
+                  additionalProperties: false,
+                  properties: {
+                    headline: { type: "string", minLength: 1, maxLength: 100 },
+                    mood: {
+                      type: "string",
+                      enum: [
+                        "ceria",
+                        "hangat",
+                        "tenang",
+                        "rewel",
+                        "lelah_tapi_bersyukur",
+                      ],
+                    },
+                    story: { type: "string", minLength: 1, maxLength: 900 },
+                    highlights: {
+                      type: "array",
+                      maxItems: 5,
+                      items: { type: "string", minLength: 1, maxLength: 160 },
+                    },
                   },
-                  story: { type: "string", minLength: 1, maxLength: 900 },
-                  highlights: {
-                    type: "array",
-                    maxItems: 5,
-                    items: { type: "string", minLength: 1, maxLength: 160 },
-                  },
+                  required: ["headline", "mood", "story", "highlights"],
                 },
-                required: ["headline", "mood", "story", "highlights"],
-              },
-            });
+              }),
+            );
             if (raw) {
               const parsed = JSON.parse(raw) as {
                 headline?: string;

@@ -70,6 +70,7 @@ export function AccountSection({
   view,
   familyDetails,
   familiesCount,
+  hasPassword = true,
   busy,
   deleteFamilyOpen,
   setDeleteFamilyOpen,
@@ -86,6 +87,7 @@ export function AccountSection({
   view: string;
   familyDetails: FamilyDetails;
   familiesCount: number;
+  hasPassword?: boolean;
   busy: boolean;
   deleteFamilyOpen: boolean;
   setDeleteFamilyOpen: (open: boolean) => void;
@@ -379,15 +381,19 @@ export function AccountSection({
                   void onDeleteAccount(String(form.get("password") ?? ""));
                 }}
               >
-                <label>
-                  {t("password")}
-                  <input
-                    autoComplete="current-password"
-                    name="password"
-                    required
-                    type="password"
-                  />
-                </label>
+                {hasPassword ? (
+                  <label>
+                    {t("password")}
+                    <input
+                      autoComplete="current-password"
+                      name="password"
+                      required
+                      type="password"
+                    />
+                  </label>
+                ) : (
+                  <p className="portal-muted">{t("deleteAccountGoogleNote")}</p>
+                )}
                 <label className="ai-consent-label">
                   <input name="confirmDeleteAccount" required type="checkbox" />
                   {t("confirmDeleteAccount")}

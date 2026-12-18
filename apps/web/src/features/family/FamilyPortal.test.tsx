@@ -540,4 +540,130 @@ describe("FamilyPortal", () => {
       await screen.findByRole("heading", { name: "Insights and suggestions" }),
     ).toBeInTheDocument();
   });
+
+  it("opens Terms and Privacy in a popup modal during sign-up and renders Continue with Google when enabled", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/auth-providers") {
+        return jsonResponse({ google: true });
+      }
+      return jsonResponse(null);
+    });
+    const user = userEvent.setup();
+
+    render(
+      <MemoryRouter>
+        <FamilyPortal view="account" />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "Sign in with Google" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    expect(
+      screen.getByRole("button", { name: "Sign up with Google" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Terms of Service" }));
+
+    expect(
+      screen.getByRole("heading", { name: "Terms of Service" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/1\. Eligibility/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Privacy Policy" }));
+    expect(
+      screen.getByRole("heading", { name: "Privacy Policy" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/1\. Data we collect/i)).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole("button", { name: "Close" })[0]!);
+    expect(screen.queryByText(/1\. Data we collect/i)).not.toBeInTheDocument();
+  });
+
+  it("shows legal consent gate for new Google users until accepted", async () => {
+    const calls: Array<{ url: string; method: string }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      calls.push({ url, method: init?.method ?? "GET" });
+      if (url === "/api/auth/get-session") {
+        return jsonResponse({
+          user: {
+            id: "google-user-1",
+            name: "Ayah Raka",
+            email: "raka@gmail.com",
+          },
+        });
+      }
+      if (url === "/api/me") {
+        return jsonResponse({
+          user: {
+            id: "google-user-1",
+            name: "Ayah Raka",
+            email: "raka@gmail.com",
+          },
+          profile: { displayName: "Ayah Raka", onboardingState: null },
+          memberships: [],
+          consentRequired: true,
+          hasPassword: false,
+        });
+      }
+      if (url === "/api/me/consent") {
+        return jsonResponse({ ok: true, consentRequired: false });
+      }
+      if (url === "/api/families" || url === "/api/families/deleted") {
+        return jsonResponse({ items: [] });
+      }
+      return jsonResponse({});
+    });
+    const user = userEvent.setup();
+
+    render(
+      <MemoryRouter>
+        <FamilyPortal view="today" />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: "Welcome, Ayah Raka" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("raka@gmail.com")).toBeInTheDocument();
+
+    const checkboxes = screen.getAllByRole("checkbox");
+    expect(checkboxes).toHaveLength(3);
+    for (const box of checkboxes) {
+      await user.click(box);
+    }
+
+    await user.click(screen.getByRole("button", { name: "Agree & continue" }));
+
+    await waitFor(() => {
+      expect(calls).toContainEqual({ url: "/api/me/consent", method: "POST" });
+      expect(calls).toContainEqual({ url: "/api/families", method: "GET" });
+    });
+  });
+
+  it("alerts unregistered Google users and switches to Create account on signup_disabled", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/auth-providers") {
+        return jsonResponse({ google: true });
+      }
+      return jsonResponse(null);
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/account?error=signup_disabled"]}>
+        <FamilyPortal view="account" />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("alert"),
+    ).toHaveTextContent(/No FamilyCradle account was found/i);
+    expect(
+      await screen.findByRole("button", { name: "Sign up with Google" }),
+    ).toBeInTheDocument();
+  });
 });

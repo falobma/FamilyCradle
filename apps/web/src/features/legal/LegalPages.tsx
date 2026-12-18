@@ -1,16 +1,12 @@
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 
-export function PrivacyPage() {
-  const { i18n } = useTranslation();
-  const isId = i18n.resolvedLanguage === "id";
+export type LegalDocKind = "terms" | "privacy";
 
+function PrivacyContent({ isId }: { isId: boolean }) {
   return (
-    <article className="portal-card legal-page" aria-labelledby="privacy-title">
-      <p className="portal-kicker">FamilyCradle</p>
-      <h1 id="privacy-title">
-        {isId ? "Kebijakan Privasi" : "Privacy Policy"}
-      </h1>
+    <>
       <p className="portal-muted">
         {isId
           ? "Berlaku untuk jurnal keluarga FamilyCradle (selaras dengan prinsip UU PDP No. 27/2022)."
@@ -20,8 +16,8 @@ export function PrivacyPage() {
       <h2>{isId ? "1. Data yang dikumpulkan" : "1. Data we collect"}</h2>
       <p>
         {isId
-          ? "Kami menyimpan akun Anda (nama tampilan, email, kata sandi terenkripsi), profil keluarga, profil anak (nama, tanggal lahir, jenis kelamin, data lahir), serta catatan harian yang Anda masukkan (susu, menyusu, tidur, popok, MPASI, pumping, obat, pertumbuhan, vaksin, dan milestone)."
-          : "We store your account (display name, email, hashed password), family setup, child profiles (name, date of birth, sex, birth details), and daily care records you enter (feeding, sleep, diapers, solids, pumping, medicine, growth, vaccines, and milestones)."}
+          ? "Kami menyimpan akun Anda (nama tampilan, email, kata sandi terenkripsi atau identitas masuk Google), profil keluarga, profil anak (nama, tanggal lahir, jenis kelamin, data lahir), serta catatan harian yang Anda masukkan (susu, menyusu, tidur, popok, MPASI, pumping, obat, pertumbuhan, vaksin, dan milestone)."
+          : "We store your account (display name, email, hashed password or Google sign-in identity), family setup, child profiles (name, date of birth, sex, birth details), and daily care records you enter (feeding, sleep, diapers, solids, pumping, medicine, growth, vaccines, and milestones)."}
       </p>
 
       <h2>{isId ? "2. Tujuan penggunaan" : "2. How data is used"}</h2>
@@ -47,6 +43,11 @@ export function PrivacyPage() {
         </li>
         <li>
           {isId
+            ? "Google OAuth (opsional, jika Anda memilih masuk dengan Google) hanya untuk memverifikasi nama, email, dan identitas akun Anda."
+            : "Google OAuth (optional, when you choose Sign in with Google) solely to verify your name, email address, and account identity."}
+        </li>
+        <li>
+          {isId
             ? "Gmail SMTP untuk pengiriman email verifikasi dan atur ulang kata sandi."
             : "Gmail SMTP for account verification and password-reset emails."}
         </li>
@@ -68,29 +69,13 @@ export function PrivacyPage() {
           ? "Anda dapat menghapus akun kapan saja di Pengaturan (catatan keluarga yang tersisa dianonimkan menjadi Mantan anggota). Keluarga atau profil anak yang dihapus memiliki masa pemulihan 7 hari sebelum dihapus permanen."
           : "You may delete your account anytime in Settings (remaining family entries are anonymized as Former member). Deleted families and child profiles have a 7-day restore window before permanent purge."}
       </p>
-
-      <div className="legal-actions">
-        <Link className="portal-secondary" to="/account">
-          {isId ? "Kembali ke akun" : "Back to account"}
-        </Link>
-        <Link className="portal-secondary" to="/terms">
-          {isId ? "Syarat dan Ketentuan" : "Terms of Service"}
-        </Link>
-      </div>
-    </article>
+    </>
   );
 }
 
-export function TermsPage() {
-  const { i18n } = useTranslation();
-  const isId = i18n.resolvedLanguage === "id";
-
+function TermsContent({ isId }: { isId: boolean }) {
   return (
-    <article className="portal-card legal-page" aria-labelledby="terms-title">
-      <p className="portal-kicker">FamilyCradle</p>
-      <h1 id="terms-title">
-        {isId ? "Syarat dan Ketentuan" : "Terms of Service"}
-      </h1>
+    <>
       <p className="portal-muted">
         {isId
           ? "Ketentuan penggunaan jurnal bayi FamilyCradle."
@@ -117,6 +102,151 @@ export function TermsPage() {
           ? "Jaga kerahasiaan kata sandi dan kode undangan keluarga Anda. Kode undangan bersifat sekali pakai dan berlaku selama 72 jam."
           : "Keep your password and family invite codes confidential. Invite codes are single-use and expire after 72 hours."}
       </p>
+    </>
+  );
+}
+
+export function LegalModal({
+  doc,
+  onChangeDoc,
+  onClose,
+}: {
+  doc: LegalDocKind | null;
+  onChangeDoc: (next: LegalDocKind) => void;
+  onClose: () => void;
+}) {
+  const { i18n, t } = useTranslation();
+  const isId = i18n.resolvedLanguage === "id";
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (doc && !dialog.open) dialog.showModal();
+    else if (!doc && dialog.open) dialog.close();
+  }, [doc]);
+
+  return (
+    <dialog
+      aria-labelledby="legal-modal-title"
+      className="journal-detail-dialog legal-modal-dialog"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      ref={dialogRef}
+    >
+      {doc && (
+        <div className="legal-modal-shell">
+          <header className="legal-modal-header">
+            <div>
+              <p className="portal-kicker">FamilyCradle</p>
+              <h2 id="legal-modal-title">
+                {doc === "terms"
+                  ? isId
+                    ? "Syarat dan Ketentuan"
+                    : "Terms of Service"
+                  : isId
+                    ? "Kebijakan Privasi"
+                    : "Privacy Policy"}
+              </h2>
+            </div>
+            <button
+              aria-label={t("close")}
+              className="legal-modal-close"
+              onClick={onClose}
+              type="button"
+            >
+              ×
+            </button>
+          </header>
+
+          <div
+            className="portal-tabs legal-modal-tabs"
+            role="tablist"
+            aria-label={isId ? "Dokumen hukum" : "Legal documents"}
+          >
+            <button
+              aria-selected={doc === "terms"}
+              className="portal-tab"
+              onClick={() => onChangeDoc("terms")}
+              role="tab"
+              type="button"
+            >
+              {isId ? "Syarat dan Ketentuan" : "Terms of Service"}
+            </button>
+            <button
+              aria-selected={doc === "privacy"}
+              className="portal-tab"
+              onClick={() => onChangeDoc("privacy")}
+              role="tab"
+              type="button"
+            >
+              {isId ? "Kebijakan Privasi" : "Privacy Policy"}
+            </button>
+          </div>
+
+          <div className="legal-modal-body legal-page">
+            {doc === "terms" ? (
+              <TermsContent isId={isId} />
+            ) : (
+              <PrivacyContent isId={isId} />
+            )}
+          </div>
+
+          <footer className="legal-modal-footer">
+            <button
+              className="portal-primary"
+              onClick={onClose}
+              type="button"
+            >
+              {t("close")}
+            </button>
+          </footer>
+        </div>
+      )}
+    </dialog>
+  );
+}
+
+export function PrivacyPage() {
+  const { i18n } = useTranslation();
+  const isId = i18n.resolvedLanguage === "id";
+
+  return (
+    <article className="portal-card legal-page" aria-labelledby="privacy-title">
+      <p className="portal-kicker">FamilyCradle</p>
+      <h1 id="privacy-title">
+        {isId ? "Kebijakan Privasi" : "Privacy Policy"}
+      </h1>
+      <PrivacyContent isId={isId} />
+
+      <div className="legal-actions">
+        <Link className="portal-secondary" to="/account">
+          {isId ? "Kembali ke akun" : "Back to account"}
+        </Link>
+        <Link className="portal-secondary" to="/terms">
+          {isId ? "Syarat dan Ketentuan" : "Terms of Service"}
+        </Link>
+      </div>
+    </article>
+  );
+}
+
+export function TermsPage() {
+  const { i18n } = useTranslation();
+  const isId = i18n.resolvedLanguage === "id";
+
+  return (
+    <article className="portal-card legal-page" aria-labelledby="terms-title">
+      <p className="portal-kicker">FamilyCradle</p>
+      <h1 id="terms-title">
+        {isId ? "Syarat dan Ketentuan" : "Terms of Service"}
+      </h1>
+      <TermsContent isId={isId} />
 
       <div className="legal-actions">
         <Link className="portal-secondary" to="/account">

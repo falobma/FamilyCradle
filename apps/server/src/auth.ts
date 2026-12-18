@@ -171,6 +171,18 @@ export function createAuth(
     }
   }
 
+  const googleSocialProvider =
+    environment.GOOGLE_CLIENT_ID && environment.GOOGLE_CLIENT_SECRET
+      ? {
+          google: {
+            clientId: environment.GOOGLE_CLIENT_ID,
+            clientSecret: environment.GOOGLE_CLIENT_SECRET,
+            prompt: "select_account" as const,
+            disableImplicitSignUp: true,
+          },
+        }
+      : undefined;
+
   return betterAuth({
     appName: "FamilyCradle",
     baseURL: environment.BETTER_AUTH_URL,
@@ -182,6 +194,13 @@ export function createAuth(
       schema: familyAuthSchema,
       transaction: true,
     }),
+    ...(googleSocialProvider ? { socialProviders: googleSocialProvider } : {}),
+    account: {
+      accountLinking: {
+        enabled: true,
+        trustedProviders: ["google"],
+      },
+    },
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,
@@ -237,24 +256,28 @@ export function createAuth(
           required: true,
           input: true,
           returned: false,
+          defaultValue: false,
         },
         privacyAccepted: {
           type: "boolean",
           required: true,
           input: true,
           returned: false,
+          defaultValue: false,
         },
         adultConfirmed: {
           type: "boolean",
           required: true,
           input: true,
           returned: false,
+          defaultValue: false,
         },
         authorizedCaregiver: {
           type: "boolean",
           required: true,
           input: true,
           returned: false,
+          defaultValue: false,
         },
         tosAcceptedAt: {
           type: "date",
@@ -283,11 +306,12 @@ export function createAuth(
               throw new Error("Missing server-recorded terms version");
             }
 
+            const safeDisplayName = user.name.trim().slice(0, 40) || "Parent";
             await createUserProfile(
               database,
               {
                 id: user.id,
-                name: user.name,
+                name: safeDisplayName,
                 tosAcceptedAt: user.tosAcceptedAt,
                 tosVersion: user.tosVersion,
               },

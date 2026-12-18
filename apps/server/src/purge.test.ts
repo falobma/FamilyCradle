@@ -10,6 +10,7 @@ import { migrate } from "drizzle-orm/libsql/migrator";
 import {
   child,
   curhatAudio,
+  curhatDailySummary,
   curhatEntry,
   family,
   familyMember,
@@ -217,6 +218,87 @@ describe("purgeExpiredData", () => {
         .select()
         .from(curhatEntry)
         .where(eq(curhatEntry.id, recentCurhatId)),
+    ).toHaveLength(1);
+  });
+
+  it("enforces 7-day retention on active curhat entries and daily summaries", async () => {
+    const activeFamilyId = "019ac600-0000-7000-8000-000000000310";
+    const activeChildId = "019ac600-0000-7000-8000-000000000311";
+    const oldEntryId = "019ac600-0000-7000-8000-000000000320";
+    const freshEntryId = "019ac600-0000-7000-8000-000000000321";
+
+    await db.insert(curhatEntry).values([
+      {
+        id: oldEntryId,
+        familyId: activeFamilyId,
+        childId: activeChildId,
+        createdBy: userId,
+        entryDate: "2026-04-10",
+        role: "user",
+        inputMode: "text",
+        content: "10 days old note",
+        hasAudio: false,
+        createdAt: "2026-04-10T10:00:00.000Z",
+        rev: 3,
+      },
+      {
+        id: freshEntryId,
+        familyId: activeFamilyId,
+        childId: activeChildId,
+        createdBy: userId,
+        entryDate: "2026-04-18",
+        role: "user",
+        inputMode: "text",
+        content: "2 days old note",
+        hasAudio: false,
+        createdAt: "2026-04-18T10:00:00.000Z",
+        rev: 4,
+      },
+    ]);
+    await db.insert(curhatDailySummary).values([
+      {
+        id: "019ac600-0000-7000-8000-000000000322",
+        familyId: activeFamilyId,
+        childId: activeChildId,
+        summaryDate: "2026-04-10",
+        headline: "Old summary",
+        story: "Old story",
+        mood: "hangat",
+        highlights: "[]",
+        model: "test",
+        createdBy: userId,
+        createdAt: "2026-04-10T20:00:00.000Z",
+        updatedAt: "2026-04-10T20:00:00.000Z",
+        rev: 5,
+      },
+      {
+        id: "019ac600-0000-7000-8000-000000000323",
+        familyId: activeFamilyId,
+        childId: activeChildId,
+        summaryDate: "2026-04-18",
+        headline: "Fresh summary",
+        story: "Fresh story",
+        mood: "ceria",
+        highlights: "[]",
+        model: "test",
+        createdBy: userId,
+        createdAt: "2026-04-18T20:00:00.000Z",
+        updatedAt: "2026-04-18T20:00:00.000Z",
+        rev: 6,
+      },
+    ]);
+
+    const result = await purgeExpiredData(db, now);
+    expect(result.purgedCurhatEntries).toBe(1);
+    expect(result.purgedCurhatSummaries).toBe(1);
+    expect(
+      await db.select().from(curhatEntry).where(eq(curhatEntry.id, oldEntryId)),
+    ).toHaveLength(0);
+    expect(
+      await db
+        .select()
+        .from(curhatEntry)
+        .where(eq(curhatEntry.id, freshEntryId)),
     ).toHaveLength(1);
   });
 });

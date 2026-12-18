@@ -378,6 +378,12 @@ export function Journal({
     };
   }, [familyId]);
 
+  useEffect(() => {
+    if (entries.length > 0) {
+      window.dispatchEvent(new Event("familycradle:log-saved"));
+    }
+  }, [entries.length]);
+
   const refresh = useCallback(async () => {
     const expired = await api<{ stopped: number }>(
       `/api/families/${familyId}/timers/expire`,

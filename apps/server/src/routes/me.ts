@@ -1,8 +1,9 @@
-import { UpdateMeSchema } from "@familycradle/shared";
-import { and, eq, isNull } from "drizzle-orm";
+import { UpdateMeSchema, parseOnboardingState } from "@familycradle/shared";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { Router } from "express";
 import type { Request, Response } from "express";
 import {
+  account,
   child,
   family,
   familyMember,
@@ -11,6 +12,8 @@ import {
 } from "../db/schema.js";
 import { sendError } from "./_shared.js";
 import type { Database } from "./_shared.js";
+
+const CURRENT_TOS_VERSION = "terms-1/privacy-1";
 
 function sessionUser(response: Response) {
   const session = response.locals.session as
@@ -44,33 +47,71 @@ export function createMeRouter(db: Database) {
         return;
       }
 
-      const [profile, memberships] = await Promise.all([
-        db
-          .select()
-          .from(userProfile)
-          .where(eq(userProfile.userId, currentUser.id))
-          .get(),
-        db
-          .select({
-            familyId: family.id,
-            familyName: family.name,
-            role: familyMember.role,
-          })
-          .from(familyMember)
-          .innerJoin(family, eq(family.id, familyMember.familyId))
-          .where(
-            and(
-              eq(familyMember.userId, currentUser.id),
-              isNull(familyMember.removedAt),
-              isNull(family.deletedAt),
+      const [profile, memberships, userRow, credentialAccount] =
+        await Promise.all([
+          db
+            .select()
+            .from(userProfile)
+            .where(eq(userProfile.userId, currentUser.id))
+            .get(),
+          db
+            .select({
+              familyId: family.id,
+              familyName: family.name,
+              role: familyMember.role,
+            })
+            .from(familyMember)
+            .innerJoin(family, eq(family.id, familyMember.familyId))
+            .where(
+              and(
+                eq(familyMember.userId, currentUser.id),
+                isNull(familyMember.removedAt),
+                isNull(family.deletedAt),
+              ),
             ),
-          ),
-      ]);
+          db
+            .select({
+              termsAccepted: user.termsAccepted,
+              privacyAccepted: user.privacyAccepted,
+              adultConfirmed: user.adultConfirmed,
+              authorizedCaregiver: user.authorizedCaregiver,
+            })
+            .from(user)
+            .where(eq(user.id, currentUser.id))
+            .get(),
+          db
+            .select({ id: account.id })
+            .from(account)
+            .where(
+              and(
+                eq(account.userId, currentUser.id),
+                eq(account.providerId, "credential"),
+                isNotNull(account.password),
+              ),
+            )
+            .get(),
+        ]);
+
+      const consentRequired = userRow
+        ? !(
+            userRow.termsAccepted &&
+            userRow.privacyAccepted &&
+            userRow.adultConfirmed &&
+            userRow.authorizedCaregiver
+          )
+        : false;
 
       response.json({
         user: currentUser,
-        profile: profile ?? null,
+        profile: profile
+          ? {
+              ...profile,
+              onboardingState: parseOnboardingState(profile.onboardingState),
+            }
+          : null,
         memberships,
+        consentRequired,
+        hasPassword: Boolean(credentialAccount),
       });
     } catch (error) {
       next(error);
@@ -176,6 +217,13 @@ export function createMeRouter(db: Database) {
             ...(input.lastActiveChildId !== undefined
               ? { lastActiveChildId: input.lastActiveChildId }
               : {}),
+            ...(input.onboardingState !== undefined
+              ? {
+                  onboardingState: JSON.stringify(
+                    parseOnboardingState(input.onboardingState),
+                  ),
+                }
+              : {}),
           })
           .where(eq(userProfile.userId, currentUser.id))
           .returning();
@@ -187,11 +235,74 @@ export function createMeRouter(db: Database) {
         return;
       }
 
-      response.json({ profile: updated });
+      response.json({
+        profile: {
+          ...updated,
+          onboardingState: parseOnboardingState(updated.onboardingState),
+        },
+      });
     } catch (error) {
       next(error);
     }
   });
+
+  router.post(
+    "/me/consent",
+    async (request: Request, response: Response, next) => {
+      try {
+        const currentUser = sessionUser(response);
+        if (!currentUser) {
+          sendError(
+            response,
+            401,
+            "UNAUTHENTICATED",
+            "Authentication required.",
+          );
+          return;
+        }
+        const body = request.body as Record<string, unknown> | undefined;
+        if (
+          body?.termsAccepted !== true ||
+          body?.privacyAccepted !== true ||
+          body?.adultConfirmed !== true ||
+          body?.authorizedCaregiver !== true
+        ) {
+          sendError(
+            response,
+            400,
+            "VALIDATION_ERROR",
+            "Terms, privacy, age, and caregiver confirmations are required.",
+          );
+          return;
+        }
+        const now = new Date();
+        await db.transaction(async (tx) => {
+          await tx
+            .update(user)
+            .set({
+              termsAccepted: true,
+              privacyAccepted: true,
+              adultConfirmed: true,
+              authorizedCaregiver: true,
+              tosAcceptedAt: now,
+              tosVersion: CURRENT_TOS_VERSION,
+              updatedAt: now,
+            })
+            .where(eq(user.id, currentUser.id));
+          await tx
+            .update(userProfile)
+            .set({
+              tosAcceptedAt: now.toISOString(),
+              tosVersion: CURRENT_TOS_VERSION,
+            })
+            .where(eq(userProfile.userId, currentUser.id));
+        });
+        response.json({ ok: true, consentRequired: false });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
 
   return router;
 }

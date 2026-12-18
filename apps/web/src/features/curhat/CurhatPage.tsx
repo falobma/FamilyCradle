@@ -1,11 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { MAX_CURHAT_DURATION_SEC } from "@familycradle/shared";
 import { ChildAvatar } from "../../components/ChildAvatar";
 import type { Child } from "../family/familyApi";
 import { api, familyDateInTz } from "../timeline/journalHelpers";
 import { SleekDateBar } from "../timeline/SleekDateBar";
+
+type CurhatAiUsage = {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  thinkingTokens: number;
+  totalTokens: number;
+  costUsd: number | null;
+  estimatedCostIdr: number | null;
+};
 
 type CurhatEntryItem = {
   id: string;
@@ -17,7 +27,123 @@ type CurhatEntryItem = {
   durationSec: number | null;
   createdAt: string;
   createdByName?: string;
+  aiUsage?: CurhatAiUsage | null;
 };
+
+function formatEstimatedIdr(idr: number | null): string {
+  if (idr === null || !Number.isFinite(idr)) return "";
+  if (idr < 1) return `~Rp ${idr.toFixed(2)}`;
+  if (idr < 100) return `~Rp ${idr.toFixed(1)}`;
+  return `~Rp ${Math.round(idr).toLocaleString("id-ID")}`;
+}
+
+function formatSummaryChipDate(
+  dateIso: string,
+  todayIso: string,
+  isEn: boolean,
+): string {
+  if (dateIso === todayIso) {
+    return isEn ? "Today" : "Hari ini";
+  }
+  const todayMs = Date.parse(`${todayIso}T12:00:00Z`);
+  const targetMs = Date.parse(`${dateIso}T12:00:00Z`);
+  if (!Number.isNaN(todayMs) && !Number.isNaN(targetMs)) {
+    const diffDays = Math.round((todayMs - targetMs) / 86_400_000);
+    if (diffDays === 1) {
+      return isEn ? "Yesterday" : "Kemarin";
+    }
+    return new Intl.DateTimeFormat(isEn ? "en-US" : "id-ID", {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(targetMs));
+  }
+  return dateIso;
+}
+
+function renderInlineMarkdown(text: string): ReactNode[] {
+  // Matches **bold**, *italic* (single asterisk not preceded/followed by space), and `code`
+  const tokenRegex = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\*[^*\s][^*\n]*?\*)/g;
+  const parts: ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let keyIdx = 0;
+
+  while ((match = tokenRegex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push(text.slice(lastIndex, match.index));
+    }
+    const token = match[0];
+    if (token.startsWith("**") && token.endsWith("**")) {
+      parts.push(<strong key={`b-${keyIdx++}`}>{token.slice(2, -2)}</strong>);
+    } else if (token.startsWith("`") && token.endsWith("`")) {
+      parts.push(<code key={`c-${keyIdx++}`}>{token.slice(1, -1)}</code>);
+    } else if (token.startsWith("*") && token.endsWith("*")) {
+      parts.push(<em key={`i-${keyIdx++}`}>{token.slice(1, -1)}</em>);
+    } else {
+      parts.push(token);
+    }
+    lastIndex = match.index + token.length;
+  }
+  if (lastIndex < text.length) {
+    parts.push(text.slice(lastIndex));
+  }
+  return parts;
+}
+
+function FormattedCurhatText({ content }: { content: string }) {
+  const blocks = content.split(/\n{2,}/);
+  return (
+    <div className="curhat-bubble-text">
+      {blocks.map((block, bIdx) => {
+        const lines = block.split("\n");
+        const isBulletList =
+          lines.length > 0 &&
+          lines.every((l) => /^\s*([-*•])\s+/.test(l) || l.trim() === "");
+        const isNumberedList =
+          lines.length > 0 &&
+          lines.every((l) => /^\s*\d+\.\s+/.test(l) || l.trim() === "");
+
+        if (isBulletList) {
+          return (
+            <ul key={`ul-${bIdx}`} className="curhat-md-list">
+              {lines
+                .filter((l) => l.trim().length > 0)
+                .map((line, lIdx) => (
+                  <li key={`li-${lIdx}`}>
+                    {renderInlineMarkdown(line.replace(/^\s*[-*•]\s+/, ""))}
+                  </li>
+                ))}
+            </ul>
+          );
+        }
+        if (isNumberedList) {
+          return (
+            <ol key={`ol-${bIdx}`} className="curhat-md-list is-ordered">
+              {lines
+                .filter((l) => l.trim().length > 0)
+                .map((line, lIdx) => (
+                  <li key={`li-${lIdx}`}>
+                    {renderInlineMarkdown(line.replace(/^\s*\d+\.\s+/, ""))}
+                  </li>
+                ))}
+            </ol>
+          );
+        }
+        return (
+          <p key={`p-${bIdx}`} className="curhat-md-para">
+            {lines.map((line, lIdx) => (
+              <Fragment key={`ln-${lIdx}`}>
+                {lIdx > 0 && <br />}
+                {renderInlineMarkdown(line)}
+              </Fragment>
+            ))}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
 
 export type CurhatDailySummaryItem = {
   id: string;
@@ -405,6 +531,7 @@ export function CurhatPage({
         result.userEntry,
         ...(result.assistantEntry ? [result.assistantEntry] : []),
       ]);
+      window.dispatchEvent(new Event("familycradle:curhat-saved"));
       setDraftText("");
       if (pendingAudio?.previewUrl)
         URL.revokeObjectURL(pendingAudio.previewUrl);
@@ -502,19 +629,28 @@ export function CurhatPage({
 
         {recentDates.length > 0 && (
           <div className="curhat-recent-dates">
-            <span className="curhat-recent-label">
-              {t("curhatSavedSummariesLabel", "Ringkasan tersimpan:")}
-            </span>
-            {recentDates.slice(0, 6).map((d) => (
-              <button
-                key={d}
-                type="button"
-                className={`curhat-date-chip ${d === selectedDate ? "is-active" : ""}`}
-                onClick={() => setSelectedDate(d)}
-              >
-                {d}
-              </button>
-            ))}
+            <div className="curhat-recent-head">
+              <span className="curhat-recent-label">
+                {t("curhatSavedSummariesLabel", "Ringkasan tersimpan:")}
+              </span>
+              <span className="curhat-retention-pill">
+                {isEn ? "Last 7 days" : "7 hari terakhir"}
+              </span>
+            </div>
+            <div className="curhat-recent-rail" role="list">
+              {recentDates.slice(0, 7).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  role="listitem"
+                  title={d}
+                  className={`curhat-date-chip ${d === selectedDate ? "is-active" : ""}`}
+                  onClick={() => setSelectedDate(d)}
+                >
+                  {formatSummaryChipDate(d, todayStr, isEn)}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -664,7 +800,68 @@ export function CurhatPage({
                     durationSec={entry.durationSec}
                   />
                 )}
-                <p className="curhat-bubble-text">{entry.content}</p>
+                {entry.role === "assistant" ? (
+                  <FormattedCurhatText content={entry.content} />
+                ) : (
+                  <p className="curhat-bubble-text">{entry.content}</p>
+                )}
+                {entry.role === "assistant" && entry.aiUsage && (
+                  <details className="curhat-usage-details">
+                    <summary className="curhat-usage-summary">
+                      <span className="curhat-usage-summary-left">
+                        <span aria-hidden="true">⚡</span>
+                        {entry.aiUsage.estimatedCostIdr !== null && (
+                          <span className="curhat-usage-cost">
+                            {formatEstimatedIdr(entry.aiUsage.estimatedCostIdr)}
+                          </span>
+                        )}
+                        <span>
+                          {entry.aiUsage.totalTokens.toLocaleString("en-US")}{" "}
+                          tok
+                        </span>
+                      </span>
+                      <span className="curhat-usage-chevron" aria-hidden="true">
+                        ▾
+                      </span>
+                    </summary>
+                    <div className="curhat-usage-panel">
+                      {entry.aiUsage.model && (
+                        <div className="curhat-usage-model">
+                          <span>Model:</span>
+                          <code>{entry.aiUsage.model}</code>
+                        </div>
+                      )}
+                      <div className="curhat-usage-grid">
+                        <span>
+                          In:{" "}
+                          <strong>
+                            {entry.aiUsage.inputTokens.toLocaleString("en-US")}
+                          </strong>
+                        </span>
+                        <span>
+                          Out:{" "}
+                          <strong>
+                            {entry.aiUsage.outputTokens.toLocaleString("en-US")}
+                          </strong>
+                        </span>
+                        <span>
+                          Think:{" "}
+                          <strong>
+                            {entry.aiUsage.thinkingTokens.toLocaleString(
+                              "en-US",
+                            )}
+                          </strong>
+                        </span>
+                        {entry.aiUsage.costUsd !== null && (
+                          <span>
+                            USD:{" "}
+                            <strong>${entry.aiUsage.costUsd.toFixed(6)}</strong>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </details>
+                )}
               </article>
             );
           })

@@ -6,6 +6,7 @@ import { isModuleEnabled } from "@familycradle/shared";
 import type { TrackableModule } from "@familycradle/shared";
 import { formatChildLiveAge } from "../lib/childAge";
 import { loadFamilySnapshot, saveFamilySnapshot } from "../lib/offlineCache";
+import { useOnboarding } from "../features/onboarding/OnboardingContext";
 import { ChildAvatar } from "./ChildAvatar";
 import {
   computeDrawerBadges,
@@ -184,6 +185,12 @@ export function SideDrawerMenu({
   const { i18n, t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
+  const {
+    state: onboardingState,
+    hydrated: onboardingHydrated,
+    reopenChecklist,
+    replaySpotlight,
+  } = useOnboarding();
   const [badges, setBadges] = useState<DrawerBadgeCounts>(EMPTY_DRAWER_BADGES);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -580,6 +587,59 @@ export function SideDrawerMenu({
             <>
               {renderGroup(t("drawerSectionHealth", "Health"), healthItems)}
               {renderGroup(t("drawerSectionDaily", "Daily care"), dailyItems)}
+              {onboardingHydrated && (
+                <section
+                  className="side-drawer-group"
+                  aria-label={t("onbDrawerSection")}
+                >
+                  <p className="side-drawer-group-label">
+                    {t("onbDrawerSection")}
+                  </p>
+                  <ul className="side-drawer-list">
+                    {!onboardingState.checklistCompletedAt && (
+                      <li>
+                        <button
+                          type="button"
+                          className="side-drawer-item"
+                          onClick={() => {
+                            reopenChecklist();
+                            go("/today");
+                          }}
+                        >
+                          <span className="side-drawer-item-icon is-amber">
+                            {ICONS.sparkles}
+                          </span>
+                          <span className="side-drawer-item-label">
+                            {t("onbClEyebrow")}
+                          </span>
+                          {onboardingState.checklistSnoozedUntil && (
+                            <span className="side-drawer-badge is-info">
+                              {t("onbDrawerSnoozedBadge")}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    )}
+                    <li>
+                      <button
+                        type="button"
+                        className="side-drawer-item"
+                        onClick={() => {
+                          replaySpotlight();
+                          go("/today");
+                        }}
+                      >
+                        <span className="side-drawer-item-icon is-sky">
+                          {ICONS.handover}
+                        </span>
+                        <span className="side-drawer-item-label">
+                          {t("onbReplayTour")}
+                        </span>
+                      </button>
+                    </li>
+                  </ul>
+                </section>
+              )}
               {isCaregiver && (
                 <p className="side-drawer-caregiver-note">
                   {t(

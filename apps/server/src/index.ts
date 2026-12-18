@@ -129,6 +129,9 @@ async function initApi(env: Environment, log: Logger) {
     apiRateLimitMiddleware: apiRateLimitMiddleware(database.db),
     apiRouter,
     authHandler: toNodeHandler(auth),
+    googleAuthEnabled: Boolean(
+      env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET,
+    ),
     internalPurgeHandler: internalJobs.purge,
     internalReminderHandler: internalJobs.reminders,
     logger: log,

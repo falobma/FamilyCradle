@@ -59,7 +59,12 @@ export type FamilyInvite = {
 };
 
 export type PortalPhase =
-  "loading" | "signed-out" | "families" | "new-family" | "family";
+  | "loading"
+  | "signed-out"
+  | "consent"
+  | "families"
+  | "new-family"
+  | "family";
 
 export type ReminderSetting = {
   childId: string;

@@ -1,0 +1,1 @@
+ALTER TABLE `curhat_entry` ADD `ai_usage_json` text;

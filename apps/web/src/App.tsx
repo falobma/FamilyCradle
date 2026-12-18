@@ -18,6 +18,7 @@ import { SparklesIcon } from "./components/ui/icons/sparkles";
 import { FamilyPortal } from "./features/family/FamilyPortal";
 import type { FamilyContextSummary } from "./features/family/FamilyPortal";
 import { PENDING_INVITE_STORAGE_KEY } from "./features/family/JoinFamilyPanel";
+import { OnboardingProvider } from "./features/onboarding/OnboardingContext";
 import { PrivacyPage, TermsPage } from "./features/legal/LegalPages";
 import { clearOfflineCache, loadSessionSnapshot } from "./lib/offlineCache";
 import {
@@ -123,7 +124,7 @@ function routeToDailySection(
   return undefined;
 }
 
-function App() {
+function AppContent() {
   const { i18n, t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
@@ -418,6 +419,39 @@ function App() {
     window.dispatchEvent(new Event("familycradle:sign-out"));
   }, []);
 
+  useEffect(() => {
+    const onSetTheme = (event: Event) => {
+      const next = (event as CustomEvent<{ theme?: Theme }>).detail?.theme;
+      if (next && themes.some(({ value }) => value === next)) {
+        writeStorage("familycradle.theme", next);
+        setTheme(next);
+        if (signedIn && (next === "auto" || next === "light" || next === "dark")) {
+          const nightMode =
+            next === "dark" ? "on" : next === "light" ? "off" : "auto";
+          void fetch("/api/me", {
+            method: "PATCH",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ nightMode }),
+          }).catch(() => undefined);
+        }
+      }
+    };
+    const onToggleDim = () => {
+      setDimScreen((current) => {
+        const next = !current;
+        writeStorage("familycradle.dimScreen", next ? "1" : "0");
+        return next;
+      });
+    };
+    window.addEventListener("familycradle:set-theme", onSetTheme);
+    window.addEventListener("familycradle:toggle-dim", onToggleDim);
+    return () => {
+      window.removeEventListener("familycradle:set-theme", onSetTheme);
+      window.removeEventListener("familycradle:toggle-dim", onToggleDim);
+    };
+  }, [signedIn]);
+
   const portalView = routeToPortalView(location.pathname);
   const healthSection = routeToHealthSection(location.pathname);
   const dailySection = routeToDailySection(location.pathname);
@@ -439,6 +473,7 @@ function App() {
         void navigate(tab ? `/settings?tab=${tab}` : "/settings")
       }
       onOpenToday={() => void navigate("/today")}
+      onChangeLanguage={changeLanguage}
       resetToken={resetToken}
       onReturnToSignIn={() => {
         void navigate("/account", { replace: true });
@@ -782,6 +817,14 @@ function App() {
         </div>
       )}
     </div>
+  );
+}
+
+function App() {
+  return (
+    <OnboardingProvider>
+      <AppContent />
+    </OnboardingProvider>
   );
 }
 

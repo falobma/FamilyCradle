@@ -127,4 +127,62 @@ describe("/api/me", () => {
       lastActiveFamilyId: familyId,
     });
   });
+
+  it("reports consentRequired for OAuth users and records legal consent via POST /api/me/consent", async () => {
+    const oauthUserId = "019ac600-0000-7000-8000-000000000799";
+    await db.insert(user).values({
+      id: oauthUserId,
+      name: "Google Parent",
+      email: "google-parent@gmail.com",
+      emailVerified: true,
+      termsAccepted: false,
+      privacyAccepted: false,
+      adultConfirmed: false,
+      authorizedCaregiver: false,
+      tosAcceptedAt: new Date(),
+      tosVersion: "terms-1/privacy-1",
+    });
+    await db.insert(userProfile).values({
+      userId: oauthUserId,
+      displayName: "Google Parent",
+      tosAcceptedAt: now,
+      tosVersion: "terms-1/privacy-1",
+    });
+
+    const beforeRes = await request(app)
+      .get("/api/me")
+      .set("x-test-user", oauthUserId);
+    expect(beforeRes.status).toBe(200);
+    expect(beforeRes.body.consentRequired).toBe(true);
+    expect(beforeRes.body.hasPassword).toBe(false);
+
+    const badConsent = await request(app)
+      .post("/api/me/consent")
+      .set("x-test-user", oauthUserId)
+      .send({
+        termsAccepted: true,
+        privacyAccepted: false,
+        adultConfirmed: true,
+        authorizedCaregiver: true,
+      });
+    expect(badConsent.status).toBe(400);
+
+    const okConsent = await request(app)
+      .post("/api/me/consent")
+      .set("x-test-user", oauthUserId)
+      .send({
+        termsAccepted: true,
+        privacyAccepted: true,
+        adultConfirmed: true,
+        authorizedCaregiver: true,
+      });
+    expect(okConsent.status).toBe(200);
+    expect(okConsent.body).toEqual({ ok: true, consentRequired: false });
+
+    const afterRes = await request(app)
+      .get("/api/me")
+      .set("x-test-user", oauthUserId);
+    expect(afterRes.status).toBe(200);
+    expect(afterRes.body.consentRequired).toBe(false);
+  });
 });

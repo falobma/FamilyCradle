@@ -148,6 +148,20 @@
       "when": 1797524866562,
       "tag": "0020_faulty_sabretooth",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1797560766421,
+      "tag": "0021_slippery_la_nuit",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1797563054100,
+      "tag": "0022_dry_calypso",
+      "breakpoints": true
     }
   ]
 }

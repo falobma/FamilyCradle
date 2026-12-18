@@ -40,6 +40,8 @@ const EnvironmentSchema = z
     VAPID_PUBLIC_KEY: z.string().min(1).optional(),
     VAPID_PRIVATE_KEY: z.string().min(1).optional(),
     VAPID_SUBJECT: z.string().min(1).optional(),
+    GOOGLE_CLIENT_ID: z.string().min(1).optional(),
+    GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
     LOG_LEVEL: z
       .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
       .default("info"),
@@ -61,6 +63,16 @@ const EnvironmentSchema = z
       path: ["VAPID_PUBLIC_KEY"],
       message:
         "VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, and VAPID_SUBJECT must be configured together.",
+    },
+  )
+  .refine(
+    (environment) =>
+      Boolean(environment.GOOGLE_CLIENT_ID) ===
+      Boolean(environment.GOOGLE_CLIENT_SECRET),
+    {
+      path: ["GOOGLE_CLIENT_ID"],
+      message:
+        "GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be configured together.",
     },
   )
   .refine(

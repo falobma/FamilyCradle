@@ -20,6 +20,7 @@ import {
   family,
   familyMember,
   familyRevCounter,
+  growthMeasurement,
   logEntry,
   schema,
   user,
@@ -39,6 +40,7 @@ const dbPath = join(tmpdir(), `family-curhat-${randomUUID()}.db`);
 const client = createClient({ url: `file:${dbPath.replaceAll("\\", "/")}` });
 const db = drizzle(client, { schema });
 let curhatProviderCalls = 0;
+let lastCurhatPrompt: { system: string; userPrompt: string } | null = null;
 
 const apiRouter = Router();
 apiRouter.use(createFamilyRouter(db));
@@ -46,8 +48,9 @@ apiRouter.use(
   createCurhatRouter(db, {
     model: "test-model",
     now: () => currentTime,
-    provider: async ({ jsonSchema }) => {
+    provider: async ({ system, userPrompt, jsonSchema }) => {
       curhatProviderCalls += 1;
+      lastCurhatPrompt = { system, userPrompt };
       if (jsonSchema) {
         return JSON.stringify({
           headline: "Hari ceria bersama Zoya",
@@ -56,7 +59,18 @@ apiRouter.use(
           highlights: ["4x menyusu langsung", "Tidur siang pulas"],
         });
       }
-      return "Hebat banget Bunda! Semangat terus merawat Zoya hari ini.";
+      return {
+        text: "Hebat banget Bunda! Semangat terus merawat Zoya hari ini.",
+        usage: {
+          model: "test-model",
+          inputTokens: 480,
+          outputTokens: 75,
+          thinkingTokens: 40,
+          totalTokens: 595,
+          costUsd: 0.000264,
+          estimatedCostIdr: 4.36,
+        },
+      };
     },
   }),
 );
@@ -209,11 +223,13 @@ describe("Curhat ke AI, child photo, and milk AI insight", () => {
 
   beforeEach(async () => {
     curhatProviderCalls = 0;
+    lastCurhatPrompt = null;
     await db.delete(aiUsage);
     await db.delete(curhatAudio);
     await db.delete(curhatEntry);
     await db.delete(curhatDailySummary);
     await db.delete(childPhoto);
+    await db.delete(growthMeasurement);
     await db.delete(logEntry);
   });
 
@@ -440,5 +456,99 @@ describe("Curhat ke AI, child photo, and milk AI insight", () => {
     expect(res.status).toBe(200);
     expect(res.body.kind).toBe("milk_suggestion");
     expect(res.body.content.headline).toContain("Zoya");
+  });
+
+  it("includes infant age, latest growth weight, feeding mode, local time, and routine details in AI Companion prompt", async () => {
+    await db.insert(growthMeasurement).values({
+      id: "019ac600-0000-7000-8000-000000000301",
+      familyId,
+      childId,
+      measuredAt: "2026-12-15",
+      weightG: 3450,
+      lengthMm: 505,
+      createdBy: userId,
+      updatedBy: userId,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    await db.insert(logEntry).values([
+      {
+        id: "019ac600-0000-7000-8000-000000000302",
+        familyId,
+        childId,
+        type: "bottle",
+        status: "completed",
+        startedAt: "2026-12-16T03:00:00.000Z",
+        amountMl: 60,
+        details: JSON.stringify({ milkType: "asip", leftoverMl: 10 }),
+        createdBy: userId,
+        createdAt: nowIso,
+        updatedBy: userId,
+        updatedAt: nowIso,
+      },
+      {
+        id: "019ac600-0000-7000-8000-000000000303",
+        familyId,
+        childId,
+        type: "bottle",
+        status: "completed",
+        startedAt: "2026-12-15T06:00:00.000Z",
+        amountMl: 70,
+        details: JSON.stringify({ milkType: "formula" }),
+        createdBy: userId,
+        createdAt: nowIso,
+        updatedBy: userId,
+        updatedAt: nowIso,
+      },
+    ]);
+
+    const res = await request(app)
+      .post(`/api/children/${childId}/curhat`)
+      .set("x-test-user", userId)
+      .send({
+        entryDate: "2026-12-16",
+        inputMode: "text",
+        content: "how much does Zoya need based on her age?",
+        language: "en",
+      });
+
+    expect(res.status).toBe(201);
+    expect(lastCurhatPrompt).not.toBeNull();
+    expect(lastCurhatPrompt?.userPrompt).toContain("4 days old (born 2026-12-12)");
+    expect(lastCurhatPrompt?.userPrompt).toContain("Sex: female");
+    expect(lastCurhatPrompt?.userPrompt).toContain("Feeding mode: mixed");
+    expect(lastCurhatPrompt?.userPrompt).toContain("3.45 kg (3450 g");
+    expect(lastCurhatPrompt?.userPrompt).toContain("50.5 cm");
+    expect(lastCurhatPrompt?.userPrompt).toContain("50ml ASIP/breastmilk");
+    expect(lastCurhatPrompt?.userPrompt).toContain("Prior 7-day baseline (1 logged day): avg 70ml bottle/day");
+    expect(lastCurhatPrompt?.userPrompt).toContain("19:00 (Asia/Jakarta)");
+    expect(lastCurhatPrompt?.system).toContain("NEVER ask the parent for the baby's age, weight, or feeding mode");
+    expect(res.body.assistantEntry?.aiUsage).toEqual({
+      model: "test-model",
+      inputTokens: 480,
+      outputTokens: 75,
+      thinkingTokens: 40,
+      totalTokens: 595,
+      costUsd: 0.000264,
+      estimatedCostIdr: 4.36,
+    });
+
+    const listRes = await request(app)
+      .get(`/api/children/${childId}/curhat?date=2026-12-16`)
+      .set("x-test-user", userId);
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.hasAnyEntry).toBe(true);
+    const savedAssistant = (
+      listRes.body.entries as Array<{ role: string; aiUsage?: unknown }>
+    ).find((e) => e.role === "assistant");
+    expect(savedAssistant?.aiUsage).toEqual(res.body.assistantEntry?.aiUsage);
+
+    // Even when querying a different day with no entries, hasAnyEntry remains true
+    const otherDayRes = await request(app)
+      .get(`/api/children/${childId}/curhat?date=2026-12-17`)
+      .set("x-test-user", userId);
+    expect(otherDayRes.status).toBe(200);
+    expect(otherDayRes.body.entries).toEqual([]);
+    expect(otherDayRes.body.hasAnyEntry).toBe(true);
   });
 });

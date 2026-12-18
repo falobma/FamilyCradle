@@ -1,4 +1,4 @@
-import { and, isNotNull, lte, sql } from "drizzle-orm";
+import { and, isNotNull, lt, lte, or, sql } from "drizzle-orm";
 import type { createDatabase } from "./db/client.js";
 import {
   apiRateLimit,
@@ -6,6 +6,7 @@ import {
   child,
   childMilestone,
   childVaccine,
+  curhatDailySummary,
   curhatEntry,
   family,
   growthMeasurement,
@@ -16,6 +17,8 @@ import {
 
 type Database = ReturnType<typeof createDatabase>["db"];
 const RESTORE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const CURHAT_RETENTION_DAYS = 7;
+const CURHAT_RETENTION_MS = CURHAT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 const AUDIT_RETENTION_MS = 365 * 24 * 60 * 60 * 1000;
 
 export async function purgeExpiredData(db: Database, now = new Date()) {
@@ -23,6 +26,10 @@ export async function purgeExpiredData(db: Database, now = new Date()) {
   const softDeleteCutoff = new Date(
     now.valueOf() - RESTORE_WINDOW_MS,
   ).toISOString();
+  const curhatCutoff = new Date(
+    now.valueOf() - CURHAT_RETENTION_MS,
+  ).toISOString();
+  const curhatCutoffDate = curhatCutoff.slice(0, 10);
   const auditCutoff = new Date(
     now.valueOf() - AUDIT_RETENTION_MS,
   ).toISOString();
@@ -103,11 +110,17 @@ export async function purgeExpiredData(db: Database, now = new Date()) {
     const curhatEntries = await tx
       .delete(curhatEntry)
       .where(
-        and(
-          isNotNull(curhatEntry.deletedAt),
-          lte(curhatEntry.deletedAt, softDeleteCutoff),
+        or(
+          and(
+            isNotNull(curhatEntry.deletedAt),
+            lte(curhatEntry.deletedAt, softDeleteCutoff),
+          ),
+          lte(curhatEntry.createdAt, curhatCutoff),
         ),
       );
+    const curhatSummaries = await tx
+      .delete(curhatDailySummary)
+      .where(lt(curhatDailySummary.summaryDate, curhatCutoffDate));
     const audit = await tx
       .delete(auditLog)
       .where(lte(auditLog.at, auditCutoff));
@@ -127,6 +140,7 @@ export async function purgeExpiredData(db: Database, now = new Date()) {
       purgedMilestones: milestones.rowsAffected,
       purgedFoods: foods.rowsAffected,
       purgedCurhatEntries: curhatEntries.rowsAffected,
+      purgedCurhatSummaries: curhatSummaries.rowsAffected,
       purgedAuditRows: audit.rowsAffected,
       purgedRateLimitRows: staleRateLimits.rowsAffected,
     };

@@ -43,6 +43,7 @@ export const userProfile = sqliteTable("user_profile", {
   nightEnd: text("night_end").notNull().default("06:00"),
   lastActiveFamilyId: text("last_active_family_id"),
   lastActiveChildId: text("last_active_child_id"),
+  onboardingState: text("onboarding_state"),
   tosAcceptedAt: text("tos_accepted_at").notNull(),
   tosVersion: text("tos_version").notNull(),
 });
@@ -876,6 +877,7 @@ export const curhatEntry = sqliteTable(
       .notNull()
       .default(false),
     durationSec: integer("duration_sec"),
+    aiUsageJson: text("ai_usage_json"),
     createdAt: text("created_at").notNull(),
     deletedAt: text("deleted_at"),
     rev: integer("rev").notNull().default(1),

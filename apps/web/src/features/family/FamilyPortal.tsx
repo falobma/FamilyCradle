@@ -8,7 +8,6 @@ import {
 } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { OptionSelector } from "../../components/OptionSelector";
 import { useNavigate, useSearchParams } from "react-router";
 import {
   parseEnabledModules,
@@ -24,16 +23,26 @@ import {
   DeletedFamiliesList,
   ProfileCard,
 } from "./AccountSection";
-import { ResetPasswordCard, SignedOutAuthCard } from "./AuthViews";
+import {
+  LegalConsentCard,
+  ResetPasswordCard,
+  SignedOutAuthCard,
+} from "./AuthViews";
 import { ChildrenSection } from "./ChildrenSection";
 import {
   FamilyQuickLogCard,
   FamilySettingsSection,
   TrackedModulesCard,
 } from "./FamilySettingsSection";
-import { JoinFamilyPanel } from "./JoinFamilyPanel";
 import { MembersSection } from "./MembersSection";
 import { ScheduleSettings } from "./ScheduleSettings";
+import { GettingStartedChecklist } from "../onboarding/GettingStartedChecklist";
+import { ModuleTipBanner } from "../onboarding/ModuleTipBanner";
+import { useOnboarding } from "../onboarding/OnboardingContext";
+import { SettingsQuickMap } from "../onboarding/SettingsQuickMap";
+import { SetupWizard } from "../onboarding/SetupWizard";
+import type { WizardStage } from "../onboarding/SetupWizard";
+import { TodaySpotlight } from "../onboarding/TodaySpotlight";
 import {
   clearOfflineCache,
   isRetryableFailure,
@@ -98,6 +107,7 @@ export function FamilyPortal({
   onSessionChange,
   onOpenSettings,
   onOpenToday,
+  onChangeLanguage,
   resetToken,
   onReturnToSignIn,
 }: {
@@ -130,11 +140,22 @@ export function FamilyPortal({
     tab?: "children" | "modules" | "routines" | "members" | "account",
   ) => void;
   onOpenToday?: () => void;
+  onChangeLanguage?: (code: "id" | "en" | "mixed") => void;
   resetToken?: string | null;
   onReturnToSignIn?: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const onboarding = useOnboarding();
+  const {
+    hydrateFromProfile,
+    clearOnSignOut,
+    completeWizard,
+    markChecklistManualDone,
+    reopenChecklist,
+    replaySpotlight,
+    resetAllTips,
+  } = onboarding;
   const tRef = useRef(t);
   useEffect(() => {
     tRef.current = t;
@@ -147,6 +168,8 @@ export function FamilyPortal({
     null,
   );
   const [resetRequestOpen, setResetRequestOpen] = useState(false);
+  const [googleAuthEnabled, setGoogleAuthEnabled] = useState(false);
+  const [hasPassword, setHasPassword] = useState(true);
   const [user, setUser] = useState<User | null>(null);
   const [displayNameDraft, setDisplayNameDraft] = useState("");
   const [families, setFamilies] = useState<FamilySummary[]>([]);
@@ -201,6 +224,7 @@ export function FamilyPortal({
   };
   const [runningTimers, setRunningTimers] = useState<Entry[]>([]);
   const [timerServerOffsetMs, setTimerServerOffsetMs] = useState(0);
+  const [wizardStage, setWizardStage] = useState<WizardStage | null>(null);
 
   useEffect(() => {
     if (phase !== "family" || !familyDetails) return;
@@ -331,18 +355,48 @@ export function FamilyPortal({
         setUser(null);
         setFamilyDetails(null);
         onSessionChange?.(false);
+        const authError = searchParams.get("error");
+        if (authError) {
+          if (authError === "signup_disabled") {
+            setAuthMode("sign-up");
+            setError(tRef.current("googleAccountNotFound"));
+          } else if (authError === "access_denied") {
+            setError(tRef.current("googleSignInCancelled"));
+          } else {
+            setError(tRef.current("googleSignInFailed"));
+          }
+          setSearchParams(
+            (current) => {
+              const next = new URLSearchParams(current);
+              next.delete("error");
+              next.delete("error_description");
+              return next;
+            },
+            { replace: true },
+          );
+        }
         setPhase("signed-out");
         return;
       }
       setUser(session.user);
       setDisplayNameDraft(session.user.name);
-      void apiRequest<{ profile?: { displayName?: string } | null }>("/api/me")
-        .then((me) => {
-          if (me.profile?.displayName) {
-            setDisplayNameDraft(me.profile.displayName);
-          }
-        })
-        .catch(() => {});
+      const me = await apiRequest<{
+        profile?: { displayName?: string; onboardingState?: unknown } | null;
+        consentRequired?: boolean;
+        hasPassword?: boolean;
+      }>("/api/me").catch(() => null);
+      if (me?.profile?.displayName) {
+        setDisplayNameDraft(me.profile.displayName);
+      }
+      hydrateFromProfile(session.user.id, me?.profile?.onboardingState ?? null);
+      if (typeof me?.hasPassword === "boolean") {
+        setHasPassword(me.hasPassword);
+      }
+      if (me?.consentRequired === true) {
+        onSessionChange?.(false);
+        setPhase("consent");
+        return;
+      }
       onSessionChange?.(true);
       await loadFamilies(session.user);
     } catch (requestError) {
@@ -362,13 +416,34 @@ export function FamilyPortal({
       );
       setPhase("signed-out");
     }
-  }, [loadFamilies, onSessionChange]);
+  }, [
+    hydrateFromProfile,
+    loadFamilies,
+    onSessionChange,
+    searchParams,
+    setSearchParams,
+  ]);
 
   useEffect(() => {
     if (view === "reset-password" || hasInitializedRef.current) return;
     hasInitializedRef.current = true;
     void Promise.resolve().then(initialize);
   }, [initialize, view]);
+
+  useEffect(() => {
+    if (phase !== "signed-out") return;
+    let active = true;
+    void apiRequest<{ google?: boolean } | null>("/api/auth-providers")
+      .then((res) => {
+        if (active && res && typeof res.google === "boolean") {
+          setGoogleAuthEnabled(res.google);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [phase]);
 
   const handleRunningTimersChange = useCallback(
     (timers: Entry[], offsetMs: number) => {
@@ -480,6 +555,37 @@ export function FamilyPortal({
     setAuthMode("sign-in");
   }
 
+  async function signInWithGoogle(requestSignUp: boolean) {
+    setVerificationEmail(null);
+    const result = await apiRequest<{ url?: string; redirect?: boolean }>(
+      "/api/auth/sign-in/social",
+      "POST",
+      {
+        provider: "google",
+        requestSignUp,
+        callbackURL: `${window.location.origin}/today`,
+        errorCallbackURL: `${window.location.origin}/account`,
+      },
+    );
+    if (result?.url) {
+      window.location.assign(result.url);
+      return;
+    }
+    throw new Error(t("googleSignInFailed"));
+  }
+
+  async function acceptLegalConsent() {
+    await apiRequest("/api/me/consent", "POST", {
+      termsAccepted: true,
+      privacyAccepted: true,
+      adultConfirmed: true,
+      authorizedCaregiver: true,
+    });
+    if (!user) return;
+    onSessionChange?.(true);
+    await loadFamilies(user);
+  }
+
   async function resendVerificationEmail(email: string) {
     try {
       await apiRequest("/api/auth/send-verification-email", "POST", {
@@ -524,7 +630,10 @@ export function FamilyPortal({
     onReturnToSignIn?.();
   }
 
-  async function createFamily(form: FormData) {
+  async function createFamily(
+    form: FormData,
+    options?: { enterWizard?: boolean },
+  ) {
     const result = await apiRequest<{ id: string }>("/api/families", "POST", {
       name: form.get("familyName"),
       myRole: form.get("role"),
@@ -534,15 +643,95 @@ export function FamilyPortal({
     );
     setFamilies(refreshed.items);
     await selectFamily(result.id);
+    if (options?.enterWizard) {
+      setWizardStage({ kind: "step2", familyId: result.id });
+    }
   }
 
-  async function joinFamily(familyId: string) {
+  async function joinFamily(
+    familyId: string,
+    options?: { enterPartnerWelcome?: boolean },
+  ) {
     const result = await apiRequest<{ items: FamilySummary[] }>(
       "/api/families",
     );
-    setFamilies(result.items);
+    setFamilies(refreshedItemsOr(result.items));
     await selectFamily(familyId);
+    if (options?.enterPartnerWelcome) {
+      setWizardStage({ kind: "partner-welcome", familyId });
+    }
   }
+
+  function refreshedItemsOr(items: FamilySummary[]) {
+    return items;
+  }
+
+  async function createChildFromWizard(form: FormData): Promise<string | null> {
+    if (!familyDetails) return null;
+    const dob = String(form.get("dateOfBirth") ?? "").trim() || null;
+    await apiRequest(`/api/families/${familyDetails.id}/children`, "POST", {
+      name: form.get("childName"),
+      sex: form.get("sex"),
+      dateOfBirth: dob,
+      birthWeightG: Number(form.get("birthWeightG")),
+      ...buildOptionalChildFields(form, false),
+    });
+    const updated = await apiRequest<FamilyDetails>(
+      `/api/families/${familyDetails.id}`,
+    );
+    setFamilyDetails(normalizeFamilyDetails(updated));
+    setWizardStage({
+      kind: "step3",
+      familyId: familyDetails.id,
+      childDob: dob,
+    });
+    return dob;
+  }
+
+  async function quickCreateInviteForWizard(): Promise<string | null> {
+    if (!familyDetails) return null;
+    const result = await apiRequest<{ code: string }>(
+      `/api/families/${familyDetails.id}/invites`,
+      "POST",
+      { targetRole: "parent" },
+    );
+    const activeInvites = await apiRequest<{
+      items: Array<FamilyInvite & { status: string }>;
+    }>(`/api/families/${familyDetails.id}/invites`);
+    setInvites(
+      activeInvites.items.filter((invite) => invite.status === "active"),
+    );
+    return result.code;
+  }
+
+  async function finishCreatorWizard(options: {
+    modules: TrackableModule[];
+    invitedPartner: boolean;
+  }) {
+    if (familyDetails) {
+      await saveEnabledModules(options.modules, { skipPlanCheck: true });
+    }
+    if (options.invitedPartner) {
+      markChecklistManualDone("invite");
+    }
+    completeWizard({ joinedViaInvite: false, startSpotlight: true });
+    setWizardStage(null);
+    onOpenToday?.();
+  }
+
+  function finishPartnerWizard(startSpotlight: boolean) {
+    completeWizard({ joinedViaInvite: true, startSpotlight });
+    setWizardStage(null);
+    onOpenToday?.();
+  }
+
+  const handleWizardLanguage = (code: "id" | "en" | "mixed") => {
+    if (onChangeLanguage) {
+      onChangeLanguage(code);
+    } else {
+      void i18n.changeLanguage(code);
+    }
+  };
 
   async function createChild(form: FormData) {
     if (!familyDetails) return;
@@ -901,6 +1090,8 @@ export function FamilyPortal({
       setDeletedFamilies([]);
       setFamilyDetails(null);
       setInvites([]);
+      setWizardStage(null);
+      clearOnSignOut();
       setPhase("signed-out");
       onSessionChange?.(false);
     } catch (requestError) {
@@ -950,14 +1141,25 @@ export function FamilyPortal({
     setBusy(true);
     setError("");
     try {
+      const body = hasPassword ? { password } : {};
       const response = await fetch("/api/auth/delete-user", {
         method: "POST",
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify(body),
       });
       const payload: unknown = await response.json().catch(() => null);
       if (!response.ok) {
+        const code =
+          typeof payload === "object" &&
+          payload !== null &&
+          "code" in payload &&
+          typeof payload.code === "string"
+            ? payload.code
+            : undefined;
+        if (!hasPassword && code === "SESSION_EXPIRED") {
+          throw new Error(t("deleteAccountReauthGoogle"));
+        }
         const message =
           typeof payload === "object" &&
           payload !== null &&
@@ -973,6 +1175,8 @@ export function FamilyPortal({
       setDeletedFamilies([]);
       setFamilyDetails(null);
       setInvites([]);
+      setWizardStage(null);
+      clearOnSignOut();
       setPhase("signed-out");
       onSessionChange?.(false);
     } catch (requestError) {
@@ -1024,15 +1228,28 @@ export function FamilyPortal({
           setVerificationEmail={setVerificationEmail}
           resetRequestOpen={resetRequestOpen}
           setResetRequestOpen={setResetRequestOpen}
+          googleAuthEnabled={googleAuthEnabled}
           busy={busy}
           setError={setError}
           setNotice={setNotice}
           onSubmitForm={submit}
           onSignIn={signIn}
           onSignUp={signUp}
+          onSignInWithGoogle={signInWithGoogle}
           onRequestPasswordReset={requestPasswordReset}
           onResendVerification={resendVerificationEmail}
           runAction={runAction}
+        />
+      )}
+
+      {phase === "consent" && user && view !== "reset-password" && (
+        <LegalConsentCard
+          userName={user.name}
+          userEmail={user.email}
+          busy={busy}
+          onSubmitForm={submit}
+          onAcceptConsent={acceptLegalConsent}
+          onSignOut={signOut}
         />
       )}
 
@@ -1046,39 +1263,51 @@ export function FamilyPortal({
         />
       )}
 
-      {phase === "new-family" && (
+      {(phase === "new-family" ||
+        (phase === "family" && wizardStage !== null)) && (
         <div className="portal-workspace">
-          <div className="portal-card">
-            <h2>{t("createFamily")}</h2>
-            <form
-              className="portal-form"
-              onSubmit={(event) =>
-                void submit(event, () =>
-                  createFamily(new FormData(event.currentTarget)),
-                )
+          <SetupWizard
+            stage={wizardStage ?? { kind: "step1" }}
+            familyDetails={familyDetails}
+            dateBounds={dateBounds}
+            busy={busy}
+            onChangeLanguage={handleWizardLanguage}
+            onCreateFamily={(form) =>
+              runAction(() => createFamily(form, { enterWizard: true }))
+            }
+            onJoinedFamily={(familyId) =>
+              runAction(() =>
+                joinFamily(familyId, { enterPartnerWelcome: true }),
+              )
+            }
+            onCreateChild={async (form) => {
+              let dob: string | null = null;
+              await runAction(async () => {
+                dob = await createChildFromWizard(form);
+              });
+              return dob;
+            }}
+            onSkipChild={() => {
+              if (familyDetails) {
+                setWizardStage({
+                  kind: "step3",
+                  familyId: familyDetails.id,
+                  childDob: null,
+                });
               }
-            >
-              <label>
-                {t("familyName")}
-                <input autoComplete="organization" name="familyName" required />
-              </label>
-              <label>
-                {t("yourRole")}
-                <OptionSelector
-                  defaultValue="mom"
-                  name="role"
-                  title={t("yourRole")}
-                >
-                  <option value="mom">{t("mom")}</option>
-                  <option value="dad">{t("dad")}</option>
-                </OptionSelector>
-              </label>
-              <button className="portal-primary" disabled={busy} type="submit">
-                {t("createFamily")}
-              </button>
-            </form>
-          </div>
-          <JoinFamilyPanel onJoined={joinFamily} />
+            }}
+            onQuickCreateInvite={async () => {
+              let code: string | null = null;
+              await runAction(async () => {
+                code = await quickCreateInviteForWizard();
+              });
+              return code;
+            }}
+            onFinishCreator={(opts) =>
+              runAction(() => finishCreatorWizard(opts))
+            }
+            onFinishPartner={finishPartnerWizard}
+          />
         </div>
       )}
 
@@ -1131,6 +1360,7 @@ export function FamilyPortal({
 
       {phase === "family" &&
         familyDetails &&
+        wizardStage === null &&
         view !== "today" &&
         runningTimers.length > 0 && (
           <PersistentTimersBanner
@@ -1145,8 +1375,26 @@ export function FamilyPortal({
 
       {phase === "family" &&
         familyDetails &&
+        wizardStage === null &&
         (view === "today" || view === "timeline" || view === "daily") && (
           <div className="portal-workspace">
+            {view === "today" && familyDetails.children.length > 0 && (
+              <GettingStartedChecklist
+                familyDetails={familyDetails}
+                invites={invites}
+                onOpenSettings={onOpenSettings}
+              />
+            )}
+            {view === "timeline" && <ModuleTipBanner tipId="timeline" />}
+            {view === "daily" && dailySection === "schedules" && (
+              <ModuleTipBanner tipId="schedules" />
+            )}
+            {view === "daily" && dailySection === "asip-stash" && (
+              <ModuleTipBanner tipId="asip" />
+            )}
+            {view === "daily" && dailySection === "handover" && (
+              <ModuleTipBanner tipId="handover" />
+            )}
             <Suspense
               fallback={<p className="portal-loading">{t("loading")}</p>}
             >
@@ -1172,13 +1420,26 @@ export function FamilyPortal({
                 onRunningTimersChange={handleRunningTimersChange}
               />
             </Suspense>
+            <TodaySpotlight active={view === "today"} />
           </div>
         )}
 
       {phase === "family" &&
         familyDetails &&
+        wizardStage === null &&
         (view === "health" || view === "ai-insights") && (
           <div className="portal-workspace">
+            {view === "ai-insights" ? (
+              <ModuleTipBanner tipId="insights" />
+            ) : healthSection === "illness" ? (
+              <ModuleTipBanner tipId="illness" />
+            ) : healthSection === "foods" ? (
+              <ModuleTipBanner tipId="foods" />
+            ) : healthSection === "report" ? (
+              <ModuleTipBanner tipId="report" />
+            ) : (
+              <ModuleTipBanner tipId="health" />
+            )}
             <Suspense
               fallback={<p className="portal-loading">{t("loading")}</p>}
             >
@@ -1210,29 +1471,36 @@ export function FamilyPortal({
           </div>
         )}
 
-      {phase === "family" && familyDetails && view === "curhat" && (
-        <div className="portal-workspace">
-          <Suspense fallback={<p className="portal-loading">{t("loading")}</p>}>
-            <CurhatPage
-              familyId={familyDetails.id}
-              childrenList={familyDetails.children}
-              selectedChild={
-                familyDetails.children.find((c) => c.id === activeChildId) ??
-                familyDetails.children.find(
-                  (c) => c.id === familyDetails.defaultChildId,
-                ) ??
-                familyDetails.children[0]
-              }
-              familyTimezone={familyDetails.timezone}
-              aiConsent={familyDetails.aiConsent}
-              onOpenSettings={() => onOpenSettings?.()}
-            />
-          </Suspense>
-        </div>
-      )}
+      {phase === "family" &&
+        familyDetails &&
+        wizardStage === null &&
+        view === "curhat" && (
+          <div className="portal-workspace">
+            <ModuleTipBanner tipId="curhat" />
+            <Suspense
+              fallback={<p className="portal-loading">{t("loading")}</p>}
+            >
+              <CurhatPage
+                familyId={familyDetails.id}
+                childrenList={familyDetails.children}
+                selectedChild={
+                  familyDetails.children.find((c) => c.id === activeChildId) ??
+                  familyDetails.children.find(
+                    (c) => c.id === familyDetails.defaultChildId,
+                  ) ??
+                  familyDetails.children[0]
+                }
+                familyTimezone={familyDetails.timezone}
+                aiConsent={familyDetails.aiConsent}
+                onOpenSettings={() => onOpenSettings?.()}
+              />
+            </Suspense>
+          </div>
+        )}
 
       {phase === "family" &&
         familyDetails &&
+        wizardStage === null &&
         view !== "today" &&
         view !== "timeline" &&
         view !== "daily" &&
@@ -1240,6 +1508,12 @@ export function FamilyPortal({
         view !== "ai-insights" &&
         view !== "curhat" && (
           <div className="portal-workspace settings-shell">
+            {view === "settings" && (
+              <SettingsQuickMap
+                activeTab={settingsTab}
+                onSelectTab={setSettingsTab}
+              />
+            )}
             <div className="settings-card settings-header-card">
               <div className="portal-family-title">
                 <div>
@@ -1379,11 +1653,51 @@ export function FamilyPortal({
               />
             )}
 
+            {view === "settings" && settingsTab === "account" && (
+              <div className="settings-card onb-account-guide-card">
+                <h3>✨ {t("onbAccountGuideTitle")}</h3>
+                <p className="portal-muted">{t("onbAccountGuideSub")}</p>
+                <div className="onb-account-guide-actions">
+                  <button
+                    type="button"
+                    className="portal-secondary"
+                    onClick={() => {
+                      replaySpotlight();
+                      onOpenToday?.();
+                    }}
+                  >
+                    🧭 {t("onbReplayTour")}
+                  </button>
+                  <button
+                    type="button"
+                    className="portal-secondary"
+                    onClick={() => {
+                      reopenChecklist();
+                      onOpenToday?.();
+                    }}
+                  >
+                    ✅ {t("onbReopenChecklist")}
+                  </button>
+                  <button
+                    type="button"
+                    className="portal-secondary"
+                    onClick={() => {
+                      resetAllTips();
+                      setNotice(t("onbTipsResetNotice"));
+                    }}
+                  >
+                    ↺ {t("onbResetAllTips")}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {(view !== "settings" || settingsTab === "account") && (
               <AccountSection
                 view={view}
                 familyDetails={familyDetails}
                 familiesCount={families.length}
+                hasPassword={hasPassword}
                 busy={busy}
                 deleteFamilyOpen={deleteFamilyOpen}
                 setDeleteFamilyOpen={setDeleteFamilyOpen}

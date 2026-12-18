@@ -1342,3 +1342,43 @@
 :root[data-theme="dark"] .side-drawer-signout:hover {
   background: rgb(217 102 90 / 16%);
 }
+
+:root[data-theme="dark"] .google-auth-button {
+  background: var(--surface-raised);
+  color: var(--color-night-text);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .google-auth-button:hover:not(:disabled) {
+  background: #3d3128;
+  border-color: var(--color-cocoa-400);
+}
+
+:root[data-theme="dark"] .auth-divider {
+  color: var(--color-cocoa-400);
+}
+
+:root[data-theme="dark"] .auth-divider::before,
+:root[data-theme="dark"] .auth-divider::after {
+  background: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .legal-modal-shell {
+  background: var(--surface-card);
+  color: var(--color-night-text);
+}
+
+:root[data-theme="dark"] .legal-modal-close {
+  background: var(--surface-raised);
+  color: var(--color-night-text);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="dark"] .legal-modal-tabs .portal-tab[aria-selected="true"] {
+  background: var(--surface-raised);
+  color: var(--color-night-text);
+}
+
+:root[data-theme="dark"] .legal-modal-footer {
+  border-top-color: var(--border-subtle);
+}

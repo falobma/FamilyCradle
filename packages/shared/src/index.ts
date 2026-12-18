@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { TRACKABLE_MODULES, TrackableModuleSchema } from "./modules.ts";
+import { OnboardingStateSchema } from "./onboarding.ts";
 
 export {
   wfaReferenceAtAge,
@@ -584,6 +585,7 @@ export const UpdateMeSchema = z
     nightEnd: TimeOfDaySchema.optional(),
     lastActiveFamilyId: UuidSchema.nullable().optional(),
     lastActiveChildId: UuidSchema.nullable().optional(),
+    onboardingState: OnboardingStateSchema.optional(),
   })
   .refine((value) => Object.keys(value).length > 0);
 
@@ -703,3 +705,4 @@ export * from "./health.ts";
 export * from "./schedule.ts";
 export * from "./medicine-plan.ts";
 export * from "./modules.ts";
+export * from "./onboarding.ts";
