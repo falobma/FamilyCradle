@@ -314,7 +314,7 @@ export function MedicineChecklistCard({
               {t("medChecklistOpenIllness")}
             </Link>
           )}
-          {canManagePlans && (
+          {canManagePlans && !showIllnessLink && (
             <button
               type="button"
               className="med-checklist-add-btn"
@@ -350,10 +350,11 @@ export function MedicineChecklistCard({
           {planStates.map((state) => {
             const { plan } = state;
             const unitLabel = formatMedUnitLabel(plan.unit, plan.dose, t);
+            const isFixed = plan.scheduleMode === "fixed_times";
             return (
               <div
                 key={plan.id}
-                className={`med-plan-row${
+                className={`med-plan-row${isFixed ? " is-fixed" : ""}${
                   state.isOverdue
                     ? " is-overdue"
                     : state.isDueNow
@@ -392,7 +393,7 @@ export function MedicineChecklistCard({
                       </small>
                     )}
                   </div>
-                  {canManagePlans && (
+                  {!isFixed && canManagePlans && (
                     <button
                       type="button"
                       className="med-plan-edit-btn"
@@ -406,79 +407,93 @@ export function MedicineChecklistCard({
                   )}
                 </div>
 
-                {plan.scheduleMode === "fixed_times" ? (
-                  <div className="med-slot-strip">
-                    {state.slots.map((slot) => {
-                      if (slot.status === "done" && slot.matchedLog) {
-                        const matched = slot.matchedLog;
+                {isFixed ? (
+                  <div className="med-fixed-actions">
+                    <div className="med-slot-strip">
+                      {state.slots.map((slot) => {
+                        if (slot.status === "done" && slot.matchedLog) {
+                          const matched = slot.matchedLog;
+                          return (
+                            <button
+                              key={slot.time}
+                              type="button"
+                              className="med-slot-pill is-done"
+                              onClick={() => onSelectEntry?.(matched.id)}
+                              title={t("medChecklistViewLog")}
+                            >
+                              <span className="med-slot-check" aria-hidden="true">
+                                ✓
+                              </span>
+                              <span className="med-slot-time">{slot.time}</span>
+                              <small className="med-slot-who">
+                                {matched.createdByDisplayName ?? t("done")} ·{" "}
+                                {formatClock(matched.startedAt)}
+                              </small>
+                            </button>
+                          );
+                        }
+
+                        const earlyRemaining =
+                          slot.timeMs - serverNow > 15 * 60_000
+                            ? slot.timeMs - serverNow
+                            : null;
+
                         return (
                           <button
                             key={slot.time}
                             type="button"
-                            className="med-slot-pill is-done"
-                            onClick={() => onSelectEntry?.(matched.id)}
-                            title={t("medChecklistViewLog")}
+                            className={`med-slot-pill is-${slot.status}`}
+                            onClick={() =>
+                              setCheckOffTarget({
+                                plan,
+                                slotTime: slot.time,
+                                name: plan.name,
+                                dose: plan.dose,
+                                unit: plan.unit,
+                                route: plan.route,
+                                concentration: plan.concentration,
+                                mealTiming: plan.mealTiming,
+                                instructions: plan.instructions,
+                                lastGivenBy: state.latestLog?.createdByDisplayName,
+                                lastGivenAt: state.latestLog?.startedAt,
+                                earlyRemainingMs: earlyRemaining,
+                                at24hCap: state.at24hCap,
+                                dosesLast24h: state.dosesLast24h,
+                                maxDosesPer24h: plan.maxDosesPer24h,
+                              })
+                            }
                           >
                             <span className="med-slot-check" aria-hidden="true">
-                              ✓
+                              {slot.status === "overdue"
+                                ? "!"
+                                : slot.status === "due"
+                                  ? "⏰"
+                                  : "○"}
                             </span>
                             <span className="med-slot-time">{slot.time}</span>
-                            <small className="med-slot-who">
-                              {matched.createdByDisplayName ?? t("done")} ·{" "}
-                              {formatClock(matched.startedAt)}
+                            <small className="med-slot-status-text">
+                              {slot.status === "overdue"
+                                ? t("medSlotOverdue")
+                                : slot.status === "due"
+                                  ? t("medSlotDueNow")
+                                  : t("medSlotCheckOff")}
                             </small>
                           </button>
                         );
-                      }
-
-                      const earlyRemaining =
-                        slot.timeMs - serverNow > 15 * 60_000
-                          ? slot.timeMs - serverNow
-                          : null;
-
-                      return (
-                        <button
-                          key={slot.time}
-                          type="button"
-                          className={`med-slot-pill is-${slot.status}`}
-                          onClick={() =>
-                            setCheckOffTarget({
-                              plan,
-                              slotTime: slot.time,
-                              name: plan.name,
-                              dose: plan.dose,
-                              unit: plan.unit,
-                              route: plan.route,
-                              concentration: plan.concentration,
-                              mealTiming: plan.mealTiming,
-                              instructions: plan.instructions,
-                              lastGivenBy: state.latestLog?.createdByDisplayName,
-                              lastGivenAt: state.latestLog?.startedAt,
-                              earlyRemainingMs: earlyRemaining,
-                              at24hCap: state.at24hCap,
-                              dosesLast24h: state.dosesLast24h,
-                              maxDosesPer24h: plan.maxDosesPer24h,
-                            })
-                          }
-                        >
-                          <span className="med-slot-check" aria-hidden="true">
-                            {slot.status === "overdue"
-                              ? "!"
-                              : slot.status === "due"
-                                ? "⏰"
-                                : "○"}
-                          </span>
-                          <span className="med-slot-time">{slot.time}</span>
-                          <small className="med-slot-status-text">
-                            {slot.status === "overdue"
-                              ? t("medSlotOverdue")
-                              : slot.status === "due"
-                                ? t("medSlotDueNow")
-                                : t("medSlotCheckOff")}
-                          </small>
-                        </button>
-                      );
-                    })}
+                      })}
+                    </div>
+                    {canManagePlans && (
+                      <button
+                        type="button"
+                        className="med-plan-edit-btn"
+                        onClick={() => {
+                          setEditingPlan(plan);
+                          setPlanModalOpen(true);
+                        }}
+                      >
+                        {t("edit")}
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="med-interval-bar">

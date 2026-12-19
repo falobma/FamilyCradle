@@ -8,10 +8,18 @@ import {
   useLocation,
   useNavigate,
 } from "react-router";
+import { IosInstallGuideModal } from "./components/IosInstallGuideModal";
 import { SideDrawerMenu } from "./components/SideDrawerMenu";
 import { SystemAnnouncementBanner } from "./components/SystemAnnouncementBanner";
 import { TopbarChildPill } from "./components/TopbarChildPill";
 import type { TopbarChild } from "./components/TopbarChildPill";
+import {
+  detectIosBrowser,
+  dismissInstallBannerPermanently,
+  isInstallBannerSuppressed,
+  isStandaloneApp,
+  snoozeInstallBannerOneWeek,
+} from "./lib/pwaInstall";
 import { ActivityIcon as PulseActivityIcon } from "./components/ui/icons/activity";
 import { ClockIcon } from "./components/ui/icons/clock";
 import { HomeIcon } from "./components/ui/icons/home";
@@ -19,6 +27,7 @@ import { SparklesIcon } from "./components/ui/icons/sparkles";
 import { FamilyPortal } from "./features/family/FamilyPortal";
 import type { FamilyContextSummary } from "./features/family/FamilyPortal";
 import { PENDING_INVITE_STORAGE_KEY } from "./features/family/JoinFamilyPanel";
+import { LandingPage } from "./features/landing/LandingPage";
 import { OnboardingProvider } from "./features/onboarding/OnboardingContext";
 import { PrivacyPage, TermsPage } from "./features/legal/LegalPages";
 import { clearOfflineCache, loadSessionSnapshot } from "./lib/offlineCache";
@@ -26,6 +35,11 @@ import { clearOfflineCache, loadSessionSnapshot } from "./lib/offlineCache";
 const SuperAdminPage = lazy(() =>
   import("./features/admin/SuperAdminPage").then((module) => ({
     default: module.SuperAdminPage,
+  })),
+);
+const SupportPage = lazy(() =>
+  import("./features/support/SupportPage").then((module) => ({
+    default: module.SupportPage,
   })),
 );
 import {
@@ -134,9 +148,11 @@ function routeToDailySection(
 function isAuthRoute(pathname: string): boolean {
   return (
     pathname === "/" ||
+    pathname === "/welcome" ||
     pathname === "/account" ||
     pathname === "/join" ||
-    pathname === "/reset-password"
+    pathname === "/reset-password" ||
+    pathname === "/support"
   );
 }
 
@@ -149,9 +165,12 @@ function AppContent() {
   );
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
-  const [installDismissed, setInstallDismissed] = useState(
-    () => readStorage("familycradle.installDismissed") === "1",
+  const [isStandalone, setIsStandalone] = useState(() => isStandaloneApp());
+  const [iosBrowser] = useState(() => detectIosBrowser());
+  const [installBannerSuppressed, setInstallBannerSuppressed] = useState(() =>
+    isInstallBannerSuppressed(),
   );
+  const [iosGuideOpen, setIosGuideOpen] = useState(false);
   const [theme, setTheme] = useState<Theme>(() => {
     const savedTheme = readStorage("familycradle.theme");
     return themes.find(({ value }) => value === savedTheme)?.value ?? "auto";
@@ -168,6 +187,7 @@ function AppContent() {
   const [authResolved, setAuthResolved] = useState(false);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [superAdminChecked, setSuperAdminChecked] = useState(false);
+  const [supportEnabled, setSupportEnabled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [familyContext, setFamilyContext] =
     useState<FamilyContextSummary | null>(null);
@@ -202,6 +222,33 @@ function AppContent() {
   }, [location.pathname, location.search, navigate, signedIn]);
 
   useEffect(() => {
+    let active = true;
+    const loadSupportEnabled = () => {
+      void fetch("/api/support-config", { credentials: "same-origin" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((payload: { support?: { enabled?: boolean } } | null) => {
+          if (!active) return;
+          if (typeof payload?.support?.enabled === "boolean") {
+            setSupportEnabled(payload.support.enabled);
+          }
+        })
+        .catch(() => undefined);
+    };
+    loadSupportEnabled();
+    window.addEventListener(
+      "familycradle:support-config-updated",
+      loadSupportEnabled,
+    );
+    return () => {
+      active = false;
+      window.removeEventListener(
+        "familycradle:support-config-updated",
+        loadSupportEnabled,
+      );
+    };
+  }, []);
+
+  useEffect(() => {
     const showUpdate = () => setUpdateAvailable(true);
     window.addEventListener("pwa-update-available", showUpdate);
     return () => window.removeEventListener("pwa-update-available", showUpdate);
@@ -212,9 +259,32 @@ function AppContent() {
       event.preventDefault();
       setInstallPrompt(event as BeforeInstallPromptEvent);
     };
+    const onAppInstalled = () => {
+      setIsStandalone(true);
+      setInstallPrompt(null);
+      setIosGuideOpen(false);
+    };
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
-    return () =>
+    window.addEventListener("appinstalled", onAppInstalled);
+
+    const standaloneQuery =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(display-mode: standalone)")
+        : null;
+    const onDisplayModeChange = (event: MediaQueryListEvent) => {
+      if (event.matches) {
+        setIsStandalone(true);
+        setInstallPrompt(null);
+        setIosGuideOpen(false);
+      }
+    };
+    standaloneQuery?.addEventListener?.("change", onDisplayModeChange);
+
+    return () => {
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+      window.removeEventListener("appinstalled", onAppInstalled);
+      standaloneQuery?.removeEventListener?.("change", onDisplayModeChange);
+    };
   }, []);
 
   const routeKey = `${location.pathname}${location.search}`;
@@ -254,7 +324,7 @@ function AppContent() {
         'meta[name="theme-color"]',
       );
       if (metaTheme) {
-        metaTheme.content = next === "dark" ? "#1E1814" : "#FBF7F2";
+        metaTheme.content = next === "dark" ? "#0F1012" : "#FBF7F2";
       }
     };
 
@@ -272,7 +342,18 @@ function AppContent() {
 
   const syncProfileFromServer = useCallback(() => {
     void fetch("/api/me", { credentials: "same-origin" })
-      .then((res) => (res.ok ? res.json() : null))
+      .then(async (res) => {
+        if (res.status === 403) {
+          const payload = (await res.json().catch(() => null)) as {
+            error?: { code?: string };
+          } | null;
+          if (payload?.error?.code === "ACCOUNT_DISABLED") {
+            window.dispatchEvent(new Event("familycradle:account-disabled"));
+          }
+          return null;
+        }
+        return res.ok ? res.json() : null;
+      })
       .then(
         (
           data: {
@@ -436,11 +517,14 @@ function AppContent() {
         setIsSuperAdmin(false);
         setSuperAdminChecked(true);
         if (
+          location.pathname !== "/" &&
+          location.pathname !== "/welcome" &&
           location.pathname !== "/account" &&
           location.pathname !== "/join" &&
           location.pathname !== "/reset-password" &&
           location.pathname !== "/privacy" &&
-          location.pathname !== "/terms"
+          location.pathname !== "/terms" &&
+          location.pathname !== "/support"
         ) {
           void navigate("/", { replace: true });
         }
@@ -525,11 +609,33 @@ function AppContent() {
     };
     window.addEventListener("familycradle:set-theme", onSetTheme);
     window.addEventListener("familycradle:toggle-dim", onToggleDim);
+    const onAccountDisabled = () => {
+      void fetch("/api/auth/sign-out", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      })
+        .catch(() => undefined)
+        .finally(() => {
+          void clearOfflineCache();
+          setSignedIn(false);
+          setIsSuperAdmin(false);
+          setSuperAdminChecked(true);
+          setFamilyContext(null);
+          void navigate("/account?disabled=1", { replace: true });
+        });
+    };
+    window.addEventListener("familycradle:account-disabled", onAccountDisabled);
     return () => {
       window.removeEventListener("familycradle:set-theme", onSetTheme);
       window.removeEventListener("familycradle:toggle-dim", onToggleDim);
+      window.removeEventListener(
+        "familycradle:account-disabled",
+        onAccountDisabled,
+      );
     };
-  }, [isSignedOutLoginView, signedIn]);
+  }, [isSignedOutLoginView, navigate, signedIn]);
 
   const portalView = routeToPortalView(location.pathname);
   const healthSection = routeToHealthSection(location.pathname);
@@ -558,12 +664,17 @@ function AppContent() {
         void navigate("/account", { replace: true });
       }}
       onSessionChange={handleSessionChange}
+      supportEnabled={supportEnabled}
     />
   );
 
+  const isLandingRoute =
+    (!signedIn && location.pathname === "/") ||
+    location.pathname === "/welcome";
+
   return (
     <div
-      className={`page-shell${signedIn ? " has-bottom-nav" : ""}${signedIn && (location.pathname === "/today" || location.pathname === "/timeline" || location.pathname.startsWith("/daily/")) ? " is-journal-page" : ""}`}
+      className={`page-shell${signedIn ? " has-bottom-nav" : ""}${isLandingRoute ? " is-landing-page" : ""}${signedIn && (location.pathname === "/today" || location.pathname === "/timeline" || location.pathname.startsWith("/daily/")) ? " is-journal-page" : ""}`}
     >
       {dimScreen && <div className="dim-screen-overlay" aria-hidden="true" />}
       <header className="topbar">
@@ -593,6 +704,30 @@ function AppContent() {
               <span className="brand-name">FamilyCradle</span>
             </Link>
           </div>
+
+          {isLandingRoute && !signedIn && (
+            <nav
+              className="topbar-landing-nav"
+              aria-label={
+                i18n.resolvedLanguage === "id"
+                  ? "Bagian halaman utama"
+                  : "Landing page sections"
+              }
+            >
+              <a href="#walkthrough">
+                {i18n.resolvedLanguage === "id" ? "Demo" : "Walkthrough"}
+              </a>
+              <a href="#features">
+                {i18n.resolvedLanguage === "id" ? "Keunggulan" : "Why it works"}
+              </a>
+              <a href="#try-live">
+                {i18n.resolvedLanguage === "id" ? "Coba langsung" : "Try live"}
+              </a>
+              <a href="#privacy">
+                {i18n.resolvedLanguage === "id" ? "Privasi" : "Privacy"}
+              </a>
+            </nav>
+          )}
 
           <nav className="topbar-actions" aria-label={t("journalSections")}>
             {signedIn && (
@@ -690,17 +825,54 @@ function AppContent() {
                 }
               />
             )}
-            {!signedIn &&
-              (location.pathname === "/privacy" ||
-                location.pathname === "/terms") && (
+            {!signedIn && (
+              <div className="topbar-public-actions">
                 <button
-                  className="portal-open-button"
-                  onClick={() => void navigate("/account")}
                   type="button"
+                  className="topbar-lang-pill"
+                  aria-label={t("language")}
+                  onClick={() =>
+                    changeLanguage(
+                      i18n.resolvedLanguage === "id" ? "en" : "id",
+                    )
+                  }
                 >
-                  {t("openJournal")}
+                  {i18n.resolvedLanguage === "id" ? "EN" : "ID"}
                 </button>
-              )}
+                {supportEnabled && location.pathname !== "/support" && (
+                  <Link
+                    className="topbar-ghost-link is-support-nav"
+                    to="/support"
+                  >
+                    {i18n.resolvedLanguage === "id" ? "Dukung" : "Support"}
+                  </Link>
+                )}
+                {location.pathname !== "/account" ? (
+                  <>
+                    <button
+                      type="button"
+                      className="topbar-ghost-link"
+                      onClick={() => void navigate("/account?mode=sign-in")}
+                    >
+                      {t("signIn")}
+                    </button>
+                    <button
+                      className="portal-open-button"
+                      onClick={() => void navigate("/account?mode=sign-up")}
+                      type="button"
+                    >
+                      {i18n.resolvedLanguage === "id"
+                        ? "Mulai di Sini"
+                        : "Start Here"}
+                    </button>
+                  </>
+                ) : (
+                  <Link className="topbar-ghost-link" to="/">
+                    {i18n.resolvedLanguage === "id" ? "Beranda" : "Overview"}
+                  </Link>
+                )}
+              </div>
+            )}
           </nav>
         </div>
       </header>
@@ -729,44 +901,139 @@ function AppContent() {
         onChangeLanguage={changeLanguage}
         onSignOut={handleDrawerSignOut}
         isSuperAdmin={isSuperAdmin}
+        supportEnabled={supportEnabled}
+        onInstallApp={
+          !isStandalone && (installPrompt !== null || iosBrowser !== null)
+            ? () => {
+                if (installPrompt) {
+                  void installPrompt.prompt().then(async () => {
+                    const choice = await installPrompt.userChoice.catch(
+                      () => null,
+                    );
+                    setInstallPrompt(null);
+                    if (choice?.outcome === "accepted") {
+                      setIsStandalone(true);
+                    }
+                  });
+                } else if (iosBrowser) {
+                  setIosGuideOpen(true);
+                }
+              }
+            : undefined
+        }
       />
 
+      {iosBrowser && !isStandalone && (
+        <IosInstallGuideModal
+          open={iosGuideOpen}
+          browser={iosBrowser}
+          onClose={() => setIosGuideOpen(false)}
+          onDismissBannerForever={() => {
+            dismissInstallBannerPermanently();
+            setInstallBannerSuppressed(true);
+            setIosGuideOpen(false);
+          }}
+        />
+      )}
+
       <main className="main-content">
-        {installPrompt && !installDismissed && (
-          <div
-            className="install-banner"
-            role="region"
-            aria-label={t("installAppAction")}
-          >
-            <span>{t("installAppPrompt")}</span>
-            <div className="install-banner-actions">
-              <button
-                type="button"
-                className="portal-primary"
-                onClick={() => {
-                  void installPrompt.prompt().then(() => {
-                    setInstallPrompt(null);
-                  });
-                }}
-              >
-                {t("installAppAction")}
-              </button>
-              <button
-                type="button"
-                className="portal-secondary"
-                onClick={() => {
-                  writeStorage("familycradle.installDismissed", "1");
-                  setInstallDismissed(true);
-                }}
-              >
-                {t("dismiss")}
-              </button>
+        {signedIn &&
+          !isStandalone &&
+          !installBannerSuppressed &&
+          (installPrompt !== null || iosBrowser !== null) && (
+            <div
+              className="install-banner"
+              role="region"
+              aria-label={t("installAppAction")}
+            >
+              <span className="install-banner-copy">
+                {iosBrowser
+                  ? i18n.resolvedLanguage === "id"
+                    ? "Pasang FamilyCradle di Layar Utama iPhone untuk akses lebih cepat."
+                    : "Add FamilyCradle to your iPhone Home Screen for faster access."
+                  : t("installAppPrompt")}
+              </span>
+              <div className="install-banner-actions">
+                <button
+                  type="button"
+                  className="portal-primary"
+                  onClick={() => {
+                    if (installPrompt) {
+                      void installPrompt.prompt().then(async () => {
+                        const choice = await installPrompt.userChoice.catch(
+                          () => null,
+                        );
+                        setInstallPrompt(null);
+                        if (choice?.outcome === "accepted") {
+                          setIsStandalone(true);
+                        }
+                      });
+                    } else if (iosBrowser) {
+                      setIosGuideOpen(true);
+                    }
+                  }}
+                >
+                  {iosBrowser
+                    ? i18n.resolvedLanguage === "id"
+                      ? "Cara pasang"
+                      : "How to install"
+                    : t("installAppAction")}
+                </button>
+                <button
+                  type="button"
+                  className="portal-secondary"
+                  onClick={() => {
+                    snoozeInstallBannerOneWeek();
+                    setInstallBannerSuppressed(true);
+                  }}
+                >
+                  {i18n.resolvedLanguage === "id" ? "Nanti" : "Later"}
+                </button>
+                <button
+                  type="button"
+                  className="install-banner-never"
+                  onClick={() => {
+                    dismissInstallBannerPermanently();
+                    setInstallBannerSuppressed(true);
+                  }}
+                >
+                  {i18n.resolvedLanguage === "id"
+                    ? "Jangan tampilkan lagi"
+                    : "Don’t show again"}
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
         <Routes>
-          <Route path="/" element={portalElement} />
+          <Route
+            path="/"
+            element={
+              signedIn ? (
+                <Navigate to="/today" replace />
+              ) : (
+                <LandingPage
+                  onGetStarted={() => void navigate("/account?mode=sign-up")}
+                  onSignIn={() => void navigate("/account?mode=sign-in")}
+                  supportEnabled={supportEnabled}
+                />
+              )
+            }
+          />
+          <Route
+            path="/welcome"
+            element={
+              <LandingPage
+                onGetStarted={() =>
+                  void navigate(signedIn ? "/today" : "/account?mode=sign-up")
+                }
+                onSignIn={() =>
+                  void navigate(signedIn ? "/today" : "/account?mode=sign-in")
+                }
+                supportEnabled={supportEnabled}
+              />
+            }
+          />
           <Route path="/account" element={portalElement} />
           <Route path="/today" element={portalElement} />
           <Route path="/timeline" element={portalElement} />
@@ -799,6 +1066,25 @@ function AppContent() {
               )
             }
           />
+          <Route
+            path="/support"
+            element={
+              <Suspense
+                fallback={
+                  <div className="portal-card">
+                    <p className="portal-muted">{t("loading")}</p>
+                  </div>
+                }
+              >
+                <SupportPage
+                  signedIn={signedIn}
+                  defaultSenderName={familyContext?.familyName ?? ""}
+                  activeFamilyId={familyContext?.familyId ?? null}
+                />
+              </Suspense>
+            }
+          />
+          <Route path="/donate" element={<Navigate to="/support" replace />} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route
@@ -819,6 +1105,13 @@ function AppContent() {
           <div className="footer-links">
             <Link to="/privacy">{t("privacyPolicy")}</Link>
             <Link to="/terms">{t("termsOfService")}</Link>
+            {supportEnabled && (
+              <Link to="/support">
+                {i18n.resolvedLanguage === "id"
+                  ? "Dukung via QRIS"
+                  : "Support via QRIS"}
+              </Link>
+            )}
           </div>
           <p>{t("footer")}</p>
         </footer>

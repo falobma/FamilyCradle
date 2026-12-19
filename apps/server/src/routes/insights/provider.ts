@@ -163,6 +163,9 @@ export async function reserveQuota(
   onDemandLimit: number,
   globalLimit: number,
 ) {
+  if (onDemandLimit <= 0 || globalLimit <= 0) {
+    return false;
+  }
   const [reserved] = await db
     .insert(aiUsage)
     .values({

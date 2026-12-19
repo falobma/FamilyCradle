@@ -6,6 +6,8 @@ export type FamilySummary = {
   id: string;
   name: string;
   role: "mom" | "dad" | "caregiver";
+  suspended?: boolean;
+  suspendedReason?: string | null;
 };
 
 export type Child = {
@@ -29,9 +31,16 @@ export type Child = {
   version: number;
 };
 
+export type FamilyAiAccess = {
+  enabled: boolean;
+  reason: "paused" | "expired" | "free_tier_disabled" | null;
+  expiresAt: string | null;
+};
+
 export type FamilyDetails = FamilySummary & {
   myRole: "mom" | "dad" | "caregiver";
   aiConsent: boolean;
+  aiAccess?: FamilyAiAccess;
   timezone: string;
   timezones: string[];
   pumpingSideMode: "combined" | "separate";
@@ -157,6 +166,13 @@ export async function apiRequest<T>(
             typeof payload.code === "string"
           ? payload.code
           : undefined;
+    if (
+      response.status === 403 &&
+      code === "ACCOUNT_DISABLED" &&
+      typeof window !== "undefined"
+    ) {
+      window.dispatchEvent(new Event("familycradle:account-disabled"));
+    }
     throw new ApiRequestError(message, response.status, code);
   }
   return payload as T;

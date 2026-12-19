@@ -7,9 +7,13 @@ import {
 import { and, desc, eq, gte, isNull, lt, lte, sql } from "drizzle-orm";
 import { Router } from "express";
 import {
+  consumeBonusCredit,
   recordAiUsageEvent,
+  refundBonusCredit,
+  reserveDailyQuotaOrBonus,
   resolveAiCost,
   resolveFamilyAiLimits,
+  type ResolvedFamilyAiLimits,
 } from "../ai-cost.js";
 import {
   aiInsight,
@@ -40,7 +44,7 @@ import {
   previousWeek,
 } from "./insights/metrics.js";
 import { populationComparison, taskInstructions } from "./insights/prompts.js";
-import { callOpenRouter, reserveQuota } from "./insights/provider.js";
+import { callOpenRouter } from "./insights/provider.js";
 import {
   fallbackOutput,
   parseInsightOutput,
@@ -72,13 +76,39 @@ function normalizeTokenUsage(usage: ProviderResponse["usage"]) {
   };
 }
 
-function buildWeeklyQuota(used: number, limit: number, resetsAt: string) {
+function buildWeeklyQuota(
+  used: number,
+  limit: number,
+  resetsAt: string,
+  extra?: {
+    bonusCredits?: number;
+    aiPaused?: boolean;
+    pauseReason?: ResolvedFamilyAiLimits["pauseReason"];
+    aiExpiresAt?: string | null;
+  },
+) {
+  const bonusCredits = Math.max(0, extra?.bonusCredits ?? 0);
   return {
     used,
     limit,
-    remaining: Math.max(0, limit - used),
+    remaining: Math.max(0, limit - used) + bonusCredits,
     resetsAt,
+    ...(bonusCredits > 0 ? { bonusCredits } : {}),
+    ...(extra?.aiPaused
+      ? { aiPaused: true, pauseReason: extra.pauseReason ?? "paused" }
+      : {}),
+    ...(extra?.aiExpiresAt ? { aiExpiresAt: extra.aiExpiresAt } : {}),
   };
+}
+
+function effectiveWeekStart(
+  weekStartAt: string,
+  weeklyResetAt: string | null,
+): string {
+  if (weeklyResetAt && weeklyResetAt > weekStartAt) {
+    return weeklyResetAt;
+  }
+  return weekStartAt;
 }
 
 async function countWeeklySuccessfulInsights(
@@ -413,7 +443,7 @@ export function createInsightsRouter(
         return void sendError(response, 404, "NOT_FOUND", "Child not found.");
       const currentTime = now();
       const quotaWeek = currentWeek(currentTime, context.timezone);
-      const [data, insights, usedThisWeek, familyLimits] = await Promise.all([
+      const [data, insights, familyLimits] = await Promise.all([
         loadData(context, userId, currentTime),
         db
           .select({
@@ -437,18 +467,23 @@ export function createInsightsRouter(
           )
           .orderBy(desc(aiInsight.createdAt))
           .limit(10),
-        countWeeklySuccessfulInsights(
+        resolveFamilyAiLimits(
           db,
           context.familyId,
-          quotaWeek.startAt,
-          quotaWeek.endAt,
+          {
+            onDemandLimit,
+            globalLimit,
+            weeklyLimit,
+          },
+          currentTime,
         ),
-        resolveFamilyAiLimits(db, context.familyId, {
-          onDemandLimit,
-          globalLimit,
-          weeklyLimit,
-        }),
       ]);
+      const usedThisWeek = await countWeeklySuccessfulInsights(
+        db,
+        context.familyId,
+        effectiveWeekStart(quotaWeek.startAt, familyLimits.weeklyResetAt),
+        quotaWeek.endAt,
+      );
       response.json({
         consentEnabled: context.aiConsent,
         week: data.week,
@@ -456,6 +491,12 @@ export function createInsightsRouter(
           usedThisWeek,
           familyLimits.weeklyLimit,
           quotaWeek.endAt,
+          {
+            bonusCredits: familyLimits.bonusCredits,
+            aiPaused: familyLimits.aiPaused,
+            pauseReason: familyLimits.pauseReason,
+            aiExpiresAt: familyLimits.aiExpiresAt,
+          },
         ),
         populationComparison: data.populationComparison,
         insights: insights.map((insight) => ({
@@ -634,6 +675,36 @@ export function createInsightsRouter(
         currentTime.valueOf() - 24 * 60 * 60_000,
       ).toISOString();
       const quotaWeek = currentWeek(currentTime, context.timezone);
+      const familyLimits = await resolveFamilyAiLimits(
+        db,
+        context.familyId,
+        {
+          onDemandLimit,
+          globalLimit,
+          weeklyLimit,
+        },
+        currentTime,
+      );
+      if (familyLimits.aiPaused) {
+        if (familyLimits.pauseReason === "expired") {
+          return void sendError(
+            response,
+            403,
+            "AI_ACCESS_EXPIRED",
+            "Your AI capabilities have expired. Please contact the admin at Falobma36@gmail.com to renew your AI access.",
+          );
+        }
+        return void sendError(
+          response,
+          403,
+          "AI_PAUSED",
+          "Your AI capabilities are currently disabled. Please contact the admin at Falobma36@gmail.com to enable AI access.",
+        );
+      }
+      const weekStartForQuota = effectiveWeekStart(
+        quotaWeek.startAt,
+        familyLimits.weeklyResetAt,
+      );
       const cached = await db
         .select()
         .from(aiInsight)
@@ -651,7 +722,7 @@ export function createInsightsRouter(
         const usedThisWeek = await countWeeklySuccessfulInsights(
           db,
           context.familyId,
-          quotaWeek.startAt,
+          weekStartForQuota,
           quotaWeek.endAt,
         );
         response.json({
@@ -677,38 +748,30 @@ export function createInsightsRouter(
           populationComparison: data.populationComparison,
           weeklyQuota: buildWeeklyQuota(
             usedThisWeek,
-            weeklyLimit,
+            familyLimits.weeklyLimit,
             quotaWeek.endAt,
+            {
+              bonusCredits: familyLimits.bonusCredits,
+              aiPaused: familyLimits.aiPaused,
+              pauseReason: familyLimits.pauseReason,
+              aiExpiresAt: familyLimits.aiExpiresAt,
+            },
           ),
         });
         return;
       }
 
-      const [usedThisWeek, familyLimits] = await Promise.all([
-        countWeeklySuccessfulInsights(
-          db,
-          context.familyId,
-          quotaWeek.startAt,
-          quotaWeek.endAt,
-        ),
-        resolveFamilyAiLimits(db, context.familyId, {
-          onDemandLimit,
-          globalLimit,
-          weeklyLimit,
-        }),
-      ]);
-      if (familyLimits.aiPaused) {
-        return void sendError(
-          response,
-          403,
-          "AI_PAUSED",
-          "AI features are currently paused for this family.",
-        );
-      }
+      const usedThisWeek = await countWeeklySuccessfulInsights(
+        db,
+        context.familyId,
+        weekStartForQuota,
+        quotaWeek.endAt,
+      );
       const effectiveWeeklyLimit = familyLimits.weeklyLimit;
       const effectiveOnDemandLimit = familyLimits.onDemandLimit;
       const effectiveGlobalLimit = familyLimits.globalLimit;
-      if (usedThisWeek >= effectiveWeeklyLimit) {
+      const currentBonusCredits = familyLimits.bonusCredits;
+      if (usedThisWeek >= effectiveWeeklyLimit && currentBonusCredits <= 0) {
         return void sendError(
           response,
           429,
@@ -721,6 +784,7 @@ export function createInsightsRouter(
 
       const prompt = `${taskInstructions[kind]}\n\nLanguage: ${language}\nStructured input:\n${inputJson}`;
       let providerResponse: ProviderResponse | undefined;
+      let bonusConsumedOnDaily = false;
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const latestContext = await getContext(childId, userId);
         if (!latestContext)
@@ -732,21 +796,24 @@ export function createInsightsRouter(
             "AI_CONSENT_REQUIRED",
             "Family AI consent was withdrawn.",
           );
-        if (
-          !(await reserveQuota(
-            db,
-            context.familyId,
-            usageDate,
-            effectiveOnDemandLimit,
-            effectiveGlobalLimit,
-          ))
-        ) {
+        const reservation = await reserveDailyQuotaOrBonus(
+          db,
+          context.familyId,
+          usageDate,
+          effectiveOnDemandLimit,
+          effectiveGlobalLimit,
+          bonusConsumedOnDaily ? 0 : currentBonusCredits,
+        );
+        if (!reservation.allowed) {
           return void sendError(
             response,
             429,
             "AI_QUOTA_EXCEEDED",
             "The family AI limit has been reached for today. Please try again tomorrow.",
           );
+        }
+        if (reservation.usedBonus) {
+          bonusConsumedOnDaily = true;
         }
         try {
           providerResponse = await generate(
@@ -757,6 +824,9 @@ export function createInsightsRouter(
           break;
         } catch (error) {
           if (attempt === 0 && retryable(error)) continue;
+          if (bonusConsumedOnDaily) {
+            await refundBonusCredit(db, context.familyId);
+          }
           sendError(
             response,
             502,
@@ -804,6 +874,9 @@ export function createInsightsRouter(
                 data.ageDays,
               );
       if (rejectionReason || !("output" in parsedOutput)) {
+        if (bonusConsumedOnDaily) {
+          await refundBonusCredit(db, context.familyId);
+        }
         const baseRejectionReason = rejectionReason?.startsWith(
           "unsupported_number:",
         )
@@ -858,6 +931,12 @@ export function createInsightsRouter(
             usedThisWeek,
             effectiveWeeklyLimit,
             quotaWeek.endAt,
+            {
+              bonusCredits: currentBonusCredits,
+              aiPaused: false,
+              pauseReason: null,
+              aiExpiresAt: familyLimits.aiExpiresAt,
+            },
           ),
         });
         return;
@@ -874,11 +953,21 @@ export function createInsightsRouter(
         const usedInTx = await countWeeklySuccessfulInsights(
           transaction,
           context.familyId,
-          quotaWeek.startAt,
+          weekStartForQuota,
           quotaWeek.endAt,
         );
+        let consumedBonusForWeekly = false;
         if (usedInTx >= effectiveWeeklyLimit) {
-          return { quotaExceeded: true as const };
+          if (!bonusConsumedOnDaily) {
+            const consumed = await consumeBonusCredit(
+              transaction,
+              context.familyId,
+            );
+            if (!consumed) {
+              return { quotaExceeded: true as const };
+            }
+            consumedBonusForWeekly = true;
+          }
         }
         const rev = await bumpFamilyRev(transaction, context.familyId);
         const [result] = await transaction
@@ -929,6 +1018,11 @@ export function createInsightsRouter(
           quotaExceeded: false as const,
           saved: result,
           usedAfter: usedInTx + 1,
+          bonusAfter: Math.max(
+            0,
+            currentBonusCredits -
+              (bonusConsumedOnDaily || consumedBonusForWeekly ? 1 : 0),
+          ),
         };
       });
       if (saveResult.quotaExceeded) {
@@ -954,6 +1048,12 @@ export function createInsightsRouter(
           saveResult.usedAfter,
           effectiveWeeklyLimit,
           quotaWeek.endAt,
+          {
+            bonusCredits: saveResult.bonusAfter,
+            aiPaused: false,
+            pauseReason: null,
+            aiExpiresAt: familyLimits.aiExpiresAt,
+          },
         ),
       });
     }),

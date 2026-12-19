@@ -1061,3 +1061,164 @@
   justify-content: space-between;
   gap: 0.75rem;
 }
+
+
+/* === Upgraded Super Admin Modals, Moderation Actions & QRIS Controls === */
+.sa-modal-wide {
+  width: min(96vw, 680px);
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+.sa-modal-section {
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--border-subtle, rgb(110 76 52 / 14%));
+  background: var(--surface-soft, rgb(251 247 242 / 68%));
+  display: grid;
+  gap: 10px;
+}
+
+.sa-modal-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sa-modal-section-head h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--color-cocoa-900);
+}
+
+.sa-chip-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sa-quick-inline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sa-quick-inline-row .sa-search-input {
+  flex: 1;
+  min-width: 180px;
+}
+
+.sa-action-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.sa-inline-btn.is-danger {
+  border-color: rgb(196 76 66 / 34%);
+  color: #a6342c;
+}
+
+.sa-inline-btn.is-danger:hover {
+  background: rgb(196 76 66 / 12%);
+}
+
+:root[data-theme="dark"] .sa-inline-btn.is-danger {
+  border-color: rgb(224 128 118 / 40%);
+  color: #f2a49c;
+}
+
+.sa-modal-warning {
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgb(196 76 66 / 30%);
+  background: rgb(196 76 66 / 8%);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--color-cocoa-900);
+}
+
+.sa-qris-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.sa-qris-preview-img {
+  width: 120px;
+  height: 120px;
+  object-fit: contain;
+  border-radius: 12px;
+  padding: 8px;
+  background: #ffffff;
+  border: 1px solid rgb(110 76 52 / 18%);
+}
+
+.sa-two-col {
+  align-items: start;
+}
+
+.sa-ai-status-banner {
+  padding: 12px 15px;
+  border-radius: 14px;
+  display: grid;
+  gap: 4px;
+  font-size: 13.5px;
+  line-height: 1.48;
+}
+
+.sa-ai-status-banner strong {
+  font-size: 14px;
+}
+
+.sa-ai-status-banner.is-off {
+  border: 1px solid rgb(196 76 66 / 34%);
+  background: rgb(196 76 66 / 10%);
+  color: var(--color-cocoa-900);
+}
+
+.sa-ai-status-banner.is-on {
+  border: 1px solid rgb(78 148 118 / 34%);
+  background: rgb(143 191 176 / 18%);
+  color: var(--color-cocoa-900);
+}
+
+.sa-dimmed-fields {
+  opacity: 0.62;
+}
+
+.sa-receipt-thumb-btn {
+  padding: 2px;
+  border-radius: 10px;
+  border: 1px solid rgb(110 76 52 / 22%);
+  background: #ffffff;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sa-receipt-thumb-btn img {
+  width: 44px;
+  height: 44px;
+  border-radius: 7px;
+  object-fit: cover;
+  display: block;
+}
+
+.sa-receipt-lightbox-img {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin: 0 auto;
+  border-radius: 14px;
+  object-fit: contain;
+  background: #ffffff;
+  border: 1px solid rgb(110 76 52 / 18%);
+}

@@ -1401,5 +1401,16 @@
   "deleteAccountReauthGoogle": "For security, please sign out and sign in with Google again before deleting your account.",
   "superAdminNav": "Admin",
   "drawerSectionAdmin": "Administration",
-  "drawerSuperAdmin": "Super Admin Dashboard"
+  "drawerSuperAdmin": "Super Admin Dashboard",
+  "drawerSectionSupport": "Community",
+  "drawerSupportFamilyCradle": "Support FamilyCradle",
+  "supportCardTitle": "Support FamilyCradle",
+  "supportCardBody": "FamilyCradle is independently built, free, and ad-free. If it brings calm to your home, you can optionally support server & AI costs via QRIS.",
+  "supportCardAction": "View QRIS Support Page",
+  "accountDisabledError": "This account has been disabled. Please contact support if you believe this is a mistake.",
+  "familySuspendedNotice": "This family workspace is currently suspended. Please contact support.",
+  "aiAccessExpiredBadge": "AI access expired",
+  "aiPausedBadge": "AI paused",
+  "aiAccessExpiredDetail": "Your AI capabilities have expired. Please contact the admin at Falobma36@gmail.com to renew your AI access.",
+  "aiDisabledByAdminDetail": "Your AI capabilities are currently disabled. Please contact the admin at Falobma36@gmail.com to enable AI access."
 }

@@ -288,6 +288,7 @@ export function CurhatPage({
   selectedChild,
   familyTimezone,
   aiConsent,
+  aiAccess,
   onOpenSettings,
 }: {
   familyId: string;
@@ -295,7 +296,14 @@ export function CurhatPage({
   selectedChild: Child | undefined;
   familyTimezone: string;
   aiConsent: boolean;
-  onOpenSettings?: () => void;
+  aiAccess?:
+    | {
+        enabled: boolean;
+        reason: "paused" | "expired" | "free_tier_disabled" | null;
+        expiresAt: string | null;
+      }
+    | undefined;
+  onOpenSettings?: (() => void) | undefined;
 }) {
   const { i18n, t } = useTranslation();
   const lang = i18n.resolvedLanguage ?? "id";
@@ -691,24 +699,53 @@ export function CurhatPage({
         )}
       </div>
 
-      {!aiConsent && (
-        <div className="curhat-consent-banner">
-          <p>
-            {t(
-              "curhatAiConsentHint",
-              "Curhat & rekaman tetap tersimpan! Aktifkan izin AI di Pengaturan Keluarga agar AI bisa membalas & merangkum cerita harimu.",
-            )}
-          </p>
-          {onOpenSettings && (
-            <button
-              type="button"
-              className="portal-inline-button"
-              onClick={onOpenSettings}
-            >
-              {t("aiOpenSettings")}
-            </button>
-          )}
+      {aiAccess && !aiAccess.enabled ? (
+        <div className="curhat-consent-banner is-ai-disabled" role="alert">
+          <div>
+            <strong>
+              {isEn
+                ? aiAccess.reason === "expired"
+                  ? "AI Capabilities Expired"
+                  : "AI Capabilities Disabled"
+                : aiAccess.reason === "expired"
+                  ? "Kemampuan AI Berakhir"
+                  : "Kemampuan AI Nonaktif"}
+            </strong>
+            <p>
+              {isEn
+                ? aiAccess.reason === "expired"
+                  ? aiAccess.expiresAt
+                    ? `Your AI capabilities expired on ${aiAccess.expiresAt.slice(0, 10)}. Please contact the admin at Falobma36@gmail.com to renew your AI access.`
+                    : "Your AI capabilities have expired. Please contact the admin at Falobma36@gmail.com to renew your AI access."
+                  : "Your AI capabilities are currently disabled. Please contact the admin at Falobma36@gmail.com to enable AI access."
+                : aiAccess.reason === "expired"
+                  ? aiAccess.expiresAt
+                    ? `Kemampuan AI Anda telah berakhir pada ${aiAccess.expiresAt.slice(0, 10)}. Silakan hubungi admin di Falobma36@gmail.com untuk memperpanjang akses AI.`
+                    : "Kemampuan AI Anda telah berakhir. Silakan hubungi admin di Falobma36@gmail.com untuk memperpanjang akses AI."
+                  : "Kemampuan AI Anda saat ini tidak aktif. Silakan hubungi admin di Falobma36@gmail.com untuk mengaktifkan akses AI."}
+            </p>
+          </div>
         </div>
+      ) : (
+        !aiConsent && (
+          <div className="curhat-consent-banner">
+            <p>
+              {t(
+                "curhatAiConsentHint",
+                "Curhat & rekaman tetap tersimpan! Aktifkan izin AI di Pengaturan Keluarga agar AI bisa membalas & merangkum cerita harimu.",
+              )}
+            </p>
+            {onOpenSettings && (
+              <button
+                type="button"
+                className="portal-inline-button"
+                onClick={onOpenSettings}
+              >
+                {t("aiOpenSettings")}
+              </button>
+            )}
+          </div>
+        )
       )}
 
       {/* Keepsake "Tutup Hari" Daily Summary Card */}
@@ -741,7 +778,7 @@ export function CurhatPage({
               <button
                 type="button"
                 className="portal-inline-button"
-                disabled={summarizing}
+                disabled={summarizing || (aiAccess != null && !aiAccess.enabled)}
                 onClick={() => void handleGenerateSummary()}
               >
                 {summarizing
@@ -753,15 +790,19 @@ export function CurhatPage({
         ) : (
           <div className="curhat-summary-empty">
             <p className="portal-muted">
-              {t(
-                "curhatSummaryPrompt",
-                "Sudah selesai hari ini? Gabungkan semua curhat & catatan harian menjadi satu ringkasan kenangan.",
-              )}
+              {aiAccess && !aiAccess.enabled
+                ? isEn
+                  ? "AI daily summaries are unavailable while AI capabilities are expired or disabled. Please contact the admin at Falobma36@gmail.com."
+                  : "Ringkasan harian AI tidak tersedia saat kemampuan AI berakhir atau nonaktif. Silakan hubungi admin di Falobma36@gmail.com."
+                : t(
+                    "curhatSummaryPrompt",
+                    "Sudah selesai hari ini? Gabungkan semua curhat & catatan harian menjadi satu ringkasan kenangan.",
+                  )}
             </p>
             <button
               type="button"
               className="portal-primary"
-              disabled={summarizing}
+              disabled={summarizing || (aiAccess != null && !aiAccess.enabled)}
               onClick={() => void handleGenerateSummary()}
             >
               {summarizing

@@ -17,6 +17,7 @@ export interface AppDependencies {
   apiRouter?: Router;
   authHandler?: RequestHandler;
   getAnnouncementBanner?: () => Promise<{ enabled: boolean } | null>;
+  getSupportConfig?: () => Promise<Record<string, unknown> | null>;
   googleAuthEnabled?: boolean;
   internalPurgeHandler?: RequestHandler;
   internalReminderHandler?: RequestHandler;
@@ -34,6 +35,7 @@ export function createApp({
   apiRouter,
   authHandler,
   getAnnouncementBanner,
+  getSupportConfig,
   googleAuthEnabled = false,
   internalPurgeHandler,
   internalReminderHandler,
@@ -104,6 +106,25 @@ export function createApp({
       next(error);
     }
   });
+  app.get("/api/support-config", async (_request, response, next) => {
+    try {
+      response.setHeader("Cache-Control", "no-store");
+      const support = getSupportConfig ? await getSupportConfig() : null;
+      response.status(200).json({
+        support: support ?? {
+          enabled: true,
+          merchantName: "FamilyCradle",
+          nmid: null,
+          qrisImageData: null,
+          noteEn: null,
+          noteId: null,
+          updatedAt: new Date(0).toISOString(),
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
   if (internalPurgeHandler) {
     app.post("/internal/jobs/purge", internalPurgeHandler);
   }
@@ -115,9 +136,12 @@ export function createApp({
   const standardJson = express.json({ limit: "100kb", strict: true });
   app.use((request, response, next) => {
     const largeUpload =
-      request.method === "POST" &&
-      (/^\/api\/families\/[^/]+\/import\/csv\/?$/.test(request.path) ||
-        /^\/api\/children\/[^/]+\/curhat\/?$/.test(request.path));
+      (request.method === "POST" &&
+        (/^\/api\/families\/[^/]+\/import\/csv\/?$/.test(request.path) ||
+          /^\/api\/children\/[^/]+\/curhat\/?$/.test(request.path) ||
+          /^\/api\/support\/notes\/?$/.test(request.path))) ||
+      (request.method === "PUT" &&
+        /^\/api\/admin\/support-config\/?$/.test(request.path));
     if (largeUpload) return importJson(request, response, next);
     const photoUpload =
       (request.method === "POST" &&

@@ -35,7 +35,6 @@ import {
 } from "./_shared.js";
 import type { Database } from "./_shared.js";
 import { dateParts, localMidnight } from "./insights/metrics.js";
-import { reserveQuota } from "./insights/provider.js";
 import { DAILY_GLOBAL_LIMIT, DAILY_ON_DEMAND_LIMIT } from "./insights/types.js";
 
 import {
@@ -43,6 +42,8 @@ import {
   FALLBACK_OUTPUT_USD_PER_M,
   USD_TO_IDR,
   recordAiUsageEvent,
+  refundBonusCredit,
+  reserveDailyQuotaOrBonus,
   resolveAiCost,
   resolveFamilyAiLimits,
 } from "../ai-cost.js";
@@ -1056,30 +1057,70 @@ export function createCurhatRouter(
 
       // If voice note arrived without client-side transcript, transcribe via AI if available
       if (!contentText && body.audioBase64 && invokeAi && ctx.aiConsent) {
+        let transcribeUsedBonus = false;
         try {
-          if (
-            await reserveQuota(
+          const transcribeLimits = await resolveFamilyAiLimits(
+            db,
+            ctx.familyId,
+            {
+              onDemandLimit,
+              globalLimit,
+              weeklyLimit: 10,
+            },
+            now(),
+          );
+          if (!transcribeLimits.aiPaused) {
+            const reservation = await reserveDailyQuotaOrBonus(
               db,
               ctx.familyId,
               quotaDate,
-              onDemandLimit,
-              globalLimit,
-            )
-          ) {
-            const transcriptResult = unwrapProviderResult(
-              await invokeAi({
-                system:
-                  "Transcribe this parent's voice note faithfully in its spoken language (Bahasa Indonesia or English). Return only the plain transcript text without quotes or commentary.",
-                userPrompt: "Please transcribe this voice note accurately.",
-                audioBase64: body.audioBase64,
-                audioFormat: audioFormatFromMime(
-                  normalizedAudioMime ?? undefined,
-                ),
-              }),
+              transcribeLimits.onDemandLimit,
+              transcribeLimits.globalLimit,
+              transcribeLimits.bonusCredits,
             );
-            if (transcriptResult.text) contentText = transcriptResult.text;
+            if (reservation.allowed) {
+              transcribeUsedBonus = reservation.usedBonus;
+              const transcriptResult = unwrapProviderResult(
+                await invokeAi({
+                  system:
+                    "Transcribe this parent's voice note faithfully in its spoken language (Bahasa Indonesia or English). Return only the plain transcript text without quotes or commentary.",
+                  userPrompt: "Please transcribe this voice note accurately.",
+                  audioBase64: body.audioBase64,
+                  audioFormat: audioFormatFromMime(
+                    normalizedAudioMime ?? undefined,
+                  ),
+                }),
+              );
+              if (transcriptResult.text) contentText = transcriptResult.text;
+              if (transcriptResult.usage) {
+                const resolvedCost = resolveAiCost({
+                  exactCostUsd: transcriptResult.usage.costUsd,
+                  promptTokens: transcriptResult.usage.inputTokens,
+                  completionTokens: transcriptResult.usage.outputTokens,
+                  thinkingTokens: transcriptResult.usage.thinkingTokens,
+                });
+                await recordAiUsageEvent(db, {
+                  familyId: ctx.familyId,
+                  childId,
+                  userId,
+                  feature: "curhat_reply",
+                  sourceId: null,
+                  model: transcriptResult.usage.model || model,
+                  promptTokens: transcriptResult.usage.inputTokens,
+                  completionTokens: transcriptResult.usage.outputTokens,
+                  thinkingTokens: transcriptResult.usage.thinkingTokens,
+                  totalTokens: transcriptResult.usage.totalTokens,
+                  costUsd: resolvedCost.costUsd,
+                  costSource: resolvedCost.costSource,
+                  createdAt: now().toISOString(),
+                }).catch(() => undefined);
+              }
+            }
           }
         } catch {
+          if (transcribeUsedBonus) {
+            await refundBonusCredit(db, ctx.familyId).catch(() => undefined);
+          }
           // Keep audio saved even if server transcription fails
         }
       }
@@ -1116,7 +1157,7 @@ export function createCurhatRouter(
         }
       });
 
-      // Generate supportive companion reply when AI is enabled & consented
+      // Generate supportive companion reply (or automatic notice if AI access is expired/disabled)
       let assistantEntry: {
         id: string;
         entryDate: string;
@@ -1129,23 +1170,75 @@ export function createCurhatRouter(
         aiUsage: CurhatAiUsage | null;
       } | null = null;
 
-      if (invokeAi && ctx.aiConsent) {
-        try {
-          const familyLimits = await resolveFamilyAiLimits(db, ctx.familyId, {
-            onDemandLimit,
-            globalLimit,
-            weeklyLimit: 10,
+      const familyLimits = await resolveFamilyAiLimits(
+        db,
+        ctx.familyId,
+        {
+          onDemandLimit,
+          globalLimit,
+          weeklyLimit: 10,
+        },
+        now(),
+      );
+
+      if (familyLimits.aiPaused) {
+        const expDate = familyLimits.aiExpiresAt?.slice(0, 10) ?? null;
+        const autoReplyText =
+          language === "en"
+            ? familyLimits.pauseReason === "expired"
+              ? expDate
+                ? `Your AI capabilities expired on ${expDate}. Please contact the admin at Falobma36@gmail.com to renew your AI access.`
+                : "Your AI capabilities have expired. Please contact the admin at Falobma36@gmail.com to renew your AI access."
+              : "Your AI capabilities are currently disabled. Please contact the admin at Falobma36@gmail.com to enable AI access."
+            : familyLimits.pauseReason === "expired"
+              ? expDate
+                ? `Kemampuan AI Anda telah berakhir pada ${expDate}. Silakan hubungi admin di Falobma36@gmail.com untuk memperpanjang akses AI.`
+                : "Kemampuan AI Anda telah berakhir. Silakan hubungi admin di Falobma36@gmail.com untuk memperpanjang akses AI."
+              : "Kemampuan AI Anda saat ini tidak aktif. Silakan hubungi admin di Falobma36@gmail.com untuk mengaktifkan akses AI.";
+        const assistantId = createUuidV7();
+        const replyTime = new Date(Date.now() + 10).toISOString();
+        await db.transaction(async (tx) => {
+          const rev = await bumpFamilyRev(tx, ctx.familyId);
+          await tx.insert(curhatEntry).values({
+            id: assistantId,
+            familyId: ctx.familyId,
+            childId,
+            createdBy: userId,
+            entryDate,
+            role: "assistant",
+            inputMode: "text",
+            content: autoReplyText,
+            hasAudio: false,
+            durationSec: null,
+            aiUsageJson: null,
+            createdAt: replyTime,
+            rev,
           });
-          if (
-            !familyLimits.aiPaused &&
-            (await reserveQuota(
-              db,
-              ctx.familyId,
-              quotaDate,
-              familyLimits.onDemandLimit,
-              familyLimits.globalLimit,
-            ))
-          ) {
+        });
+        assistantEntry = {
+          id: assistantId,
+          entryDate,
+          role: "assistant",
+          inputMode: "text",
+          content: autoReplyText,
+          hasAudio: false,
+          durationSec: null,
+          createdAt: replyTime,
+          aiUsage: null,
+        };
+      } else if (invokeAi && ctx.aiConsent) {
+        let replyUsedBonus = false;
+        try {
+          const reservation = await reserveDailyQuotaOrBonus(
+            db,
+            ctx.familyId,
+            quotaDate,
+            familyLimits.onDemandLimit,
+            familyLimits.globalLimit,
+            familyLimits.bonusCredits,
+          );
+          if (reservation.allowed) {
+            replyUsedBonus = reservation.usedBonus;
             const enabledMods = parseEnabledModules(ctx.enabledModules);
             const [priorEntries, dayStats, supplement] = await Promise.all([
               db
@@ -1390,6 +1483,9 @@ Write a warm, helpful, directly informed response to the latest message.`,
             }
           }
         } catch {
+          if (replyUsedBonus) {
+            await refundBonusCredit(db, ctx.familyId).catch(() => undefined);
+          }
           // User's curhat is already safely saved; skip AI reply silently on transient provider error
         }
       }
@@ -1434,6 +1530,31 @@ Write a warm, helpful, directly informed response to the latest message.`,
       const ctx = await getChildContext(childId, userId);
       if (!ctx) {
         sendError(response, 404, "NOT_FOUND", "Child not found.");
+        return;
+      }
+
+      const summaryLimits = await resolveFamilyAiLimits(
+        db,
+        ctx.familyId,
+        {
+          onDemandLimit,
+          globalLimit,
+          weeklyLimit: 10,
+        },
+        now(),
+      );
+      if (summaryLimits.aiPaused) {
+        const expDate = summaryLimits.aiExpiresAt?.slice(0, 10) ?? null;
+        sendError(
+          response,
+          403,
+          "AI_PAUSED",
+          summaryLimits.pauseReason === "expired"
+            ? expDate
+              ? `Your AI capabilities expired on ${expDate}. Please contact the admin at Falobma36@gmail.com to renew your AI access.`
+              : "Your AI capabilities have expired. Please contact the admin at Falobma36@gmail.com to renew your AI access."
+            : "Your AI capabilities are currently disabled. Please contact the admin at Falobma36@gmail.com to enable AI access.",
+        );
         return;
       }
 
@@ -1496,22 +1617,18 @@ Write a warm, helpful, directly informed response to the latest message.`,
 
       const quotaDate = dateParts(now(), ctx.timezone);
       if (invokeAi && ctx.aiConsent) {
+        let summaryUsedBonus = false;
         try {
-          const familyLimits = await resolveFamilyAiLimits(db, ctx.familyId, {
-            onDemandLimit,
-            globalLimit,
-            weeklyLimit: 10,
-          });
-          if (
-            !familyLimits.aiPaused &&
-            (await reserveQuota(
-              db,
-              ctx.familyId,
-              quotaDate,
-              familyLimits.onDemandLimit,
-              familyLimits.globalLimit,
-            ))
-          ) {
+          const reservation = await reserveDailyQuotaOrBonus(
+            db,
+            ctx.familyId,
+            quotaDate,
+            summaryLimits.onDemandLimit,
+            summaryLimits.globalLimit,
+            summaryLimits.bonusCredits,
+          );
+          if (reservation.allowed) {
+            summaryUsedBonus = reservation.usedBonus;
             const langNote =
               language === "en"
                 ? "Write in warm English."
@@ -1579,6 +1696,9 @@ Write a warm, helpful, directly informed response to the latest message.`,
             }
           }
         } catch {
+          if (summaryUsedBonus) {
+            await refundBonusCredit(db, ctx.familyId).catch(() => undefined);
+          }
           // Gracefully persist fallback summary so user always gets a saved keepsake
         }
       }

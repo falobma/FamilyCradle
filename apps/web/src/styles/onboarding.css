@@ -1007,18 +1007,18 @@
 }
 
 :root[data-theme="dark"] .onb-checklist-card {
-  background: linear-gradient(155deg, #2a221c 0%, #3b2d22 150%);
-  border-color: rgba(194, 154, 116, 0.32);
+  background: var(--surface-card, #17181c);
+  border-color: rgb(212 173 128 / 22%);
 }
 
 :root[data-theme="dark"] .onb-checklist-card.is-resurfaced {
-  background: linear-gradient(155deg, #2a221c 0%, #25342f 150%);
-  border-color: rgba(125, 168, 154, 0.45);
+  background: var(--surface-card, #17181c);
+  border-color: rgb(116 180 156 / 26%);
 }
 
 :root[data-theme="dark"] .onb-settings-map {
-  background: linear-gradient(155deg, #2a221c 0%, #273236 150%);
-  border-color: rgba(110, 143, 153, 0.4);
+  background: var(--surface-card, #17181c);
+  border-color: rgb(123 168 184 / 24%);
 }
 
 :root[data-theme="dark"] .onb-cl-item.is-done,

@@ -7,11 +7,18 @@ coverage/
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
+.venv/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
 # Demo videos and surrounding assets
 demo-video/
 teardowns/
 _demo-capture*
 *.mp4
+!apps/web/public/demo/familycradle-demo-reels-web.mp4
 *.mov
 *.mkv
 *.webm

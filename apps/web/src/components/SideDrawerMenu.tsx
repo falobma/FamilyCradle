@@ -155,6 +155,18 @@ const ICONS = {
       <path d="m9 12 2 2 4-4" />
     </DrawerSvg>
   ),
+  heart: (
+    <DrawerSvg>
+      <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+    </DrawerSvg>
+  ),
+  installApp: (
+    <DrawerSvg>
+      <rect x="6" y="2" width="12" height="20" rx="2.5" />
+      <path d="M12 8v6" />
+      <path d="m9.5 11.5 2.5 2.5 2.5-2.5" />
+    </DrawerSvg>
+  ),
 };
 
 export function SideDrawerMenu({
@@ -173,6 +185,8 @@ export function SideDrawerMenu({
   onChangeLanguage,
   onSignOut,
   isSuperAdmin = false,
+  supportEnabled = true,
+  onInstallApp,
 }: {
   open: boolean;
   onClose: () => void;
@@ -189,6 +203,8 @@ export function SideDrawerMenu({
   onChangeLanguage: (code: "id" | "en" | "mixed") => void;
   onSignOut: () => void;
   isSuperAdmin?: boolean;
+  supportEnabled?: boolean;
+  onInstallApp?: (() => void) | undefined;
 }) {
   const { i18n, t } = useTranslation();
   const navigate = useNavigate();
@@ -658,6 +674,49 @@ export function SideDrawerMenu({
                   </ul>
                 </section>
               )}
+              {onInstallApp && (
+                <section className="side-drawer-group">
+                  <p className="side-drawer-group-label">
+                    {i18n.resolvedLanguage === "id" ? "Aplikasi" : "App"}
+                  </p>
+                  <ul className="side-drawer-list">
+                    <li>
+                      <button
+                        type="button"
+                        className="side-drawer-item"
+                        onClick={() => {
+                          onClose();
+                          onInstallApp();
+                        }}
+                      >
+                        <span className="side-drawer-item-icon is-sage">
+                          {ICONS.installApp}
+                        </span>
+                        <span className="side-drawer-item-label">
+                          {t("installAppAction", "Install app")}
+                        </span>
+                      </button>
+                    </li>
+                  </ul>
+                </section>
+              )}
+              {!isCaregiver &&
+                supportEnabled &&
+                renderGroup(
+                  t("drawerSectionSupport", "Community"),
+                  [
+                    {
+                      id: "support",
+                      to: "/support",
+                      label: t(
+                        "drawerSupportFamilyCradle",
+                        "Support FamilyCradle",
+                      ),
+                      icon: ICONS.heart,
+                      tone: "sage",
+                    },
+                  ],
+                )}
               {isCaregiver && (
                 <p className="side-drawer-caregiver-note">
                   {t(

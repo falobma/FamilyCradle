@@ -57,9 +57,11 @@ export default defineConfig({
           "**/GrowthTrends-*.js",
           "**/AiInsights-*.{js,css}",
           "**/CurhatPage-*.js",
+          "**/SuperAdminPage-*.{js,css}",
+          "**/demo/**",
         ],
         importScripts: ["/push-sw.js"],
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist: [/^\/api\//, /^\/demo\//],
         runtimeCaching: [
           {
             urlPattern: ({ url }) => url.pathname.startsWith("/assets/"),

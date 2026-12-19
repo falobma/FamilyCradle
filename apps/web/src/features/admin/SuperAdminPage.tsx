@@ -16,8 +16,10 @@ import {
   AiOverrideModal,
   AiSafetyQuotasSection,
   ControlsBannerSection,
+  FamilyStatusModal,
   GrowthAudienceSection,
   OperationsSecuritySection,
+  UserModerationModal,
 } from "./AdminPanels";
 import {
   fetchAdminOverview,
@@ -30,7 +32,14 @@ import "./SuperAdminPage.css";
 
 type CurrencyMode = "both" | "usd" | "idr";
 type ChartMode = "activity" | "ai";
-type FamilyFilter = "all" | "with-ai" | "ai-consent" | "near-limit";
+type FamilyFilter =
+  | "all"
+  | "with-ai"
+  | "ai-consent"
+  | "near-limit"
+  | "custom-ai"
+  | "suspended";
+type UserFilter = "all" | "active" | "disabled" | "unverified" | "super-admin";
 type FamilySortKey =
   | "aiCostUsdAllTime"
   | "aiCostUsdInRange"
@@ -191,9 +200,14 @@ export function SuperAdminPage({
   const [chartMode, setChartMode] = useState<ChartMode>("activity");
   const [activeSection, setActiveSection] = useState<AdminSection>("overview");
   const [activeTab, setActiveTab] = useState<TableTab>("families");
-  const [editingFamily, setEditingFamily] = useState<AdminFamilyRow | null>(
+  const [editingFamilyId, setEditingFamilyId] = useState<string | null>(null);
+  const [suspendingFamilyId, setSuspendingFamilyId] = useState<string | null>(
     null,
   );
+  const [moderatingUser, setModeratingUser] = useState<{
+    id: string;
+    mode: "status" | "delete";
+  } | null>(null);
 
   const [data, setData] = useState<AdminOverviewResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -207,6 +221,7 @@ export function SuperAdminPage({
     useState<FamilySortKey>("aiCostUsdAllTime");
   const [familySortDir, setFamilySortDir] = useState<"asc" | "desc">("desc");
   const [userSearch, setUserSearch] = useState("");
+  const [userFilter, setUserFilter] = useState<UserFilter>("all");
 
   const triggerRefresh = useCallback(() => {
     setLoading(true);
@@ -261,6 +276,8 @@ export function SuperAdminPage({
       if (familyFilter === "with-ai" && fam.aiCallsAllTime === 0) return false;
       if (familyFilter === "ai-consent" && !fam.aiConsent) return false;
       if (familyFilter === "near-limit" && !fam.nearQuotaLimit) return false;
+      if (familyFilter === "custom-ai" && !fam.aiOverride) return false;
+      if (familyFilter === "suspended" && !fam.suspended) return false;
       if (!q) return true;
       return (
         fam.name.toLowerCase().includes(q) ||
@@ -281,12 +298,41 @@ export function SuperAdminPage({
   const filteredUsers = useMemo(() => {
     if (!data) return [];
     const q = userSearch.trim().toLowerCase();
-    if (!q) return data.recentUsers;
-    return data.recentUsers.filter(
-      (u) =>
-        u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q),
-    );
-  }, [data, userSearch]);
+    return data.recentUsers.filter((u) => {
+      if (userFilter === "active" && u.disabled) return false;
+      if (userFilter === "disabled" && !u.disabled) return false;
+      if (userFilter === "unverified" && u.emailVerified) return false;
+      if (userFilter === "super-admin" && !u.isSuperAdmin) return false;
+      if (!q) return true;
+      return (
+        u.name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        (u.families ?? []).some((f) => f.name.toLowerCase().includes(q))
+      );
+    });
+  }, [data, userFilter, userSearch]);
+
+  const editingFamily = useMemo(
+    () =>
+      editingFamilyId && data
+        ? (data.families.find((f) => f.id === editingFamilyId) ?? null)
+        : null,
+    [data, editingFamilyId],
+  );
+  const suspendingFamily = useMemo(
+    () =>
+      suspendingFamilyId && data
+        ? (data.families.find((f) => f.id === suspendingFamilyId) ?? null)
+        : null,
+    [data, suspendingFamilyId],
+  );
+  const moderatingUserRow = useMemo(
+    () =>
+      moderatingUser && data
+        ? (data.recentUsers.find((u) => u.id === moderatingUser.id) ?? null)
+        : null,
+    [data, moderatingUser],
+  );
 
   if (!authChecked) {
     return (
@@ -495,8 +541,10 @@ export function SuperAdminPage({
           </div>
           <div className="sa-kpi-sub">
             {formatInt(kpis?.verifiedUsers ?? 0)} verified ·{" "}
-            {formatInt(kpis?.activeUsers7d ?? 0)} active 7d ·{" "}
-            {formatInt(kpis?.activeSessionsNow ?? 0)} live sessions
+            {formatInt(kpis?.activeUsers7d ?? 0)} active 7d
+            {(kpis?.disabledUsers ?? 0) > 0
+              ? ` · ${formatInt(kpis?.disabledUsers ?? 0)} disabled`
+              : ` · ${formatInt(kpis?.activeSessionsNow ?? 0)} live sessions`}
           </div>
         </article>
 
@@ -513,6 +561,9 @@ export function SuperAdminPage({
           <div className="sa-kpi-sub">
             {formatInt(kpis?.familiesWithAiConsent ?? 0)} AI consent ·{" "}
             {formatInt(kpis?.familiesWithAiUsage ?? 0)} using AI
+            {(kpis?.suspendedFamilies ?? 0) > 0
+              ? ` · ${formatInt(kpis?.suspendedFamilies ?? 0)} suspended`
+              : ""}
           </div>
         </article>
 
@@ -622,8 +673,13 @@ export function SuperAdminPage({
             },
             {
               key: "controls",
-              label: "Controls & Banner",
-              badge: data?.banner.enabled ? "Live" : undefined,
+              label: "Controls, QRIS & Supporters",
+              badge: (kpis?.unreadSupporterNotes ?? 0) > 0
+                ? `${kpis?.unreadSupporterNotes} new`
+                : data?.banner.enabled
+                  ? "Live"
+                  : undefined,
+              badgeUrgent: (kpis?.unreadSupporterNotes ?? 0) > 0,
             },
           ] as Array<{
             key: AdminSection;
@@ -657,8 +713,10 @@ export function SuperAdminPage({
 
       {activeSection === "ai-safety" && data && (
         <AiSafetyQuotasSection
+          key={data.systemAiConfig?.updatedAt ?? "default-ai"}
           data={data}
-          onEditOverride={(fam) => setEditingFamily(fam)}
+          onSaved={triggerRefresh}
+          onEditOverride={(fam) => setEditingFamilyId(fam.id)}
         />
       )}
 
@@ -668,10 +726,10 @@ export function SuperAdminPage({
 
       {activeSection === "controls" && data && (
         <ControlsBannerSection
-          key={data.banner.updatedAt}
+          key={`${data.banner.updatedAt}:${data.supportConfig?.updatedAt ?? ""}:${data.systemAiConfig?.updatedAt ?? ""}`}
           data={data}
           onSaved={triggerRefresh}
-          onEditOverride={(fam) => setEditingFamily(fam)}
+          onEditOverride={(fam) => setEditingFamilyId(fam.id)}
         />
       )}
 
@@ -1045,6 +1103,8 @@ export function SuperAdminPage({
                     { key: "with-ai", label: "With AI usage" },
                     { key: "ai-consent", label: "AI consent on" },
                     { key: "near-limit", label: "Near AI quota" },
+                    { key: "custom-ai", label: "Custom / Timed AI" },
+                    { key: "suspended", label: "Suspended" },
                   ] as const
                 ).map((pill) => (
                   <button
@@ -1162,12 +1222,13 @@ export function SuperAdminPage({
                           : ""}
                       </button>
                     </th>
+                    <th className="is-num">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredFamilies.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="sa-empty">
+                      <td colSpan={9} className="sa-empty">
                         No families match the current filter.
                       </td>
                     </tr>
@@ -1197,18 +1258,48 @@ export function SuperAdminPage({
                           <td>
                             <div className="sa-fam-name">
                               <span>{fam.name}</span>
+                              {fam.suspended && (
+                                <span className="sa-pill is-coral">
+                                  Suspended
+                                </span>
+                              )}
                               {fam.aiOverride?.aiPaused ? (
                                 <span className="sa-pill is-coral">
                                   AI paused
+                                </span>
+                              ) : fam.aiOverride?.aiExpiresAt &&
+                                fam.aiOverride.isExpired ? (
+                                <span className="sa-pill is-coral">
+                                  AI expired
+                                </span>
+                              ) : fam.aiEffectivePaused ? (
+                                <span className="sa-pill is-muted">
+                                  AI locked
                                 </span>
                               ) : (
                                 fam.aiConsent && (
                                   <span className="sa-pill is-mint">AI on</span>
                                 )
                               )}
-                              {fam.aiOverride && !fam.aiOverride.aiPaused && (
-                                <span className="sa-pill is-lilac">Custom</span>
+                              {fam.aiOverride?.aiExpiresAt &&
+                                !fam.aiOverride.isExpired && (
+                                  <span className="sa-pill is-lilac">
+                                    Pass until{" "}
+                                    {fam.aiOverride.aiExpiresAt.slice(0, 10)}
+                                  </span>
+                                )}
+                              {fam.aiBonusCredits > 0 && (
+                                <span className="sa-pill is-mint">
+                                  +{fam.aiBonusCredits} bonus
+                                </span>
                               )}
+                              {fam.aiOverride &&
+                                !fam.aiOverride.aiPaused &&
+                                !fam.aiOverride.aiExpiresAt && (
+                                  <span className="sa-pill is-lilac">
+                                    Custom
+                                  </span>
+                                )}
                               {fam.nearQuotaLimit && (
                                 <span className="sa-pill is-peach">
                                   Near limit
@@ -1225,14 +1316,7 @@ export function SuperAdminPage({
                               Quota: {fam.aiQuotaToday.onDemandCalls}/
                               {fam.aiQuotaToday.dailyOnDemandLimit}d ·{" "}
                               {fam.aiInsightsThisWeek.used}/
-                              {fam.aiInsightsThisWeek.limit}wk{" "}
-                              <button
-                                type="button"
-                                className="sa-link-btn"
-                                onClick={() => setEditingFamily(fam)}
-                              >
-                                Edit limits
-                              </button>
+                              {fam.aiInsightsThisWeek.limit}wk
                             </div>
                           </td>
                           <td className="is-num">{formatInt(fam.memberCount)}</td>
@@ -1311,6 +1395,24 @@ export function SuperAdminPage({
                               </span>
                             </div>
                           </td>
+                          <td className="is-num">
+                            <div className="sa-action-group">
+                              <button
+                                type="button"
+                                className="sa-inline-btn"
+                                onClick={() => setEditingFamilyId(fam.id)}
+                              >
+                                Manage AI
+                              </button>
+                              <button
+                                type="button"
+                                className={`sa-inline-btn${fam.suspended ? "" : " is-danger"}`}
+                                onClick={() => setSuspendingFamilyId(fam.id)}
+                              >
+                                {fam.suspended ? "Unsuspend" : "Suspend"}
+                              </button>
+                            </div>
+                          </td>
                         </tr>
                       );
                     })
@@ -1327,11 +1429,31 @@ export function SuperAdminPage({
               <input
                 type="search"
                 className="sa-search-input"
-                placeholder="Search user name or email…"
+                placeholder="Search user name, email, or family…"
                 aria-label="Search users"
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
               />
+              <div className="sa-filter-pills">
+                {(
+                  [
+                    { key: "all", label: "All users" },
+                    { key: "active", label: "Active" },
+                    { key: "disabled", label: "Disabled" },
+                    { key: "unverified", label: "Unverified" },
+                    { key: "super-admin", label: "Super Admins" },
+                  ] as const
+                ).map((pill) => (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    className={`sa-filter-pill ${userFilter === pill.key ? "is-active" : ""}`}
+                    onClick={() => setUserFilter(pill.key)}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="sa-table-wrap">
@@ -1344,12 +1466,13 @@ export function SuperAdminPage({
                     <th className="is-num">Logs Created</th>
                     <th className="is-num">Last Session</th>
                     <th className="is-num">Joined</th>
+                    <th className="is-num">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredUsers.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="sa-empty">
+                      <td colSpan={7} className="sa-empty">
                         No matching users found.
                       </td>
                     </tr>
@@ -1364,14 +1487,41 @@ export function SuperAdminPage({
                                 Super Admin
                               </span>
                             )}
+                            {u.disabled && (
+                              <span className="sa-pill is-coral">Disabled</span>
+                            )}
                           </div>
-                          <div className="sa-fam-meta">{u.email}</div>
+                          <div className="sa-fam-meta">
+                            {u.email}
+                            {u.disabled && u.disabledReason
+                              ? ` · ${u.disabledReason}`
+                              : ""}
+                          </div>
+                          {(u.families ?? []).length > 0 && (
+                            <div className="sa-pill-group" style={{ marginTop: 4 }}>
+                              {(u.families ?? []).map((famLink) => (
+                                <button
+                                  key={famLink.id}
+                                  type="button"
+                                  className="sa-link-btn"
+                                  onClick={() => setEditingFamilyId(famLink.id)}
+                                  title="Open AI settings for this family"
+                                >
+                                  {famLink.name} ({famLink.role})
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </td>
                         <td>
                           <span
-                            className={`sa-pill ${u.emailVerified ? "is-mint" : "is-muted"}`}
+                            className={`sa-pill ${u.disabled ? "is-coral" : u.emailVerified ? "is-mint" : "is-muted"}`}
                           >
-                            {u.emailVerified ? "Verified" : "Unverified"}
+                            {u.disabled
+                              ? "Disabled"
+                              : u.emailVerified
+                                ? "Verified"
+                                : "Unverified"}
                           </span>
                         </td>
                         <td className="is-num">{formatInt(u.familyCount)}</td>
@@ -1381,6 +1531,38 @@ export function SuperAdminPage({
                         </td>
                         <td className="is-num">
                           {formatShortDate(u.createdAt)}
+                        </td>
+                        <td className="is-num">
+                          {u.isSuperAdmin ? (
+                            <span className="sa-pill is-muted">Protected</span>
+                          ) : (
+                            <div className="sa-action-group">
+                              <button
+                                type="button"
+                                className={`sa-inline-btn${u.disabled ? "" : " is-danger"}`}
+                                onClick={() =>
+                                  setModeratingUser({
+                                    id: u.id,
+                                    mode: "status",
+                                  })
+                                }
+                              >
+                                {u.disabled ? "Enable" : "Disable"}
+                              </button>
+                              <button
+                                type="button"
+                                className="sa-inline-btn is-danger"
+                                onClick={() =>
+                                  setModeratingUser({
+                                    id: u.id,
+                                    mode: "delete",
+                                  })
+                                }
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -1478,9 +1660,27 @@ export function SuperAdminPage({
 
       {editingFamily && data && (
         <AiOverrideModal
+          key={editingFamily.id}
           family={editingFamily}
           aiDefaults={data.aiDefaults}
-          onClose={() => setEditingFamily(null)}
+          onClose={() => setEditingFamilyId(null)}
+          onSaved={triggerRefresh}
+        />
+      )}
+
+      {suspendingFamily && (
+        <FamilyStatusModal
+          family={suspendingFamily}
+          onClose={() => setSuspendingFamilyId(null)}
+          onSaved={triggerRefresh}
+        />
+      )}
+
+      {moderatingUserRow && moderatingUser && (
+        <UserModerationModal
+          user={moderatingUserRow}
+          initialMode={moderatingUser.mode}
+          onClose={() => setModeratingUser(null)}
           onSaved={triggerRefresh}
         />
       )}

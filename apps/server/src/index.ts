@@ -51,7 +51,9 @@ async function initApi(env: Environment, log: Logger) {
     { createScheduleRouter },
     { createMedicinePlanRouter },
     { createMeRouter },
+    { createSupportRouter, getPublicSupportConfig },
     { createAdminRouter, getSystemBanner },
+    { enforceActiveFamilyMiddleware },
     { parseSuperAdminEmails },
   ] = await Promise.all([
     import("better-auth/node"),
@@ -74,7 +76,9 @@ async function initApi(env: Environment, log: Logger) {
     import("./routes/schedules.js"),
     import("./routes/medicines.js"),
     import("./routes/me.js"),
+    import("./routes/support.js"),
     import("./routes/admin.js"),
+    import("./account-control.js"),
     import("./super-admin.js"),
   ]);
 
@@ -99,6 +103,7 @@ async function initApi(env: Environment, log: Logger) {
   );
   const apiRouter = Router();
   const internalJobs = createInternalJobHandlers(database.db, env);
+  apiRouter.use(enforceActiveFamilyMiddleware(database.db));
   apiRouter.use(createFamilyRouter(database.db));
   apiRouter.use(createLogRouter(database.db));
   apiRouter.use(createHealthRouter(database.db));
@@ -126,6 +131,7 @@ async function initApi(env: Environment, log: Logger) {
   apiRouter.use(createScheduleRouter(database.db));
   apiRouter.use(createMedicinePlanRouter(database.db));
   apiRouter.use(createMeRouter(database.db, { superAdminEmails }));
+  apiRouter.use(createSupportRouter(database.db));
   apiRouter.use(
     createAdminRouter(database.db, {
       superAdminEmails,
@@ -140,11 +146,12 @@ async function initApi(env: Environment, log: Logger) {
   const app = createApp({
     appOrigin: env.APP_URL,
     extraAllowedOrigins: extraDevOrigins,
-    apiAuthMiddleware: requireSession(auth),
+    apiAuthMiddleware: requireSession(auth, database.db),
     apiRateLimitMiddleware: apiRateLimitMiddleware(database.db),
     apiRouter,
     authHandler: toNodeHandler(auth),
     getAnnouncementBanner: () => getSystemBanner(database.db),
+    getSupportConfig: () => getPublicSupportConfig(database.db),
     googleAuthEnabled: Boolean(
       env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET,
     ),

@@ -40,60 +40,49 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   color: var(--color-night-text);
-  --primary: #c29a74;
+  --primary: #d4ad80;
   background-color: var(--color-night-bg);
-  background:
-    radial-gradient(
-      ellipse 80% 50% at 12% 0%,
-      rgb(233 196 106 / 9%) 0%,
-      transparent 65%
-    ),
-    radial-gradient(
-      ellipse 75% 50% at 88% 4%,
-      rgb(143 191 176 / 9%) 0%,
-      transparent 65%
-    ),
-    var(--color-night-bg);
+  background: var(--color-night-bg);
   background-attachment: fixed;
-  --color-cocoa-50: #1e1814;
-  --color-cocoa-100: #2a221c;
-  --color-cocoa-200: #3d3128;
-  --color-cocoa-300: #554539;
-  --color-cocoa-400: #8f7a68;
-  --color-cocoa-500: #c29a74;
-  --color-cocoa-600: #d6b999;
-  --color-cocoa-700: #ccb9a5;
-  --color-cocoa-800: #dfd0be;
-  --color-cocoa-900: #e8d9c8;
-  --color-peach-100: #3b2d22;
-  --color-peach-300: #916948;
-  --color-peach-500: #c8935c;
-  --color-lilac-100: #312c38;
-  --color-lilac-300: #6b617d;
-  --color-lilac-500: #a699c9;
-  --color-mint-100: #25342f;
-  --color-mint-300: #4c6d63;
-  --color-mint-500: #7da89a;
-  --color-coral-100: #3d2a28;
-  --color-coral-300: #875550;
-  --color-coral-500: #c9857e;
-  --color-sky-100: #273236;
-  --color-sky-300: #4c646c;
-  --color-sky-500: #6e8f99;
-  --color-night-bg: #1e1814;
-  --color-night-surface: #2a221c;
-  --color-night-text: #e8d9c8;
-  --surface-card: #2a221c;
-  --surface-raised: #332922;
-  --surface-soft: #2e251f;
-  --surface-inset: #1a1410;
-  --border-subtle: rgb(232 217 200 / 14%);
-  --growth-reference-fill: #8da681;
-  --growth-reference-stroke: #b7cea8;
-  --growth-reference-mark: #2a221c;
-  --growth-reference-line: #a6c29d;
-  --growth-value-line: #d8ac7f;
-  --growth-value-halo: #2a221c;
+  --color-cocoa-50: #0f1012;
+  --color-cocoa-100: #17181c;
+  --color-cocoa-200: #22242a;
+  --color-cocoa-300: #2f323b;
+  --color-cocoa-400: #6f727d;
+  --color-cocoa-500: #d4ad80;
+  --color-cocoa-600: #9396a2;
+  --color-cocoa-700: #a2a5b0;
+  --color-cocoa-800: #cfd1d8;
+  --color-cocoa-900: #e4e5e9;
+  --color-peach-100: #221d18;
+  --color-peach-300: #7a5c3f;
+  --color-peach-500: #d4ad80;
+  --color-lilac-100: #1f1d28;
+  --color-lilac-300: #5c537a;
+  --color-lilac-500: #a899d6;
+  --color-mint-100: #16221e;
+  --color-mint-300: #3a6154;
+  --color-mint-500: #74b49c;
+  --color-coral-100: #261a1b;
+  --color-coral-300: #7c4648;
+  --color-coral-500: #d88383;
+  --color-sky-100: #162026;
+  --color-sky-300: #3d5d6b;
+  --color-sky-500: #7ba8b8;
+  --color-night-bg: #0f1012;
+  --color-night-surface: #17181c;
+  --color-night-text: #e4e5e9;
+  --surface-card: #17181c;
+  --surface-raised: #22242a;
+  --surface-soft: #1c1d22;
+  --surface-inset: #121316;
+  --border-subtle: rgb(255 255 255 / 7.5%);
+  --growth-reference-fill: #7da68b;
+  --growth-reference-stroke: #a5cbb2;
+  --growth-reference-mark: #17181c;
+  --growth-reference-line: #8fbf9f;
+  --growth-value-line: #d4ad80;
+  --growth-value-halo: #17181c;
 }
 
 * {
@@ -132,8 +121,8 @@ body::before {
 }
 
 :root[data-theme="dark"] body::before {
-  opacity: 0.08;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240' fill='none' stroke='%23e8d9c8' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M42 52c0-6 5-10 10-10 3.5 0 6.5 2 8 5 1.5-3 4.5-5 8-5 5 0 10 4 10 10 0 11-18 21-18 21s-18-10-18-21Z'/%3E%3Cpath d='M168 38a12 12 0 1 0 13 17 10 10 0 0 1-13-17Z'/%3E%3Cpath d='M118 88l2.5 6.5L127 97l-6.5 2.5L118 106l-2.5-6.5L109 97l6.5-2.5L118 88Z'/%3E%3Cpath d='M188 118c0-4.5 3.8-7.8 7.8-7.8 2.7 0 5 1.5 6.2 3.8 1.2-2.3 3.5-3.8 6.2-3.8 4 0 7.8 3.3 7.8 7.8 0 8.5-14 16.5-14 16.5s-14-8-14-16.5Z'/%3E%3Cpath d='M44 152h24a7 7 0 0 0 0-14 9 9 0 0 0-17.2-2.8A6.5 6.5 0 0 0 44 152Z'/%3E%3Cpath d='M122 184l2 5 5 2-5 2-2 5-2-5-5-2 5-2 2-5Z'/%3E%3Cpath d='M184 196l2.4 5 5.4.8-3.9 3.8.9 5.4-4.8-2.6-4.8 2.6.9-5.4-3.9-3.8 5.4-.8 2.4-5Z'/%3E%3C/svg%3E");
+  opacity: 0.022;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240' fill='none' stroke='%23e4e5e9' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M42 52c0-6 5-10 10-10 3.5 0 6.5 2 8 5 1.5-3 4.5-5 8-5 5 0 10 4 10 10 0 11-18 21-18 21s-18-10-18-21Z'/%3E%3Cpath d='M168 38a12 12 0 1 0 13 17 10 10 0 0 1-13-17Z'/%3E%3Cpath d='M118 88l2.5 6.5L127 97l-6.5 2.5L118 106l-2.5-6.5L109 97l6.5-2.5L118 88Z'/%3E%3Cpath d='M188 118c0-4.5 3.8-7.8 7.8-7.8 2.7 0 5 1.5 6.2 3.8 1.2-2.3 3.5-3.8 6.2-3.8 4 0 7.8 3.3 7.8 7.8 0 8.5-14 16.5-14 16.5s-14-8-14-16.5Z'/%3E%3Cpath d='M44 152h24a7 7 0 0 0 0-14 9 9 0 0 0-17.2-2.8A6.5 6.5 0 0 0 44 152Z'/%3E%3Cpath d='M122 184l2 5 5 2-5 2-2 5-2-5-5-2 5-2 2-5Z'/%3E%3Cpath d='M184 196l2.4 5 5.4.8-3.9 3.8.9 5.4-4.8-2.6-4.8 2.6.9-5.4-3.9-3.8 5.4-.8 2.4-5Z'/%3E%3C/svg%3E");
 }
 
 button,

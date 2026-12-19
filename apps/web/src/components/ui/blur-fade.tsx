@@ -44,9 +44,14 @@ export function BlurFade({
   blur = "6px",
   ...props
 }: BlurFadeProps) {
-  const ref = useRef(null)
-  const inViewResult = useInView(ref, { once: true, margin: inViewMargin })
-  const isInView = !inView || inViewResult
+  const ref = useRef<HTMLDivElement | null>(null)
+  const noopRef = useRef<HTMLDivElement | null>(null)
+  const canObserve = typeof IntersectionObserver !== "undefined"
+  const inViewResult = useInView(canObserve && inView ? ref : noopRef, {
+    once: true,
+    margin: inViewMargin,
+  })
+  const isInView = !inView || !canObserve || inViewResult
   const defaultVariants: Variants = {
     hidden: {
       [direction === "left" || direction === "right" ? "x" : "y"]:

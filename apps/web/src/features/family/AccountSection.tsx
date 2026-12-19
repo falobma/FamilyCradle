@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import { OptionSelector } from "../../components/OptionSelector";
 import { isParentRole } from "./familyApi";
 import type { FamilyDetails, FamilySummary } from "./familyApi";
@@ -71,6 +72,7 @@ export function AccountSection({
   familyDetails,
   familiesCount,
   hasPassword = true,
+  supportEnabled = true,
   busy,
   deleteFamilyOpen,
   setDeleteFamilyOpen,
@@ -88,6 +90,7 @@ export function AccountSection({
   familyDetails: FamilyDetails;
   familiesCount: number;
   hasPassword?: boolean;
+  supportEnabled?: boolean;
   busy: boolean;
   deleteFamilyOpen: boolean;
   setDeleteFamilyOpen: (open: boolean) => void;
@@ -310,6 +313,25 @@ export function AccountSection({
           </button>
         </div>
       </div>
+
+      {isParentRole(familyDetails.role) && supportEnabled && (
+        <div className="settings-card">
+          <section className="portal-section">
+            <h3>{t("supportCardTitle", "Support FamilyCradle")}</h3>
+            <p className="portal-muted">
+              {t(
+                "supportCardBody",
+                "FamilyCradle is independently built, free, and ad-free. If it brings calm to your home, you can optionally support server & AI costs via QRIS.",
+              )}
+            </p>
+            <div className="portal-actions">
+              <Link className="portal-secondary" to="/support">
+                {t("supportCardAction", "View QRIS Support Page")}
+              </Link>
+            </div>
+          </section>
+        </div>
+      )}
 
       {(isParentRole(familyDetails.role) || view === "settings") && (
         <div className="settings-card settings-danger-card">

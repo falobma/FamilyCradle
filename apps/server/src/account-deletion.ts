@@ -20,11 +20,20 @@ import {
   growthMeasurement,
   growthTarget,
   logEntry,
+  medicinePlan,
   mpasiFood,
+  pushSubscription,
+  session,
+  supporterNote,
+  systemAiConfig,
   systemBanner,
+  systemSupportConfig,
   user,
+  userAccountControl,
   userProfile,
+  familyAccountControl,
 } from "./db/schema.js";
+import { isMissingTableError } from "./ai-cost.js";
 import { createUuidV7 } from "./ids.js";
 
 type Database = ReturnType<typeof createDatabase>["db"];
@@ -262,6 +271,15 @@ export async function anonymizeAccountReferences(db: Database, userId: string) {
       .set({ createdBy: tombstoneId })
       .where(eq(curhatDailySummary.createdBy, userId));
     await tx
+      .update(medicinePlan)
+      .set({
+        createdBy: sql`CASE WHEN ${medicinePlan.createdBy} = ${userId} THEN ${tombstoneId} ELSE ${medicinePlan.createdBy} END`,
+        updatedBy: sql`CASE WHEN ${medicinePlan.updatedBy} = ${userId} THEN ${tombstoneId} ELSE ${medicinePlan.updatedBy} END`,
+      })
+      .where(
+        sql`${medicinePlan.createdBy} = ${userId} OR ${medicinePlan.updatedBy} = ${userId}`,
+      );
+    await tx
       .update(aiUsageEvent)
       .set({ userId: null })
       .where(eq(aiUsageEvent.userId, userId));
@@ -273,5 +291,158 @@ export async function anonymizeAccountReferences(db: Database, userId: string) {
       .update(systemBanner)
       .set({ updatedBy: null })
       .where(eq(systemBanner.updatedBy, userId));
+    await tx
+      .update(userAccountControl)
+      .set({ disabledBy: null })
+      .where(eq(userAccountControl.disabledBy, userId))
+      .catch((error: unknown) => {
+        if (!isMissingTableError(error, "user_account_control")) throw error;
+      });
+    await tx
+      .update(familyAccountControl)
+      .set({ suspendedBy: null })
+      .where(eq(familyAccountControl.suspendedBy, userId))
+      .catch((error: unknown) => {
+        if (!isMissingTableError(error, "family_account_control")) throw error;
+      });
+    await tx
+      .update(systemAiConfig)
+      .set({ updatedBy: null })
+      .where(eq(systemAiConfig.updatedBy, userId))
+      .catch((error: unknown) => {
+        if (!isMissingTableError(error, "system_ai_config")) throw error;
+      });
+    await tx
+      .update(systemSupportConfig)
+      .set({ updatedBy: null })
+      .where(eq(systemSupportConfig.updatedBy, userId))
+      .catch((error: unknown) => {
+        if (!isMissingTableError(error, "system_support_config")) throw error;
+      });
+    await tx
+      .update(supporterNote)
+      .set({
+        userId: sql`CASE WHEN ${supporterNote.userId} = ${userId} THEN NULL ELSE ${supporterNote.userId} END`,
+        acknowledgedBy: sql`CASE WHEN ${supporterNote.acknowledgedBy} = ${userId} THEN NULL ELSE ${supporterNote.acknowledgedBy} END`,
+      })
+      .where(
+        sql`${supporterNote.userId} = ${userId} OR ${supporterNote.acknowledgedBy} = ${userId}`,
+      )
+      .catch((error: unknown) => {
+        if (!isMissingTableError(error, "supporter_note")) throw error;
+      });
   });
+}
+
+const SOFT_DELETE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+export type AdminDeleteSoleFamilyMode = "block" | "soft_delete" | "hard_delete";
+
+export async function findSoleParentFamilies(
+  db: Database,
+  userId: string,
+): Promise<Array<{ id: string; name: string }>> {
+  const memberships = await db
+    .select({ member: familyMember, family })
+    .from(familyMember)
+    .innerJoin(family, eq(family.id, familyMember.familyId))
+    .where(
+      and(
+        eq(familyMember.userId, userId),
+        isNull(familyMember.removedAt),
+        isNull(family.deletedAt),
+      ),
+    );
+  const soleFamilies: Array<{ id: string; name: string }> = [];
+  for (const { member, family: memberFamily } of memberships) {
+    if (member.role !== "mom" && member.role !== "dad") continue;
+    const otherParents = await db
+      .select({ id: familyMember.id })
+      .from(familyMember)
+      .where(
+        and(
+          eq(familyMember.familyId, member.familyId),
+          isNull(familyMember.removedAt),
+          sql`${familyMember.role} IN ('mom', 'dad')`,
+          sql`${familyMember.userId} <> ${userId}`,
+        ),
+      );
+    if (otherParents.length === 0) {
+      soleFamilies.push({ id: memberFamily.id, name: memberFamily.name });
+    }
+  }
+  return soleFamilies;
+}
+
+export async function adminDeleteUserAccount(
+  db: Database,
+  targetUserId: string,
+  options: {
+    soleFamilyMode?: AdminDeleteSoleFamilyMode;
+    now?: Date;
+  } = {},
+): Promise<
+  | {
+      ok: true;
+      affectedSoleFamilies: Array<{ id: string; name: string }>;
+      soleFamilyMode: AdminDeleteSoleFamilyMode;
+    }
+  | {
+      ok: false;
+      code: "SOLE_PARENT";
+      soleParentFamilies: Array<{ id: string; name: string }>;
+    }
+> {
+  const soleFamilyMode = options.soleFamilyMode ?? "block";
+  const now = options.now ?? new Date();
+  const nowIso = now.toISOString();
+  const purgeAfterIso = new Date(
+    now.getTime() + SOFT_DELETE_WINDOW_MS,
+  ).toISOString();
+
+  const soleParentFamilies = await findSoleParentFamilies(db, targetUserId);
+  if (soleParentFamilies.length > 0 && soleFamilyMode === "block") {
+    return {
+      ok: false,
+      code: "SOLE_PARENT",
+      soleParentFamilies,
+    };
+  }
+
+  await db.run(sql`PRAGMA foreign_keys = ON`);
+
+  if (soleParentFamilies.length > 0) {
+    await db.transaction(async (tx) => {
+      for (const fam of soleParentFamilies) {
+        if (soleFamilyMode === "hard_delete") {
+          await tx.delete(family).where(eq(family.id, fam.id));
+        } else {
+          await tx
+            .update(family)
+            .set({
+              deletedAt: nowIso,
+              purgeAfter: purgeAfterIso,
+              updatedAt: nowIso,
+            })
+            .where(eq(family.id, fam.id));
+        }
+      }
+    });
+  }
+
+  await anonymizeAccountReferences(db, targetUserId);
+
+  await db.transaction(async (tx) => {
+    await tx.delete(session).where(eq(session.userId, targetUserId));
+    await tx
+      .delete(pushSubscription)
+      .where(eq(pushSubscription.userId, targetUserId));
+    await tx.delete(user).where(eq(user.id, targetUserId));
+  });
+
+  return {
+    ok: true,
+    affectedSoleFamilies: soleParentFamilies,
+    soleFamilyMode,
+  };
 }

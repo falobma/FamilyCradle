@@ -1198,5 +1198,16 @@
   "deleteAccountReauthGoogle": "Demi keamanan, silakan sign out lalu login ulang pakai Google dulu sebelum hapus akun.",
   "superAdminNav": "Admin",
   "drawerSectionAdmin": "Administrasi",
-  "drawerSuperAdmin": "Super Admin Dashboard"
+  "drawerSuperAdmin": "Super Admin Dashboard",
+  "drawerSectionSupport": "Community",
+  "drawerSupportFamilyCradle": "Dukung FamilyCradle",
+  "supportCardTitle": "Dukung FamilyCradle",
+  "supportCardBody": "FamilyCradle dibuat independen, gratis, dan tanpa iklan. Kalau bermanfaat buat keluarga kamu, kamu bisa support biaya server & AI lewat QRIS (100% opsional).",
+  "supportCardAction": "Buka Halaman QRIS",
+  "accountDisabledError": "Akun ini telah dinonaktifkan. Silakan hubungi support kalau kamu merasa ini kekeliruan.",
+  "familySuspendedNotice": "Family workspace ini sedang suspended sementara. Silakan hubungi support.",
+  "aiAccessExpiredBadge": "AI access expired",
+  "aiPausedBadge": "AI paused",
+  "aiAccessExpiredDetail": "Kemampuan AI Anda telah berakhir. Silakan hubungi admin di Falobma36@gmail.com untuk memperpanjang akses AI.",
+  "aiDisabledByAdminDetail": "Kemampuan AI Anda saat ini tidak aktif. Silakan hubungi admin di Falobma36@gmail.com untuk mengaktifkan akses AI."
 }

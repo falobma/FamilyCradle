@@ -10,6 +10,7 @@ import {
   user,
   userProfile,
 } from "../db/schema.js";
+import { getSuspendedFamilyMap } from "../account-control.js";
 import { isSuperAdminEmail, parseSuperAdminEmails } from "../super-admin.js";
 import { sendError } from "./_shared.js";
 import type { Database } from "./_shared.js";
@@ -52,7 +53,7 @@ export function createMeRouter(
         return;
       }
 
-      const [profile, memberships, userRow, credentialAccount] =
+      const [profile, memberships, userRow, credentialAccount, suspendedMap] =
         await Promise.all([
           db
             .select()
@@ -98,6 +99,7 @@ export function createMeRouter(
               ),
             )
             .get(),
+          getSuspendedFamilyMap(db),
         ]);
 
       const consentRequired = userRow
@@ -124,7 +126,10 @@ export function createMeRouter(
               onboardingState: parseOnboardingState(profile.onboardingState),
             }
           : null,
-        memberships,
+        memberships: memberships.map((m) => ({
+          ...m,
+          suspended: Boolean(suspendedMap.get(m.familyId)?.suspended),
+        })),
         consentRequired,
         hasPassword: Boolean(credentialAccount),
         isSuperAdmin,

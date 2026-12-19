@@ -1,0 +1,1 @@
+ALTER TABLE `supporter_note` ADD `screenshot_data` text;

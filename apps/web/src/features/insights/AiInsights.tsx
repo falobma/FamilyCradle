@@ -26,6 +26,10 @@ type WeeklyQuota = {
   used: number;
   limit: number;
   remaining: number;
+  bonusCredits?: number;
+  aiPaused?: boolean;
+  pauseReason?: "paused" | "expired" | "free_tier_disabled" | null;
+  aiExpiresAt?: string | null;
   resetsAt: string;
 };
 type SavedInsight = {
@@ -615,18 +619,39 @@ export function AiInsights({
                 <div className="ai-quota-summary">
                   <span
                     className="ai-quota-badge"
-                    data-exhausted={weeklyQuotaReached ? "true" : "false"}
+                    data-exhausted={
+                      weeklyQuotaReached || weeklyQuota.aiPaused
+                        ? "true"
+                        : "false"
+                    }
                   >
-                    {t("aiWeeklyQuotaBadge", {
-                      remaining: weeklyQuota.remaining,
-                      limit: weeklyQuota.limit,
-                    })}
+                    {weeklyQuota.aiPaused
+                      ? weeklyQuota.pauseReason === "expired"
+                        ? t("aiAccessExpiredBadge", "AI access expired")
+                        : t("aiPausedBadge", "AI paused")
+                      : t("aiWeeklyQuotaBadge", {
+                          remaining: weeklyQuota.remaining,
+                          limit: weeklyQuota.limit,
+                        })}
                   </span>
                   <small className="ai-quota-detail">
-                    {t("aiWeeklyQuotaDetail", {
-                      used: weeklyQuota.used,
-                      resetDate: quotaResetLabel,
-                    })}
+                    {weeklyQuota.aiPaused && weeklyQuota.pauseReason === "expired"
+                      ? t(
+                          "aiAccessExpiredDetail",
+                          "Your AI capabilities have expired. Please contact the admin at Falobma36@gmail.com to renew your AI access.",
+                        )
+                      : (
+                          <>
+                            {t("aiWeeklyQuotaDetail", {
+                              used: weeklyQuota.used,
+                              resetDate: quotaResetLabel,
+                            })}
+                            {weeklyQuota.bonusCredits &&
+                            weeklyQuota.bonusCredits > 0
+                              ? ` · +${weeklyQuota.bonusCredits} bonus`
+                              : ""}
+                          </>
+                        )}
                   </small>
                 </div>
               )}
@@ -643,7 +668,22 @@ export function AiInsights({
                 </button>
               </div>
             )}
-            {weeklyQuota && weeklyQuotaReached && (
+            {weeklyQuota?.aiPaused && (
+              <div className="ai-quota-notice" role="status">
+                <p>
+                  {weeklyQuota.pauseReason === "expired"
+                    ? t(
+                        "aiAccessExpiredDetail",
+                        "Your AI capabilities have expired. Please contact the admin at Falobma36@gmail.com to renew your AI access.",
+                      )
+                    : t(
+                        "aiDisabledByAdminDetail",
+                        "Your AI capabilities are currently disabled. Please contact the admin at Falobma36@gmail.com to enable AI access.",
+                      )}
+                </p>
+              </div>
+            )}
+            {weeklyQuota && !weeklyQuota.aiPaused && weeklyQuotaReached && (
               <div className="ai-quota-notice" role="status">
                 <p>
                   {t("aiWeeklyQuotaExhausted", {
@@ -679,6 +719,7 @@ export function AiInsights({
                     type="button"
                     disabled={
                       !consentEnabled ||
+                      Boolean(weeklyQuota?.aiPaused) ||
                       loading ||
                       !currentDashboard ||
                       pendingKind !== null ||

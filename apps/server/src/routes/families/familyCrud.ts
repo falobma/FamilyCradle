@@ -7,6 +7,13 @@ import {
 import type { TrackableModule } from "@familycradle/shared";
 import { and, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Router } from "express";
+import { getSuspendedFamilyMap } from "../../account-control.js";
+import { resolveFamilyAiLimits } from "../../ai-cost.js";
+import {
+  DAILY_GLOBAL_LIMIT,
+  DAILY_ON_DEMAND_LIMIT,
+  WEEKLY_SUCCESSFUL_LIMIT,
+} from "../insights/types.js";
 import {
   auditLog,
   child,
@@ -48,25 +55,33 @@ export function registerFamilyCrudRoutes(router: Router, database: Database) {
         sendError(response, 401, "UNAUTHENTICATED", "Authentication required.");
         return;
       }
-      const memberships = await database
-        .select({ member: familyMember, family })
-        .from(familyMember)
-        .innerJoin(family, eq(familyMember.familyId, family.id))
-        .where(
-          and(
-            eq(familyMember.userId, userId),
-            isNull(familyMember.removedAt),
-            isNull(family.deletedAt),
+      const [memberships, suspendedMap] = await Promise.all([
+        database
+          .select({ member: familyMember, family })
+          .from(familyMember)
+          .innerJoin(family, eq(familyMember.familyId, family.id))
+          .where(
+            and(
+              eq(familyMember.userId, userId),
+              isNull(familyMember.removedAt),
+              isNull(family.deletedAt),
+            ),
           ),
-        );
+        getSuspendedFamilyMap(database),
+      ]);
       response.json({
-        items: memberships.map(({ member, family: item }) => ({
-          id: item.id,
-          name: item.name,
-          timezone: item.timezone,
-          role: member.role,
-          memberId: member.id,
-        })),
+        items: memberships.map(({ member, family: item }) => {
+          const suspendState = suspendedMap.get(item.id);
+          return {
+            id: item.id,
+            name: item.name,
+            timezone: item.timezone,
+            role: member.role,
+            memberId: member.id,
+            suspended: Boolean(suspendState?.suspended),
+            suspendedReason: suspendState?.reason ?? null,
+          };
+        }),
       });
     }),
   );
@@ -351,8 +366,18 @@ export function registerFamilyCrudRoutes(router: Router, database: Database) {
                 ),
               )
               .orderBy(child.sortOrder);
+      const aiLimits = await resolveFamilyAiLimits(database, familyId, {
+        onDemandLimit: DAILY_ON_DEMAND_LIMIT,
+        globalLimit: DAILY_GLOBAL_LIMIT,
+        weeklyLimit: WEEKLY_SUCCESSFUL_LIMIT,
+      });
       response.json({
         ...access.family,
+        aiAccess: {
+          enabled: !aiLimits.aiPaused,
+          reason: aiLimits.pauseReason,
+          expiresAt: aiLimits.aiExpiresAt,
+        },
         quickBottleMl: parseQuickBottleMl(access.family.quickBottleMl),
         quickLogActions: parseQuickLogActions(access.family.quickLogActions),
         enabledModules: parseEnabledModules(access.family.enabledModules),

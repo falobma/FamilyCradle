@@ -176,6 +176,20 @@
       "when": 1797566984601,
       "tag": "0024_vengeful_jamie_braddock",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797644946300,
+      "tag": "0025_broken_thaddeus_ross",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797649450574,
+      "tag": "0026_magical_polaris",
+      "breakpoints": true
     }
   ]
 }

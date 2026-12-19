@@ -11,6 +11,10 @@ import {
 } from "@familycradle/shared";
 import type { MedicineLogForPlan, MedicinePlanRecord } from "@familycradle/shared";
 import { and, eq, gte, isNull, sql } from "drizzle-orm";
+import {
+  getDisabledUserIds,
+  getSuspendedFamilyIds,
+} from "./account-control.js";
 import type { createDatabase } from "./db/client.js";
 import type { Environment } from "./config.js";
 import {
@@ -150,6 +154,10 @@ export async function dispatchReminders(
   let sent = 0;
   let skipped = 0;
   const nowMs = now.valueOf();
+  const [disabledUserIds, suspendedFamilyIds] = await Promise.all([
+    getDisabledUserIds(db),
+    getSuspendedFamilyIds(db),
+  ]);
 
   for (const {
     setting,
@@ -160,6 +168,13 @@ export async function dispatchReminders(
     userTimezone,
     childName,
   } of settings) {
+    if (
+      disabledUserIds.has(setting.userId) ||
+      suspendedFamilyIds.has(setting.familyId)
+    ) {
+      skipped += 1;
+      continue;
+    }
     const enabledModules = parseEnabledModules(familyEnabledModules);
     if (
       (setting.kind === "feed_interval" && !isFeedingEnabled(enabledModules)) ||

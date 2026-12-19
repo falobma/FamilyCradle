@@ -10,6 +10,10 @@ import type { createDatabase } from "./db/client.js";
 import { authEmailRateLimit, familyAuthSchema } from "./db/schema.js";
 import { createUserProfile } from "./db/user-profile.js";
 import { anonymizeAccountReferences } from "./account-deletion.js";
+import {
+  isUserAccountDisabled,
+  isUserEmailDisabled,
+} from "./account-control.js";
 
 type Database = ReturnType<typeof createDatabase>["db"];
 type EmailTransport = {
@@ -296,6 +300,22 @@ export function createAuth(
       },
     },
     databaseHooks: {
+      session: {
+        create: {
+          before: async (newSession) => {
+            const state = await isUserAccountDisabled(
+              database,
+              newSession.userId,
+            );
+            if (state.disabled) {
+              throw new APIError("FORBIDDEN", {
+                message:
+                  "This account has been disabled. Please contact support.",
+              });
+            }
+          },
+        },
+      },
       user: {
         create: {
           after: async (user, context) => {
@@ -381,6 +401,15 @@ export function createAuth(
           typeof context.body?.email === "string"
             ? context.body.email.trim().toLowerCase()
             : "";
+        if (email) {
+          const disabledState = await isUserEmailDisabled(database, email);
+          if (disabledState.disabled) {
+            throw new APIError("FORBIDDEN", {
+              message:
+                "This account has been disabled. Please contact support.",
+            });
+          }
+        }
         const ipAddress = context.request
           ? getIP(context.request, context.context.options)
           : null;

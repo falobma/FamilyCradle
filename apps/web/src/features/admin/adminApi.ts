@@ -3,12 +3,18 @@ import { apiRequest } from "../family/familyApi";
 export type AdminRangeKey = "7d" | "30d" | "90d" | "all";
 export type AiFeatureKey = "insight" | "curhat_reply" | "curhat_summary";
 export type BannerTone = "info" | "warning" | "maintenance" | "release";
+export type AiOnExpiryBehavior = "disable_ai" | "revert_to_default";
 
 export type FamilyAiOverrideData = {
   aiPaused: boolean;
   dailyOnDemandLimit: number | null;
   dailyGlobalLimit: number | null;
   weeklyInsightLimit: number | null;
+  bonusCredits: number;
+  aiExpiresAt: string | null;
+  onExpiry: AiOnExpiryBehavior;
+  isExpired: boolean;
+  weeklyResetAt: string | null;
   note: string | null;
   updatedAt: string;
 };
@@ -19,6 +25,9 @@ export type AdminFamilyRow = {
   timezone: string;
   createdAt: string;
   aiConsent: boolean;
+  suspended: boolean;
+  suspendedReason: string | null;
+  suspendedAt: string | null;
   creatorEmail: string | null;
   ownerEmails: string[];
   memberCount: number;
@@ -50,8 +59,17 @@ export type AdminFamilyRow = {
     used: number;
     limit: number;
   };
+  aiEffectivePaused: boolean;
+  aiBonusCredits: number;
   aiOverride: FamilyAiOverrideData | null;
   nearQuotaLimit: boolean;
+};
+
+export type AdminUserFamilyLink = {
+  id: string;
+  name: string;
+  role: "mom" | "dad" | "caregiver";
+  isSoleParent: boolean;
 };
 
 export type AdminUserRow = {
@@ -64,6 +82,10 @@ export type AdminUserRow = {
   logCount: number;
   lastSessionAt: string | null;
   isSuperAdmin: boolean;
+  disabled: boolean;
+  disabledReason: string | null;
+  disabledAt: string | null;
+  families: AdminUserFamilyLink[];
 };
 
 export type AdminRecentAiEvent = {
@@ -93,6 +115,45 @@ export type SystemBannerConfig = {
   updatedAt: string;
 };
 
+export type AdminSystemAiConfig = {
+  defaultFreeAiEnabled: boolean;
+  dailyOnDemandLimit: number | null;
+  dailyGlobalLimit: number | null;
+  weeklyInsightLimit: number | null;
+  envDefaults: {
+    dailyOnDemandLimit: number;
+    dailyGlobalLimit: number;
+    weeklyInsightLimit: number;
+  };
+  updatedAt: string | null;
+};
+
+export type AdminSupportConfig = {
+  enabled: boolean;
+  merchantName: string;
+  nmid: string | null;
+  qrisImageData: string | null;
+  noteEn: string | null;
+  noteId: string | null;
+  updatedAt: string;
+};
+
+export type AdminSupporterNote = {
+  id: string;
+  userId: string | null;
+  userEmail: string | null;
+  familyId: string | null;
+  familyName: string | null;
+  senderName: string;
+  amountIdr: number | null;
+  message: string;
+  screenshotData?: string | null;
+  status: "unread" | "acknowledged";
+  adminNote: string | null;
+  acknowledgedAt: string | null;
+  createdAt: string;
+};
+
 export type AdminOverviewResponse = {
   generatedAt: string;
   superAdminEmail: string;
@@ -103,15 +164,19 @@ export type AdminOverviewResponse = {
     dailyGlobalLimit: number;
     weeklyInsightLimit: number;
   };
+  systemAiConfig?: AdminSystemAiConfig;
   kpis: {
     totalUsers: number;
+    disabledUsers?: number;
     deletedUsers: number;
     verifiedUsers: number;
     newUsersInRange: number;
     activeSessionsNow: number;
     activeUsers7d: number;
     totalFamilies: number;
+    suspendedFamilies?: number;
     deletedFamilies: number;
+    unreadSupporterNotes?: number;
     familiesWithAiConsent: number;
     familiesWithAiUsage: number;
     newFamiliesInRange: number;
@@ -357,6 +422,8 @@ export type AdminOverviewResponse = {
   families: AdminFamilyRow[];
   recentUsers: AdminUserRow[];
   recentAiEvents: AdminRecentAiEvent[];
+  supportConfig?: AdminSupportConfig;
+  supporterNotes?: AdminSupporterNote[];
 };
 
 export function fetchAdminOverview(range: AdminRangeKey) {
@@ -372,6 +439,9 @@ export function saveFamilyAiOverride(
     dailyOnDemandLimit: number | null;
     dailyGlobalLimit: number | null;
     weeklyInsightLimit: number | null;
+    bonusCredits?: number;
+    aiExpiresAt?: string | null;
+    onExpiry?: AiOnExpiryBehavior;
     note: string | null;
   },
 ) {
@@ -382,9 +452,107 @@ export function saveFamilyAiOverride(
   );
 }
 
+export function applyFamilyAiUsageAction(
+  familyId: string,
+  payload: {
+    deltaBonusCredits?: number;
+    resetTodayCounters?: boolean;
+    resetWeeklyInsights?: boolean;
+  },
+) {
+  return apiRequest<{
+    ok: boolean;
+    bonusCredits: number;
+    resetTodayCounters: boolean;
+    weeklyResetAt: string | null;
+  }>(
+    `/api/admin/families/${encodeURIComponent(familyId)}/ai-usage`,
+    "POST",
+    payload,
+  );
+}
+
 export function resetFamilyAiOverride(familyId: string) {
   return apiRequest<{ ok: boolean }>(
     `/api/admin/families/${encodeURIComponent(familyId)}/ai-override`,
+    "DELETE",
+  );
+}
+
+export function saveFamilyStatus(
+  familyId: string,
+  payload: { suspended: boolean; reason: string | null },
+) {
+  return apiRequest<{ familyId: string; suspended: boolean }>(
+    `/api/admin/families/${encodeURIComponent(familyId)}/status`,
+    "PUT",
+    payload,
+  );
+}
+
+export function saveUserStatus(
+  userId: string,
+  payload: { disabled: boolean; reason: string | null },
+) {
+  return apiRequest<{ userId: string; disabled: boolean }>(
+    `/api/admin/users/${encodeURIComponent(userId)}/status`,
+    "PUT",
+    payload,
+  );
+}
+
+export function deleteUserAccount(
+  userId: string,
+  soleFamilyMode: "block" | "soft_delete" | "hard_delete" = "block",
+) {
+  return apiRequest<{ ok: boolean }>(
+    `/api/admin/users/${encodeURIComponent(userId)}?soleFamilyMode=${encodeURIComponent(soleFamilyMode)}`,
+    "DELETE",
+  );
+}
+
+export function saveSystemAiConfig(payload: {
+  defaultFreeAiEnabled: boolean;
+  dailyOnDemandLimit: number | null;
+  dailyGlobalLimit: number | null;
+  weeklyInsightLimit: number | null;
+}) {
+  return apiRequest<{ config: AdminSystemAiConfig }>(
+    "/api/admin/ai-config",
+    "PUT",
+    payload,
+  );
+}
+
+export function saveSupportConfig(payload: {
+  enabled: boolean;
+  merchantName: string;
+  nmid: string | null;
+  qrisImageData?: string | null;
+  noteEn: string | null;
+  noteId: string | null;
+}) {
+  return apiRequest<{ support: AdminSupportConfig }>(
+    "/api/admin/support-config",
+    "PUT",
+    payload,
+  );
+}
+
+export function updateSupporterNote(
+  noteId: string,
+  payload: { status: "unread" | "acknowledged"; adminNote?: string | null },
+) {
+  return apiRequest<{ ok: boolean }>(
+    `/api/admin/supporter-notes/${encodeURIComponent(noteId)}`,
+    "PATCH",
+    payload,
+  );
+}
+
+export function deleteSupporterNote(noteId: string) {
+  return apiRequest<{ ok: boolean }>(
+    `/api/admin/supporter-notes/${encodeURIComponent(noteId)}`,
     "DELETE",
   );
 }

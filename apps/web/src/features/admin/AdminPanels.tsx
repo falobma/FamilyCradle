@@ -1,13 +1,20 @@
 import { useState } from "react";
 import {
-  resetFamilyAiOverride,
-  saveFamilyAiOverride,
+  deleteSupporterNote,
+  saveSupportConfig,
+  saveSystemAiConfig,
   saveSystemBanner,
+  updateSupporterNote,
   type AdminFamilyRow,
   type AdminOverviewResponse,
   type AiFeatureKey,
   type BannerTone,
 } from "./adminApi";
+export {
+  AiOverrideModal,
+  FamilyStatusModal,
+  UserModerationModal,
+} from "./AdminModals";
 
 export type CurrencyMode = "both" | "usd" | "idr";
 
@@ -38,6 +45,12 @@ const RATE_SOURCE_LABELS: Record<string, string> = {
 
 function formatInt(n: number): string {
   return new Intl.NumberFormat("en-US").format(Math.round(n));
+}
+
+function formatIdr(idr: number): string {
+  return `Rp ${new Intl.NumberFormat("id-ID", {
+    maximumFractionDigits: idr < 100 ? 1 : 0,
+  }).format(idr)}`;
 }
 
 function formatCompactTokens(n: number): string {
@@ -438,15 +451,93 @@ export function GrowthAudienceSection({
 
 export function AiSafetyQuotasSection({
   data,
+  onSaved,
   onEditOverride,
 }: {
   data: AdminOverviewResponse;
+  onSaved?: () => void;
   onEditOverride: (family: AdminFamilyRow) => void;
 }) {
   const { aiFeedback, aiByFeature, aiByModel, families, aiDefaults } = data;
   const nearLimitCount = families.filter((f) => f.nearQuotaLimit).length;
-  const pausedCount = families.filter((f) => f.aiOverride?.aiPaused).length;
+  const pausedCount = families.filter((f) => f.aiEffectivePaused).length;
   const customCount = families.filter((f) => Boolean(f.aiOverride)).length;
+  const familiesWithOverrides = families.filter((f) => Boolean(f.aiOverride));
+
+  const sysAi = data.systemAiConfig;
+  const [freeAiEnabled, setFreeAiEnabled] = useState(
+    sysAi?.defaultFreeAiEnabled ?? true,
+  );
+  const [globalWeekly, setGlobalWeekly] = useState(
+    sysAi?.weeklyInsightLimit !== null &&
+      sysAi?.weeklyInsightLimit !== undefined
+      ? String(sysAi.weeklyInsightLimit)
+      : "",
+  );
+  const [globalDailyOnDemand, setGlobalDailyOnDemand] = useState(
+    sysAi?.dailyOnDemandLimit !== null &&
+      sysAi?.dailyOnDemandLimit !== undefined
+      ? String(sysAi.dailyOnDemandLimit)
+      : "",
+  );
+  const [globalDailyCap, setGlobalDailyCap] = useState(
+    sysAi?.dailyGlobalLimit !== null && sysAi?.dailyGlobalLimit !== undefined
+      ? String(sysAi.dailyGlobalLimit)
+      : "",
+  );
+  const [savingAiCfg, setSavingAiCfg] = useState(false);
+  const [aiCfgStatus, setAiCfgStatus] = useState<string | null>(null);
+  const [aiCfgError, setAiCfgError] = useState<string | null>(null);
+
+  function parseOptionalInt(raw: string): number | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    if (!Number.isInteger(parsed) || parsed < 0) return Number.NaN;
+    return parsed;
+  }
+
+  async function handleSaveGlobalAi(event: React.FormEvent) {
+    event.preventDefault();
+    const parsedWeekly = parseOptionalInt(globalWeekly);
+    const parsedOnDemand = parseOptionalInt(globalDailyOnDemand);
+    const parsedGlobal = parseOptionalInt(globalDailyCap);
+    if (
+      Number.isNaN(parsedWeekly) ||
+      Number.isNaN(parsedOnDemand) ||
+      Number.isNaN(parsedGlobal)
+    ) {
+      setAiCfgError("Global AI limits must be valid whole numbers (0+).");
+      return;
+    }
+    if (
+      parsedOnDemand !== null &&
+      parsedGlobal !== null &&
+      parsedGlobal < parsedOnDemand
+    ) {
+      setAiCfgError("Daily hard cap must be >= daily AI messages.");
+      return;
+    }
+    setSavingAiCfg(true);
+    setAiCfgError(null);
+    setAiCfgStatus(null);
+    try {
+      await saveSystemAiConfig({
+        defaultFreeAiEnabled: freeAiEnabled,
+        weeklyInsightLimit: parsedWeekly,
+        dailyOnDemandLimit: parsedOnDemand,
+        dailyGlobalLimit: parsedGlobal,
+      });
+      setAiCfgStatus("Global AI policy updated live.");
+      onSaved?.();
+    } catch (err) {
+      setAiCfgError(
+        err instanceof Error ? err.message : "Could not save global AI policy.",
+      );
+    } finally {
+      setSavingAiCfg(false);
+    }
+  }
 
   return (
     <div className="sa-section-stack">
@@ -806,13 +897,27 @@ export function AiSafetyQuotasSection({
                     <div className="sa-pill-group">
                       {fam.aiOverride?.aiPaused ? (
                         <span className="sa-pill is-coral">AI Paused</span>
+                      ) : fam.aiOverride?.aiExpiresAt &&
+                        fam.aiOverride.isExpired &&
+                        fam.aiOverride.onExpiry === "disable_ai" ? (
+                        <span className="sa-pill is-coral">AI Expired</span>
+                      ) : fam.aiEffectivePaused ? (
+                        <span className="sa-pill is-coral">AI Off</span>
                       ) : fam.aiConsent ? (
                         <span className="sa-pill is-mint">AI Active</span>
                       ) : (
                         <span className="sa-pill is-muted">No Consent</span>
                       )}
-                      {fam.aiOverride && (
-                        <span className="sa-pill is-lilac">Override</span>
+                      {fam.aiOverride?.aiExpiresAt &&
+                        !fam.aiOverride.isExpired && (
+                          <span className="sa-pill is-lilac">
+                            Until {fam.aiOverride.aiExpiresAt.slice(0, 10)}
+                          </span>
+                        )}
+                      {fam.aiBonusCredits > 0 && (
+                        <span className="sa-pill is-mint">
+                          +{fam.aiBonusCredits} bonus
+                        </span>
                       )}
                       {fam.nearQuotaLimit && (
                         <span className="sa-pill is-peach">Near Limit</span>
@@ -851,6 +956,200 @@ export function AiSafetyQuotasSection({
           </table>
         </div>
       </section>
+
+      {/* Global Default AI Policy + Active Per-Family AI Overrides (right inside AI Safety & Quotas) */}
+      <div className="sa-two-col">
+        <section className="sa-panel">
+          <div className="sa-panel-head">
+            <div>
+              <h2 className="sa-panel-title">Global Default AI Policy</h2>
+              <p className="sa-panel-sub">
+                Controls default AI access for every family that does not have a
+                custom per-family pass or override
+              </p>
+            </div>
+            <span
+              className={`sa-pill ${freeAiEnabled ? "is-mint" : "is-coral"}`}
+            >
+              {freeAiEnabled ? "Free AI: ON" : "Free AI: OFF (Pass Only)"}
+            </span>
+          </div>
+
+          <form
+            className="sa-form"
+            onSubmit={(e) => void handleSaveGlobalAi(e)}
+          >
+            <label className="sa-checkbox-row">
+              <input
+                type="checkbox"
+                checked={freeAiEnabled}
+                onChange={(e) => setFreeAiEnabled(e.target.checked)}
+              />
+              <span>
+                <strong>Enable AI by default for free families</strong> (uncheck
+                to turn AI OFF for all regular families so only families with an
+                active timed pass can use AI)
+              </span>
+            </label>
+
+            {!freeAiEnabled && (
+              <div className="sa-ai-status-banner is-off" role="status">
+                <strong>Free AI is currently OFF for regular families</strong>
+                <span>
+                  Standard families have zero AI access unless you grant them a
+                  Timed Pass in the table above. The numbers below are saved as
+                  fallback limits if you re-enable Free AI later.
+                </span>
+              </div>
+            )}
+
+            <div
+              className={`sa-field-row${!freeAiEnabled ? " sa-dimmed-fields" : ""}`}
+            >
+              <label className="sa-field">
+                <span>Weekly AI Insights</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={1000}
+                  placeholder={`Default (${sysAi?.envDefaults.weeklyInsightLimit ?? aiDefaults.weeklyInsightLimit})`}
+                  value={globalWeekly}
+                  onChange={(e) => setGlobalWeekly(e.target.value)}
+                />
+              </label>
+              <label className="sa-field">
+                <span>Daily AI Messages</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={10000}
+                  placeholder={`Default (${sysAi?.envDefaults.dailyOnDemandLimit ?? aiDefaults.dailyOnDemandLimit})`}
+                  value={globalDailyOnDemand}
+                  onChange={(e) => setGlobalDailyOnDemand(e.target.value)}
+                />
+              </label>
+              <label className="sa-field">
+                <span>Daily Hard Cap (opt.)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={50000}
+                  placeholder={`Default (${sysAi?.envDefaults.dailyGlobalLimit ?? aiDefaults.dailyGlobalLimit})`}
+                  value={globalDailyCap}
+                  onChange={(e) => setGlobalDailyCap(e.target.value)}
+                />
+              </label>
+            </div>
+
+            {aiCfgError && (
+              <p className="portal-error" role="alert">
+                {aiCfgError}
+              </p>
+            )}
+            {aiCfgStatus && (
+              <p className="sa-status-ok" role="status">
+                {aiCfgStatus}
+              </p>
+            )}
+
+            <div className="sa-form-actions">
+              <button
+                type="submit"
+                className="portal-primary"
+                disabled={savingAiCfg}
+              >
+                {savingAiCfg ? "Saving…" : "Save Global AI Policy"}
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section className="sa-panel">
+          <div className="sa-panel-head">
+            <div>
+              <h2 className="sa-panel-title">Active Per-Family AI Overrides</h2>
+              <p className="sa-panel-sub">
+                Families with custom limits, timed passes, bonus credits, or
+                manual AI pause
+              </p>
+            </div>
+          </div>
+
+          {familiesWithOverrides.length === 0 ? (
+            <div className="sa-empty">
+              All families are using the global default AI policy. Click{" "}
+              <strong>Configure</strong> on any family above to grant a timed
+              pass, add bonus credits, or pause AI.
+            </div>
+          ) : (
+            <div className="sa-table-wrap">
+              <table className="sa-table sa-table-compact">
+                <thead>
+                  <tr>
+                    <th>Family</th>
+                    <th>Override / Pass</th>
+                    <th className="is-num">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {familiesWithOverrides.map((fam) => (
+                    <tr key={fam.id}>
+                      <td>
+                        <div className="sa-fam-name">{fam.name}</div>
+                        <div className="sa-fam-meta">
+                          {fam.aiOverride?.note ??
+                            fam.ownerEmails.join(", ") ??
+                            "—"}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="sa-pill-group">
+                          {fam.aiOverride?.aiPaused && (
+                            <span className="sa-pill is-coral">Paused</span>
+                          )}
+                          {fam.aiOverride?.aiExpiresAt && (
+                            <span
+                              className={`sa-pill ${fam.aiOverride.isExpired ? "is-coral" : "is-lilac"}`}
+                            >
+                              {fam.aiOverride.isExpired ? "AI Off (Expired" : "Active until"}{" "}
+                              {fam.aiOverride.aiExpiresAt.slice(0, 10)}
+                              {fam.aiOverride.isExpired ? ")" : ""}
+                            </span>
+                          )}
+                          {fam.aiBonusCredits > 0 && (
+                            <span className="sa-pill is-mint">
+                              +{fam.aiBonusCredits} bonus
+                            </span>
+                          )}
+                          {fam.aiOverride?.weeklyInsightLimit !== null && (
+                            <span className="sa-pill is-lilac">
+                              {fam.aiOverride?.weeklyInsightLimit}/wk
+                            </span>
+                          )}
+                          {fam.aiOverride?.dailyOnDemandLimit !== null && (
+                            <span className="sa-pill is-peach">
+                              {fam.aiOverride?.dailyOnDemandLimit}/day
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="is-num">
+                        <button
+                          type="button"
+                          className="sa-inline-btn"
+                          onClick={() => onEditOverride(fam)}
+                        >
+                          Manage
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }
@@ -1211,6 +1510,7 @@ export function ControlsBannerSection({
   onSaved: () => void;
   onEditOverride: (family: AdminFamilyRow) => void;
 }) {
+  // 1) Announcement Banner
   const [enabled, setEnabled] = useState(data.banner.enabled);
   const [tone, setTone] = useState<BannerTone>(data.banner.tone);
   const [title, setTitle] = useState(data.banner.title);
@@ -1222,9 +1522,31 @@ export function ControlsBannerSection({
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const familiesWithOverrides = data.families.filter((f) =>
-    Boolean(f.aiOverride),
+  // 2) QRIS Support Page Config
+  const supCfg = data.supportConfig;
+  const [supEnabled, setSupEnabled] = useState(supCfg?.enabled ?? true);
+  const [merchantName, setMerchantName] = useState(
+    supCfg?.merchantName ?? "FamilyCradle",
   );
+  const [nmid, setNmid] = useState(supCfg?.nmid ?? "");
+  const [qrisImageData, setQrisImageData] = useState<string | null>(
+    supCfg?.qrisImageData ?? null,
+  );
+  const [noteEn, setNoteEn] = useState(supCfg?.noteEn ?? "");
+  const [noteId, setNoteId] = useState(supCfg?.noteId ?? "");
+  const [savingSupport, setSavingSupport] = useState(false);
+  const [supportStatus, setSupportStatus] = useState<string | null>(null);
+  const [supportError, setSupportError] = useState<string | null>(null);
+
+  // 3) Supporters Inbox & Receipt Lightbox
+  const [noteBusyId, setNoteBusyId] = useState<string | null>(null);
+  const [previewReceipt, setPreviewReceipt] = useState<{
+    senderName: string;
+    imageData: string;
+  } | null>(null);
+
+  const familyById = new Map(data.families.map((f) => [f.id, f]));
+  const supporterNotes = data.supporterNotes ?? [];
 
   async function handleSaveBanner(event: React.FormEvent) {
     event.preventDefault();
@@ -1257,429 +1579,529 @@ export function ControlsBannerSection({
     }
   }
 
+  function handleQrisFileSelect(file: File | undefined) {
+    if (!file) return;
+    setSupportError(null);
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      setSupportError("QRIS image must be a PNG, JPEG, or WebP file.");
+      return;
+    }
+    if (file.size > 480_000) {
+      setSupportError("QRIS image must be 480 KB or smaller.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setQrisImageData(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function persistSupportConfig(nextEnabled: boolean) {
+    setSavingSupport(true);
+    setSupportError(null);
+    setSupportStatus(null);
+    try {
+      await saveSupportConfig({
+        enabled: nextEnabled,
+        merchantName: merchantName.trim() || "FamilyCradle",
+        nmid: nmid.trim() || null,
+        qrisImageData,
+        noteEn: noteEn.trim() || null,
+        noteId: noteId.trim() || null,
+      });
+      setSupEnabled(nextEnabled);
+      setSupportStatus(
+        nextEnabled
+          ? "Support / Donate feature enabled globally."
+          : "Support / Donate feature disabled across the entire app.",
+      );
+      window.dispatchEvent(new Event("familycradle:support-config-updated"));
+      onSaved();
+    } catch (err) {
+      setSupportError(
+        err instanceof Error
+          ? err.message
+          : "Could not save QRIS support settings.",
+      );
+    } finally {
+      setSavingSupport(false);
+    }
+  }
+
+  async function handleSaveSupport(event: React.FormEvent) {
+    event.preventDefault();
+    await persistSupportConfig(supEnabled);
+  }
+
+  async function handleToggleSupporterNote(
+    noteIdToUpdate: string,
+    nextStatus: "unread" | "acknowledged",
+  ) {
+    setNoteBusyId(noteIdToUpdate);
+    try {
+      await updateSupporterNote(noteIdToUpdate, { status: nextStatus });
+      onSaved();
+    } finally {
+      setNoteBusyId(null);
+    }
+  }
+
+  async function handleDeleteSupporterNote(noteIdToDelete: string) {
+    setNoteBusyId(noteIdToDelete);
+    try {
+      await deleteSupporterNote(noteIdToDelete);
+      onSaved();
+    } finally {
+      setNoteBusyId(null);
+    }
+  }
+
   return (
-    <div className="sa-two-col">
+    <div className="sa-section-stack">
+      {/* Row 1: Supporters Inbox (Full Width) */}
       <section className="sa-panel">
         <div className="sa-panel-head">
           <div>
             <h2 className="sa-panel-title">
-              In-App Announcement / Maintenance Banner
+              Supporters &amp; QRIS Thank-You Notes
             </h2>
             <p className="sa-panel-sub">
-              Shown at the top of FamilyCradle for all users (updating
-              resurfaces dismissed banners)
+              Optional notes left by signed-in parents on /support — grant a
+              timed AI pass or non-expiring bonus credits in 1 click
             </p>
           </div>
+          <span className="sa-pill is-mint">
+            {supporterNotes.filter((n) => n.status === "unread").length} unread
+            {" · "}
+            {supporterNotes.length} total
+          </span>
         </div>
 
-        <form className="sa-form" onSubmit={(e) => void handleSaveBanner(e)}>
-          <label className="sa-checkbox-row">
-            <input
-              type="checkbox"
-              checked={enabled}
-              onChange={(e) => setEnabled(e.target.checked)}
-            />
-            <span>
-              <strong>Enable banner globally</strong>
-            </span>
-          </label>
-
-          <div className="sa-field-row">
-            <label className="sa-field">
-              <span>Banner Tone</span>
-              <select
-                value={tone}
-                onChange={(e) => setTone(e.target.value as BannerTone)}
-              >
-                <option value="info">Info (Sky)</option>
-                <option value="release">Release / New Feature (Mint)</option>
-                <option value="warning">Warning (Peach)</option>
-                <option value="maintenance">Maintenance Alert (Coral)</option>
-              </select>
-            </label>
-
-            <label className="sa-checkbox-row sa-checkbox-align">
-              <input
-                type="checkbox"
-                checked={dismissible}
-                onChange={(e) => setDismissible(e.target.checked)}
-              />
-              <span>Allow users to dismiss</span>
-            </label>
-          </div>
-
-          <label className="sa-field">
-            <span>Headline / Title</span>
-            <input
-              type="text"
-              maxLength={120}
-              placeholder="e.g. Scheduled maintenance tonight at 23:00 WIB"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </label>
-
-          <label className="sa-field">
-            <span>Message</span>
-            <textarea
-              rows={3}
-              maxLength={500}
-              placeholder="Optional extra details shown next to the headline…"
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-            />
-          </label>
-
-          <div className="sa-field-row">
-            <label className="sa-field">
-              <span>Link Label (optional)</span>
-              <input
-                type="text"
-                maxLength={60}
-                placeholder="e.g. What's new"
-                value={linkLabel}
-                onChange={(e) => setLinkLabel(e.target.value)}
-              />
-            </label>
-            <label className="sa-field">
-              <span>Link URL (/path or https://…)</span>
-              <input
-                type="text"
-                maxLength={300}
-                placeholder="/insights or https://…"
-                value={linkUrl}
-                onChange={(e) => setLinkUrl(e.target.value)}
-              />
-            </label>
-          </div>
-
-          {(title.trim() || message.trim()) && (
-            <div className={`sa-banner-preview is-${tone}`}>
-              <strong>{title.trim() || "Preview"}</strong>{" "}
-              <span>{message.trim()}</span>
-              {linkUrl.trim() && (
-                <span className="sa-banner-preview-link">
-                  {linkLabel.trim() || "Learn more"}
-                </span>
-              )}
-            </div>
-          )}
-
-          {error && (
-            <p className="portal-error" role="alert">
-              {error}
-            </p>
-          )}
-          {status && (
-            <p className="sa-status-ok" role="status">
-              {status}
-            </p>
-          )}
-
-          <div className="sa-form-actions">
-            <button type="submit" className="portal-primary" disabled={saving}>
-              {saving ? "Saving…" : "Save Banner"}
-            </button>
-          </div>
-        </form>
-      </section>
-
-      <section className="sa-panel">
-        <div className="sa-panel-head">
-          <div>
-            <h2 className="sa-panel-title">Active Per-Family AI Overrides</h2>
-            <p className="sa-panel-sub">
-              Default caps: {data.aiDefaults.dailyOnDemandLimit} on-demand/day ·{" "}
-              {data.aiDefaults.dailyGlobalLimit} global/day ·{" "}
-              {data.aiDefaults.weeklyInsightLimit} insights/week
-            </p>
-          </div>
-        </div>
-
-        {familiesWithOverrides.length === 0 ? (
+        {supporterNotes.length === 0 ? (
           <div className="sa-empty">
-            All families are using standard AI quota limits. Click{" "}
-            <strong>Configure</strong> on any family row to set a custom limit
-            or pause AI.
+            No supporter notes yet. When parents leave a note on{" "}
+            <code>/support</code>, they will appear here.
           </div>
         ) : (
           <div className="sa-table-wrap">
             <table className="sa-table sa-table-compact">
               <thead>
                 <tr>
-                  <th>Family</th>
-                  <th>Override</th>
-                  <th className="is-num">Action</th>
+                  <th>Supporter &amp; Family</th>
+                  <th>Note</th>
+                  <th>Receipt</th>
+                  <th className="is-num">Reported Amount</th>
+                  <th>Status</th>
+                  <th className="is-num">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {familiesWithOverrides.map((fam) => (
-                  <tr key={fam.id}>
-                    <td>
-                      <div className="sa-fam-name">{fam.name}</div>
-                      <div className="sa-fam-meta">
-                        {fam.aiOverride?.note ??
-                          fam.ownerEmails.join(", ") ??
-                          "—"}
-                      </div>
-                    </td>
-                    <td>
-                      <div className="sa-pill-group">
-                        {fam.aiOverride?.aiPaused && (
-                          <span className="sa-pill is-coral">Paused</span>
+                {supporterNotes.map((item) => {
+                  const linkedFamily = item.familyId
+                    ? familyById.get(item.familyId) ?? null
+                    : null;
+                  return (
+                    <tr key={item.id}>
+                      <td>
+                        <div className="sa-fam-name">{item.senderName}</div>
+                        <div className="sa-fam-meta">
+                          {item.familyName ?? "No family"}
+                          {item.userEmail ? ` · ${item.userEmail}` : ""}
+                          {" · "}
+                          {formatShortDate(item.createdAt)}
+                        </div>
+                      </td>
+                      <td>{item.message}</td>
+                      <td>
+                        {item.screenshotData ? (
+                          <button
+                            type="button"
+                            className="sa-receipt-thumb-btn"
+                            title="View attached payment screenshot"
+                            onClick={() =>
+                              setPreviewReceipt({
+                                senderName: item.senderName,
+                                imageData: item.screenshotData!,
+                              })
+                            }
+                          >
+                            <img
+                              src={item.screenshotData}
+                              alt={`Receipt from ${item.senderName}`}
+                            />
+                          </button>
+                        ) : (
+                          <span className="sa-fam-meta">—</span>
                         )}
-                        {fam.aiOverride?.weeklyInsightLimit !== null && (
-                          <span className="sa-pill is-lilac">
-                            {fam.aiOverride?.weeklyInsightLimit}/wk
-                          </span>
-                        )}
-                        {fam.aiOverride?.dailyOnDemandLimit !== null && (
-                          <span className="sa-pill is-peach">
-                            {fam.aiOverride?.dailyOnDemandLimit}/day
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="is-num">
-                      <button
-                        type="button"
-                        className="sa-inline-btn"
-                        onClick={() => onEditOverride(fam)}
-                      >
-                        Edit
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="is-num">
+                        {item.amountIdr
+                          ? formatIdr(item.amountIdr)
+                          : "—"}
+                      </td>
+                      <td>
+                        <span
+                          className={`sa-pill ${item.status === "unread" ? "is-peach" : "is-mint"}`}
+                        >
+                          {item.status === "unread" ? "Unread" : "Acknowledged"}
+                        </span>
+                      </td>
+                      <td className="is-num">
+                        <div className="sa-action-group">
+                          {linkedFamily && (
+                            <button
+                              type="button"
+                              className="sa-inline-btn"
+                              onClick={() => onEditOverride(linkedFamily)}
+                            >
+                              Grant AI / Credits
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="sa-inline-btn"
+                            disabled={noteBusyId === item.id}
+                            onClick={() =>
+                              void handleToggleSupporterNote(
+                                item.id,
+                                item.status === "unread"
+                                  ? "acknowledged"
+                                  : "unread",
+                              )
+                            }
+                          >
+                            {item.status === "unread" ? "Acknowledge" : "Mark Unread"}
+                          </button>
+                          <button
+                            type="button"
+                            className="sa-inline-btn is-danger"
+                            disabled={noteBusyId === item.id}
+                            onClick={() =>
+                              void handleDeleteSupporterNote(item.id)
+                            }
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </section>
-    </div>
-  );
-}
 
-export function AiOverrideModal({
-  family,
-  aiDefaults,
-  onClose,
-  onSaved,
-}: {
-  family: AdminFamilyRow;
-  aiDefaults: AdminOverviewResponse["aiDefaults"];
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const [aiPaused, setAiPaused] = useState(
-    family.aiOverride?.aiPaused ?? false,
-  );
-  const [dailyOnDemand, setDailyOnDemand] = useState(
-    family.aiOverride?.dailyOnDemandLimit !== null &&
-      family.aiOverride?.dailyOnDemandLimit !== undefined
-      ? String(family.aiOverride.dailyOnDemandLimit)
-      : "",
-  );
-  const [dailyGlobal, setDailyGlobal] = useState(
-    family.aiOverride?.dailyGlobalLimit !== null &&
-      family.aiOverride?.dailyGlobalLimit !== undefined
-      ? String(family.aiOverride.dailyGlobalLimit)
-      : "",
-  );
-  const [weeklyInsight, setWeeklyInsight] = useState(
-    family.aiOverride?.weeklyInsightLimit !== null &&
-      family.aiOverride?.weeklyInsightLimit !== undefined
-      ? String(family.aiOverride.weeklyInsightLimit)
-      : "",
-  );
-  const [note, setNote] = useState(family.aiOverride?.note ?? "");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  function parseOptionalInt(raw: string): number | null {
-    const trimmed = raw.trim();
-    if (!trimmed) return null;
-    const parsed = Number(trimmed);
-    if (!Number.isInteger(parsed) || parsed < 0) return Number.NaN;
-    return parsed;
-  }
-
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    const parsedOnDemand = parseOptionalInt(dailyOnDemand);
-    const parsedGlobal = parseOptionalInt(dailyGlobal);
-    const parsedWeekly = parseOptionalInt(weeklyInsight);
-    if (
-      Number.isNaN(parsedOnDemand) ||
-      Number.isNaN(parsedGlobal) ||
-      Number.isNaN(parsedWeekly)
-    ) {
-      setError("Custom quota limits must be valid whole numbers.");
-      return;
-    }
-
-    setSaving(true);
-    setError(null);
-    try {
-      await saveFamilyAiOverride(family.id, {
-        aiPaused,
-        dailyOnDemandLimit: parsedOnDemand,
-        dailyGlobalLimit: parsedGlobal,
-        weeklyInsightLimit: parsedWeekly,
-        note: note.trim() || null,
-      });
-      onSaved();
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save override.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleReset() {
-    setSaving(true);
-    setError(null);
-    try {
-      await resetFamilyAiOverride(family.id);
-      onSaved();
-      onClose();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not reset override.",
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div
-      className="sa-modal-backdrop"
-      role="presentation"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        className="sa-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="sa-override-title"
-      >
-        <div className="sa-modal-head">
-          <div>
-            <h2 id="sa-override-title" className="sa-panel-title">
-              AI Quota Override · {family.name}
-            </h2>
-            <p className="sa-panel-sub">
-              Today: {family.aiQuotaToday.onDemandCalls}/
-              {family.aiQuotaToday.dailyOnDemandLimit} calls · This week:{" "}
-              {family.aiInsightsThisWeek.used}/{family.aiInsightsThisWeek.limit}{" "}
-              insights
-            </p>
-          </div>
-          <button
-            type="button"
-            className="sa-inline-btn"
-            aria-label="Close dialog"
-            onClick={onClose}
-          >
-            ✕
-          </button>
-        </div>
-
-        <form className="sa-form" onSubmit={(e) => void handleSubmit(e)}>
-          <label className="sa-checkbox-row">
-            <input
-              type="checkbox"
-              checked={aiPaused}
-              onChange={(e) => setAiPaused(e.target.checked)}
-            />
-            <span>
-              <strong>Pause AI features for this family</strong> (blocks new AI
-              Insights &amp; Curhat AI replies)
-            </span>
-          </label>
-
-          <div className="sa-field-row">
-            <label className="sa-field">
-              <span>Weekly Insights Limit</span>
-              <input
-                type="number"
-                min={0}
-                max={1000}
-                placeholder={`Default (${aiDefaults.weeklyInsightLimit})`}
-                value={weeklyInsight}
-                onChange={(e) => setWeeklyInsight(e.target.value)}
-              />
-            </label>
-            <label className="sa-field">
-              <span>Daily On-Demand Limit</span>
-              <input
-                type="number"
-                min={1}
-                max={10000}
-                placeholder={`Default (${aiDefaults.dailyOnDemandLimit})`}
-                value={dailyOnDemand}
-                onChange={(e) => setDailyOnDemand(e.target.value)}
-              />
-            </label>
-            <label className="sa-field">
-              <span>Daily Global Limit</span>
-              <input
-                type="number"
-                min={1}
-                max={50000}
-                placeholder={`Default (${aiDefaults.dailyGlobalLimit})`}
-                value={dailyGlobal}
-                onChange={(e) => setDailyGlobal(e.target.value)}
-              />
-            </label>
-          </div>
-
-          <label className="sa-field">
-            <span>Admin Note (optional)</span>
-            <input
-              type="text"
-              maxLength={200}
-              placeholder="e.g. Beta tester family — higher weekly insights"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </label>
-
-          {error && (
-            <p className="portal-error" role="alert">
-              {error}
-            </p>
-          )}
-
-          <div className="sa-form-actions">
-            {family.aiOverride && (
+      {/* Row 2: QRIS Support Config + Global Default AI Policy */}
+      <div className="sa-two-col">
+        <section className="sa-panel">
+          <div className="sa-panel-head">
+            <div>
+              <h2 className="sa-panel-title">
+                Support / Donate Feature (<code>/support</code>)
+              </h2>
+              <p className="sa-panel-sub">
+                Toggle the entire support/donate feature on or off globally, and
+                upload your QRIS live without redeploying
+              </p>
+            </div>
+            <div className="sa-action-group">
+              <span
+                className={`sa-pill ${supEnabled ? "is-mint" : "is-coral"}`}
+              >
+                {supEnabled ? "Enabled" : "Disabled"}
+              </span>
               <button
                 type="button"
-                className="portal-secondary"
-                disabled={saving}
-                onClick={() => void handleReset()}
+                className={`sa-inline-btn${supEnabled ? " is-danger" : ""}`}
+                disabled={savingSupport}
+                onClick={() => void persistSupportConfig(!supEnabled)}
               >
-                Reset to Defaults
+                {savingSupport
+                  ? "Saving…"
+                  : supEnabled
+                    ? "Disable Support Feature"
+                    : "Enable Support Feature"}
               </button>
-            )}
-            <button
-              type="button"
-              className="portal-secondary"
-              disabled={saving}
-              onClick={onClose}
-            >
-              Cancel
-            </button>
-            <button type="submit" className="portal-primary" disabled={saving}>
-              {saving ? "Saving…" : "Save Override"}
-            </button>
+            </div>
           </div>
-        </form>
+
+          <form className="sa-form" onSubmit={(e) => void handleSaveSupport(e)}>
+            <label className="sa-checkbox-row">
+              <input
+                type="checkbox"
+                checked={supEnabled}
+                onChange={(e) => setSupEnabled(e.target.checked)}
+              />
+              <span>
+                <strong>Enable Support / Donate feature globally</strong> (when
+                off, hides all Support links in topbar, footer, landing page,
+                drawer, Settings &amp; disables /support + thank-you notes)
+              </span>
+            </label>
+
+            <div className="sa-field-row">
+              <label className="sa-field">
+                <span>Merchant / Recipient Name</span>
+                <input
+                  type="text"
+                  maxLength={80}
+                  required
+                  value={merchantName}
+                  onChange={(e) => setMerchantName(e.target.value)}
+                  placeholder="e.g. FamilyCradle / Your Name"
+                />
+              </label>
+              <label className="sa-field">
+                <span>NMID (optional)</span>
+                <input
+                  type="text"
+                  maxLength={64}
+                  value={nmid}
+                  onChange={(e) => setNmid(e.target.value)}
+                  placeholder="ID102..."
+                />
+              </label>
+            </div>
+
+            <label className="sa-field">
+              <span>Upload QRIS Image (PNG / JPG / WebP, max 480 KB)</span>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(e) => handleQrisFileSelect(e.target.files?.[0])}
+              />
+            </label>
+
+            {qrisImageData && (
+              <div className="sa-qris-preview-row">
+                <img
+                  src={qrisImageData}
+                  alt="Uploaded QRIS preview"
+                  className="sa-qris-preview-img"
+                />
+                <button
+                  type="button"
+                  className="sa-inline-btn is-danger"
+                  onClick={() => setQrisImageData(null)}
+                >
+                  Remove QRIS Image
+                </button>
+              </div>
+            )}
+
+            <label className="sa-field">
+              <span>Custom Maker Note · English (optional)</span>
+              <textarea
+                rows={2}
+                maxLength={500}
+                value={noteEn}
+                onChange={(e) => setNoteEn(e.target.value)}
+                placeholder="Leave blank to use default warm message…"
+              />
+            </label>
+
+            <label className="sa-field">
+              <span>Custom Maker Note · Indonesian (optional)</span>
+              <textarea
+                rows={2}
+                maxLength={500}
+                value={noteId}
+                onChange={(e) => setNoteId(e.target.value)}
+                placeholder="Kosongkan untuk memakai pesan bawaan…"
+              />
+            </label>
+
+            {supportError && (
+              <p className="portal-error" role="alert">
+                {supportError}
+              </p>
+            )}
+            {supportStatus && (
+              <p className="sa-status-ok" role="status">
+                {supportStatus}
+              </p>
+            )}
+
+            <div className="sa-form-actions">
+              <button
+                type="submit"
+                className="portal-primary"
+                disabled={savingSupport}
+              >
+                {savingSupport ? "Saving…" : "Save QRIS Support Settings"}
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section className="sa-panel">
+          <div className="sa-panel-head">
+            <div>
+              <h2 className="sa-panel-title">
+                In-App Announcement / Maintenance Banner
+              </h2>
+              <p className="sa-panel-sub">
+                Shown at the top of FamilyCradle for all users (updating
+                resurfaces dismissed banners)
+              </p>
+            </div>
+          </div>
+
+          <form className="sa-form" onSubmit={(e) => void handleSaveBanner(e)}>
+            <label className="sa-checkbox-row">
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(e) => setEnabled(e.target.checked)}
+              />
+              <span>
+                <strong>Enable banner globally</strong>
+              </span>
+            </label>
+
+            <div className="sa-field-row">
+              <label className="sa-field">
+                <span>Banner Tone</span>
+                <select
+                  value={tone}
+                  onChange={(e) => setTone(e.target.value as BannerTone)}
+                >
+                  <option value="info">Info (Sky)</option>
+                  <option value="release">Release / New Feature (Mint)</option>
+                  <option value="warning">Warning (Peach)</option>
+                  <option value="maintenance">Maintenance Alert (Coral)</option>
+                </select>
+              </label>
+
+              <label className="sa-checkbox-row sa-checkbox-align">
+                <input
+                  type="checkbox"
+                  checked={dismissible}
+                  onChange={(e) => setDismissible(e.target.checked)}
+                />
+                <span>Allow users to dismiss</span>
+              </label>
+            </div>
+
+            <label className="sa-field">
+              <span>Headline / Title</span>
+              <input
+                type="text"
+                maxLength={120}
+                placeholder="e.g. Scheduled maintenance tonight at 23:00 WIB"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </label>
+
+            <label className="sa-field">
+              <span>Message</span>
+              <textarea
+                rows={3}
+                maxLength={500}
+                placeholder="Optional extra details shown next to the headline…"
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+              />
+            </label>
+
+            <div className="sa-field-row">
+              <label className="sa-field">
+                <span>Link Label (optional)</span>
+                <input
+                  type="text"
+                  maxLength={60}
+                  placeholder="e.g. What's new"
+                  value={linkLabel}
+                  onChange={(e) => setLinkLabel(e.target.value)}
+                />
+              </label>
+              <label className="sa-field">
+                <span>Link URL (/path or https://…)</span>
+                <input
+                  type="text"
+                  maxLength={300}
+                  placeholder="/insights or https://…"
+                  value={linkUrl}
+                  onChange={(e) => setLinkUrl(e.target.value)}
+                />
+              </label>
+            </div>
+
+            {(title.trim() || message.trim()) && (
+              <div className={`sa-banner-preview is-${tone}`}>
+                <strong>{title.trim() || "Preview"}</strong>{" "}
+                <span>{message.trim()}</span>
+                {linkUrl.trim() && (
+                  <span className="sa-banner-preview-link">
+                    {linkLabel.trim() || "Learn more"}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {error && (
+              <p className="portal-error" role="alert">
+                {error}
+              </p>
+            )}
+            {status && (
+              <p className="sa-status-ok" role="status">
+                {status}
+              </p>
+            )}
+
+            <div className="sa-form-actions">
+              <button type="submit" className="portal-primary" disabled={saving}>
+                {saving ? "Saving…" : "Save Banner"}
+              </button>
+            </div>
+          </form>
+        </section>
       </div>
+
+      {previewReceipt && (
+        <div
+          className="sa-modal-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPreviewReceipt(null);
+          }}
+        >
+          <div
+            className="sa-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sa-receipt-title"
+          >
+            <div className="sa-modal-head">
+              <div>
+                <h2 id="sa-receipt-title" className="sa-panel-title">
+                  Payment Screenshot · {previewReceipt.senderName}
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="sa-inline-btn"
+                aria-label="Close receipt preview"
+                onClick={() => setPreviewReceipt(null)}
+              >
+                ✕
+              </button>
+            </div>
+            <img
+              src={previewReceipt.imageData}
+              alt={`Payment screenshot from ${previewReceipt.senderName}`}
+              className="sa-receipt-lightbox-img"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

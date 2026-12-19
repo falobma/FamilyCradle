@@ -30,9 +30,9 @@
   --color-milk: #e9c46a;
   --color-sleep: #8e9aaf;
   --color-family: #8fbfb0;
-  --color-night-bg: #1e1814;
-  --color-night-surface: #2a221c;
-  --color-night-text: #e8d9c8;
+  --color-night-bg: #0f1012;
+  --color-night-surface: #17181c;
+  --color-night-text: #e4e5e9;
   --status-success-bg: #dcfce7;
   --status-success-text: #166534;
   --status-success-border: #86efac;
@@ -40,7 +40,7 @@
   --status-warning-text: #92400e;
   --status-warning-border: #f59e0b;
   --surface-glass-light: rgb(251 247 242 / 88%);
-  --surface-glass-dark: rgb(30 24 20 / 86%);
+  --surface-glass-dark: rgb(15 16 18 / 88%);
   --font-display: "Fredoka", ui-rounded, system-ui, sans-serif;
   --font-sans: "Nunito", system-ui, sans-serif;
   --radius-card: 1.25rem;

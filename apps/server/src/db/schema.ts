@@ -706,12 +706,107 @@ export const familyAiOverride = sqliteTable("family_ai_override", {
   dailyOnDemandLimit: integer("daily_on_demand_limit"),
   dailyGlobalLimit: integer("daily_global_limit"),
   weeklyInsightLimit: integer("weekly_insight_limit"),
+  bonusCredits: integer("bonus_credits").notNull().default(0),
+  aiExpiresAt: text("ai_expires_at"),
+  onExpiry: text("on_expiry", {
+    enum: ["disable_ai", "revert_to_default"],
+  })
+    .notNull()
+    .default("disable_ai"),
+  weeklyResetAt: text("weekly_reset_at"),
   note: text("note"),
   updatedBy: text("updated_by").references(() => user.id, {
     onDelete: "set null",
   }),
   updatedAt: text("updated_at").notNull(),
 });
+
+export const userAccountControl = sqliteTable("user_account_control", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  disabled: integer("disabled", { mode: "boolean" }).notNull().default(false),
+  reason: text("reason"),
+  disabledAt: text("disabled_at"),
+  disabledBy: text("disabled_by").references(() => user.id, {
+    onDelete: "set null",
+  }),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const familyAccountControl = sqliteTable("family_account_control", {
+  familyId: text("family_id")
+    .primaryKey()
+    .references(() => family.id, { onDelete: "cascade" }),
+  suspended: integer("suspended", { mode: "boolean" }).notNull().default(false),
+  reason: text("reason"),
+  suspendedAt: text("suspended_at"),
+  suspendedBy: text("suspended_by").references(() => user.id, {
+    onDelete: "set null",
+  }),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const systemAiConfig = sqliteTable("system_ai_config", {
+  id: text("id").primaryKey(),
+  defaultFreeAiEnabled: integer("default_free_ai_enabled", { mode: "boolean" })
+    .notNull()
+    .default(true),
+  dailyOnDemandLimit: integer("daily_on_demand_limit"),
+  dailyGlobalLimit: integer("daily_global_limit"),
+  weeklyInsightLimit: integer("weekly_insight_limit"),
+  updatedBy: text("updated_by").references(() => user.id, {
+    onDelete: "set null",
+  }),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const systemSupportConfig = sqliteTable("system_support_config", {
+  id: text("id").primaryKey(),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  merchantName: text("merchant_name").notNull().default("FamilyCradle"),
+  nmid: text("nmid"),
+  qrisImageData: text("qris_image_data"),
+  noteEn: text("note_en"),
+  noteId: text("note_id"),
+  updatedBy: text("updated_by").references(() => user.id, {
+    onDelete: "set null",
+  }),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const supporterNote = sqliteTable(
+  "supporter_note",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    familyId: text("family_id").references(() => family.id, {
+      onDelete: "set null",
+    }),
+    senderName: text("sender_name").notNull(),
+    amountIdr: integer("amount_idr"),
+    message: text("message").notNull(),
+    screenshotData: text("screenshot_data"),
+    status: text("status", { enum: ["unread", "acknowledged"] })
+      .notNull()
+      .default("unread"),
+    adminNote: text("admin_note"),
+    acknowledgedBy: text("acknowledged_by").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    acknowledgedAt: text("acknowledged_at"),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [
+    index("supporter_note_status_created_idx").on(
+      table.status,
+      table.createdAt,
+    ),
+    index("supporter_note_user_created_idx").on(table.userId, table.createdAt),
+  ],
+);
 
 export const systemBanner = sqliteTable("system_banner", {
   id: text("id").primaryKey(),
@@ -1103,6 +1198,11 @@ export const schema = {
   aiUsage,
   aiUsageEvent,
   familyAiOverride,
+  userAccountControl,
+  familyAccountControl,
+  systemAiConfig,
+  systemSupportConfig,
+  supporterNote,
   systemBanner,
   child,
   childPhoto,

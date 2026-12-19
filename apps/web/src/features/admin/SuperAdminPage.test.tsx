@@ -323,6 +323,9 @@ const mockOverview: AdminOverviewResponse = {
       timezone: "Asia/Jakarta",
       createdAt: "2026-11-01T00:00:00.000Z",
       aiConsent: true,
+      suspended: false,
+      suspendedReason: null,
+      suspendedAt: null,
       creatorEmail: "bunda@cemara.id",
       ownerEmails: ["bunda@cemara.id"],
       memberCount: 2,
@@ -347,6 +350,8 @@ const mockOverview: AdminOverviewResponse = {
         dailyGlobalLimit: 200,
       },
       aiInsightsThisWeek: { used: 8, limit: 10 },
+      aiEffectivePaused: false,
+      aiBonusCredits: 5,
       aiOverride: null,
       nearQuotaLimit: true,
     },
@@ -356,6 +361,9 @@ const mockOverview: AdminOverviewResponse = {
       timezone: "Asia/Makassar",
       createdAt: "2026-11-15T00:00:00.000Z",
       aiConsent: false,
+      suspended: false,
+      suspendedReason: null,
+      suspendedAt: null,
       creatorEmail: "ayah@bahagia.id",
       ownerEmails: ["ayah@bahagia.id"],
       memberCount: 1,
@@ -380,6 +388,8 @@ const mockOverview: AdminOverviewResponse = {
         dailyGlobalLimit: 200,
       },
       aiInsightsThisWeek: { used: 0, limit: 10 },
+      aiEffectivePaused: false,
+      aiBonusCredits: 0,
       aiOverride: null,
       nearQuotaLimit: false,
     },
@@ -395,6 +405,45 @@ const mockOverview: AdminOverviewResponse = {
       logCount: 120,
       lastSessionAt: "2026-12-18T09:30:00.000Z",
       isSuperAdmin: true,
+      disabled: false,
+      disabledReason: null,
+      disabledAt: null,
+      families: [],
+    },
+    {
+      id: "u-2",
+      name: "Bunda Cemara",
+      email: "bunda@cemara.id",
+      emailVerified: true,
+      createdAt: "2026-11-01T00:00:00.000Z",
+      familyCount: 1,
+      logCount: 95,
+      lastSessionAt: "2026-12-18T08:00:00.000Z",
+      isSuperAdmin: false,
+      disabled: false,
+      disabledReason: null,
+      disabledAt: null,
+      families: [
+        { id: "fam-1", name: "Keluarga Cemara", role: "mom", isSoleParent: true },
+      ],
+    },
+  ],
+  supporterNotes: [
+    {
+      id: "note-1",
+      userId: "u-2",
+      userEmail: "bunda@cemara.id",
+      familyId: "fam-1",
+      familyName: "Keluarga Cemara",
+      senderName: "Bunda Cemara",
+      amountIdr: 50000,
+      message: "Terima kasih atas FamilyCradle!",
+      screenshotData:
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      status: "unread",
+      adminNote: null,
+      acknowledgedAt: null,
+      createdAt: "2026-12-18T09:00:00.000Z",
     },
   ],
   recentAiEvents: [
@@ -475,6 +524,7 @@ describe("SuperAdminPage", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /AI Safety & Quotas/i }),
     );
+    expect(screen.getByText("Global Default AI Policy")).toBeInTheDocument();
     expect(screen.getByText("Token Efficiency Breakdown")).toBeInTheDocument();
     expect(
       screen.getByText("Flagged Insights (Safety & Quality)"),
@@ -483,9 +533,12 @@ describe("SuperAdminPage", () => {
     const configButtons = screen.getAllByRole("button", { name: "Configure" });
     fireEvent.click(configButtons[0]!);
     expect(
-      screen.getByText(/AI Quota Override · Keluarga Cemara/i),
+      screen.getByText(/Manage AI Usage & Access · Keluarga Cemara/i),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText(/AI IS ACTIVE/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+10 Credits" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+30 Days" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
     // Switch to Operations & Security section
     fireEvent.click(
@@ -495,12 +548,45 @@ describe("SuperAdminPage", () => {
     expect(screen.getByText("Rate-Limit & Security Radar")).toBeInTheDocument();
     expect(screen.getByText("Old Family")).toBeInTheDocument();
 
-    // Switch to Controls & Banner section
+    // Switch to Controls, QRIS & Supporters section
     fireEvent.click(
-      screen.getByRole("button", { name: /Controls & Banner/i }),
+      screen.getByRole("button", { name: /Controls, QRIS & Supporters/i }),
+    );
+    expect(
+      screen.getByText("Supporters & QRIS Thank-You Notes"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Terima kasih atas FamilyCradle!"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Disable Support Feature" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Global Default AI Policy"),
+    ).not.toBeInTheDocument();
+    // Clicking the supporter receipt thumbnail opens the screenshot lightbox
+    fireEvent.click(
+      screen.getByRole("button", { name: /Receipt from Bunda Cemara/i }),
+    );
+    expect(
+      screen.getByText(/Payment Screenshot · Bunda Cemara/i),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: /Close receipt preview/i }),
     );
     expect(
       screen.getByText("In-App Announcement / Maintenance Banner"),
+    ).toBeInTheDocument();
+
+    // Return to Overview -> Users Directory -> open Disable Account modal
+    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    fireEvent.click(screen.getByRole("tab", { name: /Users Directory/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Disable" }));
+    expect(
+      screen.getByText(/Manage Account · Bunda Cemara/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Delete Account" }),
     ).toBeInTheDocument();
   });
 });

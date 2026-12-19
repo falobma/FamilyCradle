@@ -18,6 +18,7 @@ import {
   curhatDailySummary,
   curhatEntry,
   family,
+  familyAiOverride,
   familyMember,
   familyRevCounter,
   growthMeasurement,
@@ -225,6 +226,7 @@ describe("Curhat ke AI, child photo, and milk AI insight", () => {
     curhatProviderCalls = 0;
     lastCurhatPrompt = null;
     await db.delete(aiUsage);
+    await db.delete(familyAiOverride);
     await db.delete(curhatAudio);
     await db.delete(curhatEntry);
     await db.delete(curhatDailySummary);
@@ -550,5 +552,47 @@ describe("Curhat ke AI, child photo, and milk AI insight", () => {
     expect(otherDayRes.status).toBe(200);
     expect(otherDayRes.body.entries).toEqual([]);
     expect(otherDayRes.body.hasAnyEntry).toBe(true);
+  });
+
+  it("sends an automatic expired-AI reply in curhat and blocks AI summary when AI access has expired", async () => {
+    await db.insert(familyAiOverride).values({
+      familyId,
+      aiPaused: false,
+      aiExpiresAt: "2026-12-15T23:59:59.999Z",
+      onExpiry: "pause",
+      bonusCredits: 10,
+      updatedBy: userId,
+      updatedAt: nowIso,
+    });
+
+    const postRes = await request(app)
+      .post(`/api/children/${childId}/curhat`)
+      .set("x-test-user", userId)
+      .send({
+        entryDate: "2026-12-16",
+        inputMode: "text",
+        content: "Hi",
+        language: "en",
+      });
+
+    expect(postRes.status).toBe(201);
+    expect(postRes.body.userEntry.content).toBe("Hi");
+    expect(postRes.body.assistantEntry?.role).toBe("assistant");
+    expect(postRes.body.assistantEntry?.content).toContain(
+      "Your AI capabilities expired on 2026-12-15. Please contact the admin at Falobma36@gmail.com",
+    );
+    expect(postRes.body.assistantEntry?.aiUsage).toBeNull();
+    expect(curhatProviderCalls).toBe(0);
+
+    const sumRes = await request(app)
+      .post(`/api/children/${childId}/curhat/summarize`)
+      .set("x-test-user", userId)
+      .send({ date: "2026-12-16", language: "en" });
+    expect(sumRes.status).toBe(403);
+    expect(sumRes.body.error.code).toBe("AI_PAUSED");
+    expect(sumRes.body.error.message).toContain(
+      "Please contact the admin at Falobma36@gmail.com",
+    );
+    expect(curhatProviderCalls).toBe(0);
   });
 });

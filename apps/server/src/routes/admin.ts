@@ -4,13 +4,21 @@ import { Router } from "express";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import {
+  GLOBAL_AI_CONFIG_ID,
   USD_TO_IDR,
+  getEffectiveSystemAiDefaults,
   isMissingAiUsageEventTableError,
   isMissingTableError,
   resolveAiCost,
   type AiCostSource,
   type AiFeature,
+  type AiOnExpiryBehavior,
 } from "../ai-cost.js";
+import { adminDeleteUserAccount } from "../account-deletion.js";
+import {
+  GLOBAL_SUPPORT_CONFIG_ID,
+  getPublicSupportConfig,
+} from "./support.js";
 import {
   account,
   aiInsight,
@@ -28,6 +36,7 @@ import {
   curhatDailySummary,
   curhatEntry,
   family,
+  familyAccountControl,
   familyAiOverride,
   familyInvite,
   familyMember,
@@ -42,8 +51,12 @@ import {
   rateLimit,
   reminderSetting,
   session,
+  supporterNote,
+  systemAiConfig,
   systemBanner,
+  systemSupportConfig,
   user,
+  userAccountControl,
   userProfile,
 } from "../db/schema.js";
 import {
@@ -118,12 +131,141 @@ const SafeLinkUrlSchema = z
     { message: "Link URL must start with '/', 'https://', or 'http://'." },
   );
 
-const FamilyAiOverrideInputSchema = z.strictObject({
-  aiPaused: z.boolean().default(false),
-  dailyOnDemandLimit: z.number().int().min(1).max(10_000).nullable().optional(),
-  dailyGlobalLimit: z.number().int().min(1).max(50_000).nullable().optional(),
-  weeklyInsightLimit: z.number().int().min(0).max(1_000).nullable().optional(),
-  note: z.string().trim().max(200).nullable().optional(),
+const IsoTimestampSchema = z
+  .string()
+  .trim()
+  .refine((value) => !Number.isNaN(Date.parse(value)), {
+    message: "Must be a valid ISO timestamp.",
+  });
+
+const FamilyAiOverrideInputSchema = z
+  .strictObject({
+    aiPaused: z.boolean().default(false),
+    dailyOnDemandLimit: z
+      .number()
+      .int()
+      .min(0)
+      .max(10_000)
+      .nullable()
+      .optional(),
+    dailyGlobalLimit: z
+      .number()
+      .int()
+      .min(0)
+      .max(50_000)
+      .nullable()
+      .optional(),
+    weeklyInsightLimit: z
+      .number()
+      .int()
+      .min(0)
+      .max(1_000)
+      .nullable()
+      .optional(),
+    bonusCredits: z.number().int().min(0).max(100_000).optional(),
+    aiExpiresAt: IsoTimestampSchema.nullable().optional(),
+    onExpiry: z.enum(["disable_ai", "revert_to_default"]).optional(),
+    note: z.string().trim().max(200).nullable().optional(),
+  })
+  .refine(
+    (input) =>
+      input.dailyOnDemandLimit === null ||
+      input.dailyOnDemandLimit === undefined ||
+      input.dailyGlobalLimit === null ||
+      input.dailyGlobalLimit === undefined ||
+      input.dailyGlobalLimit >= input.dailyOnDemandLimit,
+    {
+      path: ["dailyGlobalLimit"],
+      message:
+        "Daily global limit must be greater than or equal to daily on-demand limit.",
+    },
+  );
+
+const FamilyAiUsageActionSchema = z.strictObject({
+  deltaBonusCredits: z.number().int().min(-10_000).max(10_000).optional(),
+  resetTodayCounters: z.boolean().optional(),
+  resetWeeklyInsights: z.boolean().optional(),
+});
+
+const SystemAiConfigInputSchema = z
+  .strictObject({
+    defaultFreeAiEnabled: z.boolean(),
+    dailyOnDemandLimit: z
+      .number()
+      .int()
+      .min(0)
+      .max(10_000)
+      .nullable()
+      .optional(),
+    dailyGlobalLimit: z
+      .number()
+      .int()
+      .min(0)
+      .max(50_000)
+      .nullable()
+      .optional(),
+    weeklyInsightLimit: z
+      .number()
+      .int()
+      .min(0)
+      .max(1_000)
+      .nullable()
+      .optional(),
+  })
+  .refine(
+    (input) =>
+      input.dailyOnDemandLimit === null ||
+      input.dailyOnDemandLimit === undefined ||
+      input.dailyGlobalLimit === null ||
+      input.dailyGlobalLimit === undefined ||
+      input.dailyGlobalLimit >= input.dailyOnDemandLimit,
+    {
+      path: ["dailyGlobalLimit"],
+      message:
+        "Daily global limit must be greater than or equal to daily on-demand limit.",
+    },
+  );
+
+const UserStatusInputSchema = z.strictObject({
+  disabled: z.boolean(),
+  reason: z.string().trim().max(240).nullable().optional(),
+});
+
+const DeleteUserInputSchema = z.strictObject({
+  soleFamilyMode: z
+    .enum(["block", "soft_delete", "hard_delete"])
+    .default("block"),
+});
+
+const FamilyStatusInputSchema = z.strictObject({
+  suspended: z.boolean(),
+  reason: z.string().trim().max(240).nullable().optional(),
+});
+
+const QrisImageDataSchema = z
+  .string()
+  .trim()
+  .max(700_000)
+  .refine(
+    (value) =>
+      /^data:image\/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(value),
+    {
+      message: "QRIS image must be a valid PNG, JPEG, or WebP data URL.",
+    },
+  );
+
+const SupportConfigInputSchema = z.strictObject({
+  enabled: z.boolean().default(true),
+  merchantName: z.string().trim().min(1).max(80).default("FamilyCradle"),
+  nmid: z.string().trim().max(64).nullable().optional(),
+  qrisImageData: QrisImageDataSchema.nullable().optional(),
+  noteEn: z.string().trim().max(500).nullable().optional(),
+  noteId: z.string().trim().max(500).nullable().optional(),
+});
+
+const UpdateSupporterNoteInputSchema = z.strictObject({
+  status: z.enum(["unread", "acknowledged"]),
+  adminNote: z.string().trim().max(240).nullable().optional(),
 });
 
 const SystemBannerInputSchema = z
@@ -431,6 +573,11 @@ export function createAdminRouter(
         recentDailyQuotaRows,
         aiOverrideRows,
         bannerRow,
+        userControlRows,
+        familyControlRows,
+        effectiveSystemAi,
+        supportConfigRow,
+        supporterNoteRows,
       ] = await Promise.all([
         db
           .select({
@@ -782,6 +929,10 @@ export function createAdminRouter(
             dailyOnDemandLimit: familyAiOverride.dailyOnDemandLimit,
             dailyGlobalLimit: familyAiOverride.dailyGlobalLimit,
             weeklyInsightLimit: familyAiOverride.weeklyInsightLimit,
+            bonusCredits: familyAiOverride.bonusCredits,
+            aiExpiresAt: familyAiOverride.aiExpiresAt,
+            onExpiry: familyAiOverride.onExpiry,
+            weeklyResetAt: familyAiOverride.weeklyResetAt,
             note: familyAiOverride.note,
             updatedAt: familyAiOverride.updatedAt,
           })
@@ -793,7 +944,79 @@ export function createAdminRouter(
             throw error;
           }),
         getSystemBanner(db),
+        db
+          .select({
+            userId: userAccountControl.userId,
+            disabled: userAccountControl.disabled,
+            reason: userAccountControl.reason,
+            disabledAt: userAccountControl.disabledAt,
+            updatedAt: userAccountControl.updatedAt,
+          })
+          .from(userAccountControl)
+          .catch((error: unknown) => {
+            if (isMissingTableError(error, "user_account_control")) {
+              return [];
+            }
+            throw error;
+          }),
+        db
+          .select({
+            familyId: familyAccountControl.familyId,
+            suspended: familyAccountControl.suspended,
+            reason: familyAccountControl.reason,
+            suspendedAt: familyAccountControl.suspendedAt,
+            updatedAt: familyAccountControl.updatedAt,
+          })
+          .from(familyAccountControl)
+          .catch((error: unknown) => {
+            if (isMissingTableError(error, "family_account_control")) {
+              return [];
+            }
+            throw error;
+          }),
+        getEffectiveSystemAiDefaults(db, {
+          onDemandLimit: aiDefaults.dailyOnDemandLimit,
+          globalLimit: aiDefaults.dailyGlobalLimit,
+          weeklyLimit: aiDefaults.weeklyInsightLimit,
+        }),
+        getPublicSupportConfig(db),
+        db
+          .select({
+            id: supporterNote.id,
+            userId: supporterNote.userId,
+            familyId: supporterNote.familyId,
+            senderName: supporterNote.senderName,
+            amountIdr: supporterNote.amountIdr,
+            message: supporterNote.message,
+            screenshotData: supporterNote.screenshotData,
+            status: supporterNote.status,
+            adminNote: supporterNote.adminNote,
+            acknowledgedAt: supporterNote.acknowledgedAt,
+            createdAt: supporterNote.createdAt,
+          })
+          .from(supporterNote)
+          .orderBy(desc(supporterNote.createdAt))
+          .limit(100)
+          .catch((error: unknown) => {
+            if (isMissingTableError(error, "supporter_note")) {
+              return [];
+            }
+            throw error;
+          }),
       ]);
+
+      const effectiveAiDefaults = {
+        defaultFreeAiEnabled: effectiveSystemAi.defaultFreeAiEnabled,
+        dailyOnDemandLimit: effectiveSystemAi.onDemandLimit,
+        dailyGlobalLimit: effectiveSystemAi.globalLimit,
+        weeklyInsightLimit: effectiveSystemAi.weeklyLimit,
+      };
+      const userControlById = new Map(
+        userControlRows.map((row) => [row.userId, row]),
+      );
+      const familyControlById = new Map(
+        familyControlRows.map((row) => [row.familyId, row]),
+      );
 
       // --- Users ---
       const activeUsers = allUsers.filter((u) => u.tosVersion !== "deleted");
@@ -997,13 +1220,24 @@ export function createAdminRouter(
         });
       }
 
+      const overrideByFamily = new Map(
+        aiOverrideRows.map((row) => [row.familyId, row]),
+      );
+
       // Track weekly insight usage per family & feedback analytics
       const familyWeekRangeById = new Map<
         string,
         { startAt: string; endAt: string }
       >();
       for (const fam of activeFamilies) {
-        familyWeekRangeById.set(fam.id, currentWeek(now, fam.timezone));
+        const weekRange = currentWeek(now, fam.timezone);
+        const resetAt = overrideByFamily.get(fam.id)?.weeklyResetAt ?? null;
+        const effectiveStartAt =
+          resetAt && resetAt > weekRange.startAt ? resetAt : weekRange.startAt;
+        familyWeekRangeById.set(fam.id, {
+          startAt: effectiveStartAt,
+          endAt: weekRange.endAt,
+        });
       }
       const weeklyInsightsByFamily = new Map<string, number>();
 
@@ -1186,10 +1420,6 @@ export function createAdminRouter(
           totalCalls: Number(row.totalCalls ?? 0),
         });
       }
-
-      const overrideByFamily = new Map(
-        aiOverrideRows.map((row) => [row.familyId, row]),
-      );
 
       type FamilyAiAgg = {
         callsAllTime: number;
@@ -1414,12 +1644,39 @@ export function createAdminRouter(
           const costInRange = roundUsd(aiStats?.costUsdInRange ?? 0);
 
           const override = overrideByFamily.get(fam.id) ?? null;
+          const familyControl = familyControlById.get(fam.id) ?? null;
+          const aiExpiresAt = override?.aiExpiresAt ?? null;
+          const onExpiry: AiOnExpiryBehavior =
+            override?.onExpiry === "revert_to_default"
+              ? "revert_to_default"
+              : "disable_ai";
+          const isAiExpired = Boolean(aiExpiresAt && nowIso >= aiExpiresAt);
+          const useCustomCaps = !isAiExpired || onExpiry !== "revert_to_default";
           const effDailyOnDemand =
-            override?.dailyOnDemandLimit ?? aiDefaults.dailyOnDemandLimit;
-          const effDailyGlobal =
-            override?.dailyGlobalLimit ?? aiDefaults.dailyGlobalLimit;
+            override && useCustomCaps
+              ? (override.dailyOnDemandLimit ??
+                effectiveAiDefaults.dailyOnDemandLimit)
+              : effectiveAiDefaults.dailyOnDemandLimit;
+          const effDailyGlobalRaw =
+            override && useCustomCaps
+              ? (override.dailyGlobalLimit ??
+                Math.max(
+                  effectiveAiDefaults.dailyGlobalLimit,
+                  effDailyOnDemand,
+                ))
+              : effectiveAiDefaults.dailyGlobalLimit;
+          const effDailyGlobal = Math.max(effDailyGlobalRaw, effDailyOnDemand);
           const effWeeklyInsight =
-            override?.weeklyInsightLimit ?? aiDefaults.weeklyInsightLimit;
+            override && useCustomCaps
+              ? (override.weeklyInsightLimit ??
+                effectiveAiDefaults.weeklyInsightLimit)
+              : effectiveAiDefaults.weeklyInsightLimit;
+          const bonusCredits = Math.max(0, override?.bonusCredits ?? 0);
+          const effectivelyAiPaused =
+            Boolean(override?.aiPaused) ||
+            (isAiExpired && onExpiry === "disable_ai") ||
+            ((!override || (isAiExpired && onExpiry === "revert_to_default")) &&
+              !effectiveAiDefaults.defaultFreeAiEnabled);
 
           const famTodayStr = dateParts(now, fam.timezone);
           const todayUsage = recentQuotaByFamilyDate.get(
@@ -1430,10 +1687,12 @@ export function createAdminRouter(
           const weeklyUsed = weeklyInsightsByFamily.get(fam.id) ?? 0;
 
           const nearQuotaLimit =
-            (effDailyOnDemand > 0 &&
+            !effectivelyAiPaused &&
+            bonusCredits === 0 &&
+            ((effDailyOnDemand > 0 &&
               todayOnDemandCalls / effDailyOnDemand >= 0.8) ||
-            (effDailyGlobal > 0 && todayTotalCalls / effDailyGlobal >= 0.8) ||
-            (effWeeklyInsight > 0 && weeklyUsed / effWeeklyInsight >= 0.8);
+              (effDailyGlobal > 0 && todayTotalCalls / effDailyGlobal >= 0.8) ||
+              (effWeeklyInsight > 0 && weeklyUsed / effWeeklyInsight >= 0.8));
 
           return {
             id: fam.id,
@@ -1441,6 +1700,13 @@ export function createAdminRouter(
             timezone: fam.timezone,
             createdAt: fam.createdAt,
             aiConsent: fam.aiConsent,
+            suspended: Boolean(familyControl?.suspended),
+            suspendedReason: familyControl?.suspended
+              ? (familyControl.reason ?? null)
+              : null,
+            suspendedAt: familyControl?.suspended
+              ? (familyControl.suspendedAt ?? null)
+              : null,
             creatorEmail: creator?.email ?? null,
             ownerEmails,
             memberCount: members.length,
@@ -1472,12 +1738,19 @@ export function createAdminRouter(
               used: weeklyUsed,
               limit: effWeeklyInsight,
             },
+            aiEffectivePaused: effectivelyAiPaused,
+            aiBonusCredits: bonusCredits,
             aiOverride: override
               ? {
                   aiPaused: override.aiPaused,
                   dailyOnDemandLimit: override.dailyOnDemandLimit,
                   dailyGlobalLimit: override.dailyGlobalLimit,
                   weeklyInsightLimit: override.weeklyInsightLimit,
+                  bonusCredits,
+                  aiExpiresAt,
+                  onExpiry,
+                  isExpired: isAiExpired,
+                  weeklyResetAt: override.weeklyResetAt ?? null,
                   note: override.note,
                   updatedAt: override.updatedAt,
                 }
@@ -1906,19 +2179,84 @@ export function createAdminRouter(
         },
       };
 
-      // --- Recent Users ---
-      const recentUsers = activeUsers.slice(0, 100).map((u) => ({
-        id: u.id,
-        name: u.name,
-        email: u.email,
-        emailVerified: u.emailVerified,
-        createdAt: u.createdAt.toISOString(),
-        familyCount: familyCountByUser.get(u.id) ?? 0,
-        logCount: logCountByUser.get(u.id) ?? 0,
-        lastSessionAt: lastSessionByUser.get(u.id) ?? null,
-        isSuperAdmin:
-          u.emailVerified && isSuperAdminEmail(u.email, superAdminEmails),
+      // --- All Active Users (no 100-row truncation) ---
+      const parentCountByFamily = new Map<string, number>();
+      for (const [famId, list] of membersByFamily.entries()) {
+        const parentCount = list.filter(
+          (m) => m.role === "mom" || m.role === "dad",
+        ).length;
+        parentCountByFamily.set(famId, parentCount);
+      }
+
+      const recentUsers = activeUsers.map((u) => {
+        const ctrl = userControlById.get(u.id);
+        const memberFamilies: Array<{
+          id: string;
+          name: string;
+          role: "mom" | "dad" | "caregiver";
+          isSoleParent: boolean;
+        }> = [];
+        const userFamIds = familiesByUser.get(u.id);
+        if (userFamIds) {
+          for (const fid of userFamIds) {
+            const fam = familyById.get(fid);
+            const role = membersByFamily
+              .get(fid)
+              ?.find((m) => m.userId === u.id)?.role;
+            if (fam && role) {
+              const isParent = role === "mom" || role === "dad";
+              memberFamilies.push({
+                id: fid,
+                name: fam.name,
+                role,
+                isSoleParent:
+                  isParent && (parentCountByFamily.get(fid) ?? 0) <= 1,
+              });
+            }
+          }
+        }
+        return {
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          emailVerified: u.emailVerified,
+          createdAt: u.createdAt.toISOString(),
+          familyCount: familyCountByUser.get(u.id) ?? 0,
+          logCount: logCountByUser.get(u.id) ?? 0,
+          lastSessionAt: lastSessionByUser.get(u.id) ?? null,
+          isSuperAdmin:
+            u.emailVerified && isSuperAdminEmail(u.email, superAdminEmails),
+          disabled: Boolean(ctrl?.disabled),
+          disabledReason: ctrl?.disabled ? (ctrl.reason ?? null) : null,
+          disabledAt: ctrl?.disabled ? (ctrl.disabledAt ?? null) : null,
+          families: memberFamilies,
+        };
+      });
+
+      const disabledUsersCount = recentUsers.filter((u) => u.disabled).length;
+      const suspendedFamiliesCount = familiesTable.filter(
+        (f) => f.suspended,
+      ).length;
+      const supporterNotes = supporterNoteRows.map((note) => ({
+        id: note.id,
+        userId: note.userId,
+        userEmail: note.userId ? (userById.get(note.userId)?.email ?? null) : null,
+        familyId: note.familyId,
+        familyName: note.familyId
+          ? (familyById.get(note.familyId)?.name ?? null)
+          : null,
+        senderName: note.senderName,
+        amountIdr: note.amountIdr ?? null,
+        message: note.message,
+        screenshotData: note.screenshotData ?? null,
+        status: note.status,
+        adminNote: note.adminNote ?? null,
+        acknowledgedAt: note.acknowledgedAt ?? null,
+        createdAt: note.createdAt,
       }));
+      const unreadSupporterNotesCount = supporterNotes.filter(
+        (n) => n.status === "unread",
+      ).length;
 
       // --- Recent AI Events ---
       const recentAiEvents = [...unifiedAiEvents]
@@ -2012,16 +2350,37 @@ export function createAdminRouter(
         superAdminEmail: admin.email,
         range: range.key,
         usdToIdr: USD_TO_IDR,
-        aiDefaults,
+        aiDefaults: {
+          dailyOnDemandLimit: effectiveAiDefaults.dailyOnDemandLimit,
+          dailyGlobalLimit: effectiveAiDefaults.dailyGlobalLimit,
+          weeklyInsightLimit: effectiveAiDefaults.weeklyInsightLimit,
+        },
+        systemAiConfig: {
+          defaultFreeAiEnabled: effectiveAiDefaults.defaultFreeAiEnabled,
+          dailyOnDemandLimit: effectiveSystemAi.hasCustomConfig
+            ? effectiveAiDefaults.dailyOnDemandLimit
+            : null,
+          dailyGlobalLimit: effectiveSystemAi.hasCustomConfig
+            ? effectiveAiDefaults.dailyGlobalLimit
+            : null,
+          weeklyInsightLimit: effectiveSystemAi.hasCustomConfig
+            ? effectiveAiDefaults.weeklyInsightLimit
+            : null,
+          envDefaults: aiDefaults,
+          updatedAt: effectiveSystemAi.updatedAt,
+        },
         kpis: {
           totalUsers: activeUsers.length,
+          disabledUsers: disabledUsersCount,
           deletedUsers: deletedUsersCount,
           verifiedUsers,
           newUsersInRange,
           activeSessionsNow: Number(activeSessionsCountRow?.count ?? 0),
           activeUsers7d: activeUserIds7d.size,
           totalFamilies: activeFamilies.length,
+          suspendedFamilies: suspendedFamiliesCount,
           deletedFamilies,
+          unreadSupporterNotes: unreadSupporterNotesCount,
           familiesWithAiConsent,
           familiesWithAiUsage: familiesWithAiUsageCount,
           newFamiliesInRange,
@@ -2088,11 +2447,13 @@ export function createAdminRouter(
         families: familiesTable,
         recentUsers,
         recentAiEvents,
+        supportConfig: supportConfigRow,
+        supporterNotes,
       });
     }),
   );
 
-  // Per-family AI Quota Override & Pause Control
+  // Per-family AI Quota Override, Expiry & Pause Control
   router.put(
     "/admin/families/:familyId/ai-override",
     handler(async (request: Request, response: Response) => {
@@ -2118,13 +2479,41 @@ export function createAdminRouter(
       const input = parseBody(request, response, FamilyAiOverrideInputSchema);
       if (!input) return;
 
+      const existingOverride = await db
+        .select({
+          bonusCredits: familyAiOverride.bonusCredits,
+          aiExpiresAt: familyAiOverride.aiExpiresAt,
+          onExpiry: familyAiOverride.onExpiry,
+          weeklyResetAt: familyAiOverride.weeklyResetAt,
+        })
+        .from(familyAiOverride)
+        .where(eq(familyAiOverride.familyId, familyId))
+        .get();
+
       const updatedAt = getNow().toISOString();
+      const normalizedExpiresAt =
+        input.aiExpiresAt === undefined
+          ? (existingOverride?.aiExpiresAt ?? null)
+          : input.aiExpiresAt
+            ? new Date(input.aiExpiresAt).toISOString()
+            : null;
       const record = {
         familyId,
         aiPaused: input.aiPaused,
         dailyOnDemandLimit: input.dailyOnDemandLimit ?? null,
         dailyGlobalLimit: input.dailyGlobalLimit ?? null,
         weeklyInsightLimit: input.weeklyInsightLimit ?? null,
+        bonusCredits:
+          input.bonusCredits !== undefined
+            ? input.bonusCredits
+            : (existingOverride?.bonusCredits ?? 0),
+        aiExpiresAt: normalizedExpiresAt,
+        onExpiry:
+          input.onExpiry ??
+          (existingOverride?.onExpiry === "revert_to_default"
+            ? "revert_to_default"
+            : "disable_ai"),
+        weeklyResetAt: existingOverride?.weeklyResetAt ?? null,
         note: input.note?.trim() ? input.note.trim() : null,
         updatedBy: admin.userId,
         updatedAt,
@@ -2140,6 +2529,9 @@ export function createAdminRouter(
             dailyOnDemandLimit: record.dailyOnDemandLimit,
             dailyGlobalLimit: record.dailyGlobalLimit,
             weeklyInsightLimit: record.weeklyInsightLimit,
+            bonusCredits: record.bonusCredits,
+            aiExpiresAt: record.aiExpiresAt,
+            onExpiry: record.onExpiry,
             note: record.note,
             updatedBy: record.updatedBy,
             updatedAt: record.updatedAt,
@@ -2147,6 +2539,522 @@ export function createAdminRouter(
         });
 
       response.json({ override: record });
+    }),
+  );
+
+  // Instant Per-Family AI Usage Actions (Non-expiring bonus credits + daily/weekly reset)
+  router.post(
+    "/admin/families/:familyId/ai-usage",
+    handler(async (request: Request, response: Response) => {
+      response.setHeader("Cache-Control", "no-store");
+      const admin = await requireSuperAdmin(response);
+      if (!admin) return;
+
+      const familyId = routeParam(request, "familyId");
+      if (!familyId) {
+        sendError(response, 400, "VALIDATION_ERROR", "Missing family ID.");
+        return;
+      }
+      const existingFamily = await db
+        .select({ id: family.id, timezone: family.timezone })
+        .from(family)
+        .where(and(eq(family.id, familyId), isNull(family.deletedAt)))
+        .get();
+      if (!existingFamily) {
+        sendError(response, 404, "NOT_FOUND", "Family not found.");
+        return;
+      }
+
+      const input = parseBody(request, response, FamilyAiUsageActionSchema);
+      if (!input) return;
+
+      const now = getNow();
+      const nowIso = now.toISOString();
+
+      if (input.resetTodayCounters) {
+        const todayStr = dateParts(now, existingFamily.timezone);
+        await db
+          .insert(aiUsage)
+          .values({
+            familyId,
+            usageDate: todayStr,
+            onDemandCalls: 0,
+            totalCalls: 0,
+          })
+          .onConflictDoUpdate({
+            target: [aiUsage.familyId, aiUsage.usageDate],
+            set: { onDemandCalls: 0, totalCalls: 0 },
+          });
+      }
+
+      let nextBonusCredits: number;
+      let nextWeeklyResetAt: string | null;
+      if (
+        (input.deltaBonusCredits !== undefined &&
+          input.deltaBonusCredits !== 0) ||
+        input.resetWeeklyInsights
+      ) {
+        const existing = await db
+          .select({
+            bonusCredits: familyAiOverride.bonusCredits,
+            weeklyResetAt: familyAiOverride.weeklyResetAt,
+          })
+          .from(familyAiOverride)
+          .where(eq(familyAiOverride.familyId, familyId))
+          .get();
+        nextBonusCredits = Math.max(
+          0,
+          Math.min(
+            100_000,
+            (existing?.bonusCredits ?? 0) + (input.deltaBonusCredits ?? 0),
+          ),
+        );
+        nextWeeklyResetAt = input.resetWeeklyInsights
+          ? nowIso
+          : (existing?.weeklyResetAt ?? null);
+
+        await db
+          .insert(familyAiOverride)
+          .values({
+            familyId,
+            aiPaused: false,
+            dailyOnDemandLimit: null,
+            dailyGlobalLimit: null,
+            weeklyInsightLimit: null,
+            bonusCredits: nextBonusCredits,
+            aiExpiresAt: null,
+            onExpiry: "disable_ai",
+            weeklyResetAt: nextWeeklyResetAt,
+            note: null,
+            updatedBy: admin.userId,
+            updatedAt: nowIso,
+          })
+          .onConflictDoUpdate({
+            target: familyAiOverride.familyId,
+            set: {
+              bonusCredits: nextBonusCredits,
+              weeklyResetAt: nextWeeklyResetAt,
+              updatedBy: admin.userId,
+              updatedAt: nowIso,
+            },
+          });
+      } else {
+        const existing = await db
+          .select({
+            bonusCredits: familyAiOverride.bonusCredits,
+            weeklyResetAt: familyAiOverride.weeklyResetAt,
+          })
+          .from(familyAiOverride)
+          .where(eq(familyAiOverride.familyId, familyId))
+          .get();
+        nextBonusCredits = existing?.bonusCredits ?? 0;
+        nextWeeklyResetAt = existing?.weeklyResetAt ?? null;
+      }
+
+      response.json({
+        ok: true,
+        bonusCredits: nextBonusCredits,
+        resetTodayCounters: Boolean(input.resetTodayCounters),
+        weeklyResetAt: nextWeeklyResetAt,
+      });
+    }),
+  );
+
+  // Suspend / Unsuspend Entire Family Workspace
+  router.put(
+    "/admin/families/:familyId/status",
+    handler(async (request: Request, response: Response) => {
+      response.setHeader("Cache-Control", "no-store");
+      const admin = await requireSuperAdmin(response);
+      if (!admin) return;
+
+      const familyId = routeParam(request, "familyId");
+      if (!familyId) {
+        sendError(response, 400, "VALIDATION_ERROR", "Missing family ID.");
+        return;
+      }
+      const existingFamily = await db
+        .select({ id: family.id })
+        .from(family)
+        .where(and(eq(family.id, familyId), isNull(family.deletedAt)))
+        .get();
+      if (!existingFamily) {
+        sendError(response, 404, "NOT_FOUND", "Family not found.");
+        return;
+      }
+
+      const input = parseBody(request, response, FamilyStatusInputSchema);
+      if (!input) return;
+
+      const updatedAt = getNow().toISOString();
+      const reason = input.reason?.trim() ? input.reason.trim() : null;
+      const suspendedAt = input.suspended ? updatedAt : null;
+
+      await db
+        .insert(familyAccountControl)
+        .values({
+          familyId,
+          suspended: input.suspended,
+          reason,
+          suspendedAt,
+          suspendedBy: admin.userId,
+          updatedAt,
+        })
+        .onConflictDoUpdate({
+          target: familyAccountControl.familyId,
+          set: {
+            suspended: input.suspended,
+            reason,
+            suspendedAt,
+            suspendedBy: admin.userId,
+            updatedAt,
+          },
+        });
+
+      response.json({
+        familyId,
+        suspended: input.suspended,
+        reason,
+        suspendedAt,
+        updatedAt,
+      });
+    }),
+  );
+
+  // Disable / Enable User Account (instant session revocation + push stop)
+  router.put(
+    "/admin/users/:userId/status",
+    handler(async (request: Request, response: Response) => {
+      response.setHeader("Cache-Control", "no-store");
+      const admin = await requireSuperAdmin(response);
+      if (!admin) return;
+
+      const targetUserId = routeParam(request, "userId");
+      if (!targetUserId) {
+        sendError(response, 400, "VALIDATION_ERROR", "Missing user ID.");
+        return;
+      }
+
+      const targetUser = await db
+        .select({
+          id: user.id,
+          email: user.email,
+          tosVersion: user.tosVersion,
+        })
+        .from(user)
+        .where(eq(user.id, targetUserId))
+        .get();
+      if (!targetUser || targetUser.tosVersion === "deleted") {
+        sendError(response, 404, "NOT_FOUND", "User not found.");
+        return;
+      }
+
+      const input = parseBody(request, response, UserStatusInputSchema);
+      if (!input) return;
+
+      if (
+        input.disabled &&
+        (targetUser.id === admin.userId ||
+          isSuperAdminEmail(targetUser.email, superAdminEmails))
+      ) {
+        sendError(
+          response,
+          409,
+          "CONFLICT",
+          "Cannot disable your own account or another super administrator.",
+        );
+        return;
+      }
+
+      const updatedAt = getNow().toISOString();
+      const reason = input.reason?.trim() ? input.reason.trim() : null;
+      const disabledAt = input.disabled ? updatedAt : null;
+
+      await db.transaction(async (tx) => {
+        await tx
+          .insert(userAccountControl)
+          .values({
+            userId: targetUserId,
+            disabled: input.disabled,
+            reason,
+            disabledAt,
+            disabledBy: admin.userId,
+            updatedAt,
+          })
+          .onConflictDoUpdate({
+            target: userAccountControl.userId,
+            set: {
+              disabled: input.disabled,
+              reason,
+              disabledAt,
+              disabledBy: admin.userId,
+              updatedAt,
+            },
+          });
+
+        if (input.disabled) {
+          await tx.delete(session).where(eq(session.userId, targetUserId));
+          await tx
+            .update(pushSubscription)
+            .set({ disabledAt: updatedAt })
+            .where(
+              and(
+                eq(pushSubscription.userId, targetUserId),
+                isNull(pushSubscription.disabledAt),
+              ),
+            );
+        }
+      });
+
+      response.json({
+        userId: targetUserId,
+        disabled: input.disabled,
+        reason,
+        disabledAt,
+        updatedAt,
+      });
+    }),
+  );
+
+  // Admin Delete User Account (with safe sole-parent family cascade option)
+  router.delete(
+    "/admin/users/:userId",
+    handler(async (request: Request, response: Response) => {
+      response.setHeader("Cache-Control", "no-store");
+      const admin = await requireSuperAdmin(response);
+      if (!admin) return;
+
+      const targetUserId = routeParam(request, "userId");
+      if (!targetUserId) {
+        sendError(response, 400, "VALIDATION_ERROR", "Missing user ID.");
+        return;
+      }
+
+      const targetUser = await db
+        .select({
+          id: user.id,
+          email: user.email,
+          tosVersion: user.tosVersion,
+        })
+        .from(user)
+        .where(eq(user.id, targetUserId))
+        .get();
+      if (!targetUser || targetUser.tosVersion === "deleted") {
+        sendError(response, 404, "NOT_FOUND", "User not found.");
+        return;
+      }
+
+      if (
+        targetUser.id === admin.userId ||
+        isSuperAdminEmail(targetUser.email, superAdminEmails)
+      ) {
+        sendError(
+          response,
+          409,
+          "CONFLICT",
+          "Cannot delete your own account or another super administrator.",
+        );
+        return;
+      }
+
+      const rawBody =
+        request.body && typeof request.body === "object" ? request.body : {};
+      const parsed = DeleteUserInputSchema.safeParse({
+        soleFamilyMode:
+          typeof request.query.soleFamilyMode === "string"
+            ? request.query.soleFamilyMode
+            : (rawBody as { soleFamilyMode?: unknown }).soleFamilyMode,
+      });
+      if (!parsed.success) {
+        sendError(
+          response,
+          400,
+          "VALIDATION_ERROR",
+          "Invalid account deletion options.",
+        );
+        return;
+      }
+
+      const result = await adminDeleteUserAccount(db, targetUserId, {
+        soleFamilyMode: parsed.data.soleFamilyMode,
+        now: getNow(),
+      });
+      if (!result.ok) {
+        response.status(409).json({
+          error: {
+            code: "SOLE_PARENT",
+            message:
+              "This user is the sole parent in one or more active families. Choose whether to soft-delete or permanently delete those families.",
+            soleParentFamilies: result.soleParentFamilies,
+          },
+        });
+        return;
+      }
+
+      response.json(result);
+    }),
+  );
+
+  // Global Default AI Policy Control (editable live without .env redeploy)
+  router.put(
+    "/admin/ai-config",
+    handler(async (request: Request, response: Response) => {
+      response.setHeader("Cache-Control", "no-store");
+      const admin = await requireSuperAdmin(response);
+      if (!admin) return;
+
+      const input = parseBody(request, response, SystemAiConfigInputSchema);
+      if (!input) return;
+
+      const updatedAt = getNow().toISOString();
+      const record = {
+        id: GLOBAL_AI_CONFIG_ID,
+        defaultFreeAiEnabled: input.defaultFreeAiEnabled,
+        dailyOnDemandLimit: input.dailyOnDemandLimit ?? null,
+        dailyGlobalLimit: input.dailyGlobalLimit ?? null,
+        weeklyInsightLimit: input.weeklyInsightLimit ?? null,
+        updatedBy: admin.userId,
+        updatedAt,
+      };
+
+      await db
+        .insert(systemAiConfig)
+        .values(record)
+        .onConflictDoUpdate({
+          target: systemAiConfig.id,
+          set: {
+            defaultFreeAiEnabled: record.defaultFreeAiEnabled,
+            dailyOnDemandLimit: record.dailyOnDemandLimit,
+            dailyGlobalLimit: record.dailyGlobalLimit,
+            weeklyInsightLimit: record.weeklyInsightLimit,
+            updatedBy: record.updatedBy,
+            updatedAt: record.updatedAt,
+          },
+        });
+
+      response.json({ config: record });
+    }),
+  );
+
+  // Live QRIS Support Page Configuration
+  router.put(
+    "/admin/support-config",
+    handler(async (request: Request, response: Response) => {
+      response.setHeader("Cache-Control", "no-store");
+      const admin = await requireSuperAdmin(response);
+      if (!admin) return;
+
+      const input = parseBody(request, response, SupportConfigInputSchema);
+      if (!input) return;
+
+      const existing = await getPublicSupportConfig(db);
+      const updatedAt = getNow().toISOString();
+      const qrisImageData =
+        input.qrisImageData === undefined
+          ? existing.qrisImageData
+          : input.qrisImageData;
+
+      const record = {
+        id: GLOBAL_SUPPORT_CONFIG_ID,
+        enabled: input.enabled,
+        merchantName: input.merchantName,
+        nmid: input.nmid?.trim() ? input.nmid.trim() : null,
+        qrisImageData,
+        noteEn: input.noteEn?.trim() ? input.noteEn.trim() : null,
+        noteId: input.noteId?.trim() ? input.noteId.trim() : null,
+        updatedBy: admin.userId,
+        updatedAt,
+      };
+
+      await db
+        .insert(systemSupportConfig)
+        .values(record)
+        .onConflictDoUpdate({
+          target: systemSupportConfig.id,
+          set: {
+            enabled: record.enabled,
+            merchantName: record.merchantName,
+            nmid: record.nmid,
+            qrisImageData: record.qrisImageData,
+            noteEn: record.noteEn,
+            noteId: record.noteId,
+            updatedBy: record.updatedBy,
+            updatedAt: record.updatedAt,
+          },
+        });
+
+      response.json({
+        support: {
+          enabled: record.enabled,
+          merchantName: record.merchantName,
+          nmid: record.nmid,
+          qrisImageData: record.qrisImageData,
+          noteEn: record.noteEn,
+          noteId: record.noteId,
+          updatedAt: record.updatedAt,
+        },
+      });
+    }),
+  );
+
+  // Supporter Thank-You Note Moderation
+  router.patch(
+    "/admin/supporter-notes/:noteId",
+    handler(async (request: Request, response: Response) => {
+      response.setHeader("Cache-Control", "no-store");
+      const admin = await requireSuperAdmin(response);
+      if (!admin) return;
+
+      const noteId = routeParam(request, "noteId");
+      if (!noteId) {
+        sendError(response, 400, "VALIDATION_ERROR", "Missing note ID.");
+        return;
+      }
+
+      const input = parseBody(
+        request,
+        response,
+        UpdateSupporterNoteInputSchema,
+      );
+      if (!input) return;
+
+      const nowIso = getNow().toISOString();
+      const [updated] = await db
+        .update(supporterNote)
+        .set({
+          status: input.status,
+          adminNote: input.adminNote?.trim() ? input.adminNote.trim() : null,
+          acknowledgedBy:
+            input.status === "acknowledged" ? admin.userId : null,
+          acknowledgedAt: input.status === "acknowledged" ? nowIso : null,
+        })
+        .where(eq(supporterNote.id, noteId))
+        .returning({ id: supporterNote.id, status: supporterNote.status });
+
+      if (!updated) {
+        sendError(response, 404, "NOT_FOUND", "Supporter note not found.");
+        return;
+      }
+
+      response.json({ ok: true, note: updated });
+    }),
+  );
+
+  router.delete(
+    "/admin/supporter-notes/:noteId",
+    handler(async (request: Request, response: Response) => {
+      response.setHeader("Cache-Control", "no-store");
+      const admin = await requireSuperAdmin(response);
+      if (!admin) return;
+
+      const noteId = routeParam(request, "noteId");
+      if (!noteId) {
+        sendError(response, 400, "VALIDATION_ERROR", "Missing note ID.");
+        return;
+      }
+
+      await db.delete(supporterNote).where(eq(supporterNote.id, noteId));
+      response.json({ ok: true });
     }),
   );
 

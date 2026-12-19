@@ -110,6 +110,7 @@ export function FamilyPortal({
   onChangeLanguage,
   resetToken,
   onReturnToSignIn,
+  supportEnabled = true,
 }: {
   view?:
     | "account"
@@ -143,6 +144,7 @@ export function FamilyPortal({
   onChangeLanguage?: (code: "id" | "en" | "mixed") => void;
   resetToken?: string | null;
   onReturnToSignIn?: () => void;
+  supportEnabled?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -162,7 +164,17 @@ export function FamilyPortal({
   }, [t]);
   const hasInitializedRef = useRef(false);
   const [phase, setPhase] = useState<PortalPhase>("loading");
-  const [authMode, setAuthMode] = useState<"sign-in" | "sign-up">("sign-in");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const modeParam = searchParams.get("mode");
+  const [prevModeParam, setPrevModeParam] = useState(modeParam);
+  const [authMode, setAuthMode] = useState<"sign-in" | "sign-up">(() =>
+    modeParam === "sign-up" ? "sign-up" : "sign-in",
+  );
+  if (modeParam !== prevModeParam) {
+    setPrevModeParam(modeParam);
+    if (modeParam === "sign-up") setAuthMode("sign-up");
+    else if (modeParam === "sign-in") setAuthMode("sign-in");
+  }
   const [authEmail, setAuthEmail] = useState("");
   const [verificationEmail, setVerificationEmail] = useState<string | null>(
     null,
@@ -192,7 +204,6 @@ export function FamilyPortal({
   const [confirmState, setConfirmState] = useState<ConfirmDialogState | null>(
     null,
   );
-  const [searchParams, setSearchParams] = useSearchParams();
   const [settingsTabState, setSettingsTabState] = useState<
     "children" | "modules" | "routines" | "members" | "account"
   >("children");
@@ -307,10 +318,18 @@ export function FamilyPortal({
             activeFamilyId: null,
           });
         }
-      } else if (result.items.length === 1 && result.items[0]) {
+      } else if (
+        result.items.length === 1 &&
+        result.items[0] &&
+        !result.items[0].suspended
+      ) {
         await selectFamily(result.items[0].id, sessionUser, result.items);
       } else {
         setPhase("families");
+        if (result.items.every((item) => item.suspended)) {
+          setFamilyDetails(null);
+          setInvites([]);
+        }
         if (sessionUser ?? user) {
           void saveSessionSnapshot({
             user: (sessionUser ?? user)!,
@@ -355,6 +374,23 @@ export function FamilyPortal({
         setUser(null);
         setFamilyDetails(null);
         onSessionChange?.(false);
+        const disabledFlag = searchParams.get("disabled");
+        if (disabledFlag === "1") {
+          setError(
+            tRef.current(
+              "accountDisabledError",
+              "This account has been disabled. Please contact support if you believe this is a mistake.",
+            ),
+          );
+          setSearchParams(
+            (current) => {
+              const next = new URLSearchParams(current);
+              next.delete("disabled");
+              return next;
+            },
+            { replace: true },
+          );
+        }
         const authError = searchParams.get("error");
         if (authError) {
           if (authError === "signup_disabled") {
@@ -1315,9 +1351,10 @@ export function FamilyPortal({
             {families.map((item) => (
               <button
                 className="portal-family-option"
-                disabled={busy}
+                disabled={busy || Boolean(item.suspended)}
                 key={item.id}
                 onClick={() => {
+                  if (item.suspended) return;
                   setBusy(true);
                   setError("");
                   void selectFamily(item.id)
@@ -1332,8 +1369,22 @@ export function FamilyPortal({
                 }}
                 type="button"
               >
-                <span>{item.name}</span>
-                <span className="portal-role">{t(item.role)}</span>
+                <span>
+                  {item.name}
+                  {item.suspended && (
+                    <small className="portal-muted" style={{ display: "block" }}>
+                      {item.suspendedReason
+                        ? `Suspended: ${item.suspendedReason}`
+                        : t(
+                            "familySuspendedNotice",
+                            "This family workspace is currently suspended. Please contact support.",
+                          )}
+                    </small>
+                  )}
+                </span>
+                <span className="portal-role">
+                  {item.suspended ? "Suspended" : t(item.role)}
+                </span>
               </button>
             ))}
           </div>
@@ -1489,6 +1540,7 @@ export function FamilyPortal({
                 }
                 familyTimezone={familyDetails.timezone}
                 aiConsent={familyDetails.aiConsent}
+                aiAccess={familyDetails.aiAccess}
                 onOpenSettings={() => onOpenSettings?.()}
               />
             </Suspense>
@@ -1695,6 +1747,7 @@ export function FamilyPortal({
                 familyDetails={familyDetails}
                 familiesCount={families.length}
                 hasPassword={hasPassword}
+                supportEnabled={supportEnabled}
                 busy={busy}
                 deleteFamilyOpen={deleteFamilyOpen}
                 setDeleteFamilyOpen={setDeleteFamilyOpen}

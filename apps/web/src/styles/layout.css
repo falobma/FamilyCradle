@@ -146,21 +146,49 @@
 }
 
 .install-banner {
-  margin-top: 12px;
-  padding: 12px 16px;
-  border-radius: 16px;
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
   border: 1px solid rgb(110 76 52 / 14%);
   background: var(--color-cocoa-100);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
+  font-size: 0.86rem;
+}
+
+.install-banner-copy {
+  flex: 1 1 200px;
+  line-height: 1.35;
 }
 
 .install-banner-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+
+.install-banner-actions .portal-primary,
+.install-banner-actions .portal-secondary {
+  min-height: 34px;
+  padding: 5px 12px;
+  font-size: 0.8rem;
+}
+
+.install-banner-never {
+  border: 0;
+  background: transparent;
+  color: var(--color-cocoa-600, #7a5c46);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  padding: 4px 6px;
+  cursor: pointer;
 }
 
 .footer-links {
